@@ -16,6 +16,8 @@ export class Port {
   smoothSet?: (family: string, size: number) => SmoothSet[];
   /** The Mac's measured smoothed-text blend for a fore colour: [dest index][level 0..15] -> index. */
   smoothBlend?: (fore: RGB) => number[][] | undefined;
+  /** Debug sink (tests): drawSunkenText records each string with its view rect in screen coordinates. */
+  debugText?: { rect: Rect; s: string }[];
 
   constructor(readonly width: number, readonly height: number, public clut: Clut) {
     this.pixels = new Uint8Array(width * height);
@@ -101,6 +103,16 @@ export class Port {
       this.paintRect(rect(ir, y, or, y + 1));
     }
   }
+  /** PaintOval / FrameOval: a round rect whose corner oval is the whole rect (same corner
+   *  approximation as frameRoundRect; not yet checked against an original oval). */
+  paintOval(r: Rect) {
+    const ow = r.right - r.left, oh = r.bottom - r.top;
+    for (let y = r.top; y < r.bottom; y++) {
+      const i = Port.cornerInset(ow, oh, Math.min(y - r.top, r.bottom - 1 - y));
+      this.paintRect(rect(r.left + i, y, r.right - i, y + 1));
+    }
+  }
+  frameOval(r: Rect) { this.frameRoundRect(r, r.right - r.left, r.bottom - r.top); }
   /** `map` turns a source colour into a pixel value: nearest entry by default; pictures and
    *  icons pass clut.color2Index (the Mac's inverse-table mapping). */
   copyBits(src: Bitmap, s: Rect, d: Rect, mode: CopyMode, map: (c: RGB) => number = c => this.clut.index(c)) {

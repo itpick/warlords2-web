@@ -126,3 +126,13 @@ test('hiliteRect swaps the back colour and the hilite colour, leaves the rest', 
   p.hiliteRect(rect(0, 0, 3, 1), 7);
   expect([p.getPixel(0, 0), p.getPixel(1, 0), p.getPixel(2, 0)]).toEqual([7, 0, 9]);
 });
+
+test('paintOval fills a 12x12 circle: full middle rows, cut corners; frameOval leaves the inside', () => {
+  const pal = Array.from({ length: 256 }, (_, i) => [i, i, i] as [number, number, number]);
+  const p = new Port(12, 12, new Clut(pal));
+  p.foreIndex(1); p.paintOval(rect(0, 0, 12, 12));
+  expect(p.getPixel(0, 0)).toBe(0); expect(p.getPixel(0, 6)).toBe(1); expect(p.getPixel(6, 0)).toBe(1); expect(p.getPixel(11, 11)).toBe(0);
+  const q = new Port(12, 12, new Clut(pal));
+  q.foreIndex(1); q.frameOval(rect(0, 0, 12, 12));
+  expect(q.getPixel(6, 6)).toBe(0); expect(q.getPixel(0, 6)).toBe(1); expect(q.getPixel(0, 0)).toBe(0);
+});

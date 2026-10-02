@@ -67,3 +67,52 @@ export function difficultyRating(o: Options, levels: Level[]): number {
   if (ai > 77) ai = 80;
   return difficultyOptionsTerm(o) + ai;
 }
+
+/** The scenario's sides as the setup sees them (assets ScenarioInfo.sides). */
+export interface SetupScenario { sides: { name: string; used: boolean }[] }
+
+export type ComputerLevel = 'knight' | 'lord' | 'warlord';
+export type PresetName = 'beginner' | 'intermediate' | 'advanced' | 'custom';
+
+/** The Game Setup choices (View 3024; main.c:8147 ShowGameSetup's selectedSide/computerSkill
+ *  and the sOpt* globals). */
+export interface SetupState {
+  scenario: number;
+  sides: { name: string; used: boolean; level: Level }[];
+  selectedSide: number;
+  computerLevel: ComputerLevel;
+  preset: PresetName;
+  options: Options;
+  greatest: boolean;
+  /** main.c:7504 aiAssigned: the original rates the game state's AI players, and a fresh SCN
+   *  has none until a side or level radio is clicked (or "I am the Greatest" is checked). */
+  aiAssigned: boolean;
+}
+
+/** Defaults: the first used side human, other used sides Knight, unused sides off, Beginner. */
+export function newSetup(scn: SetupScenario, scenario = 0): SetupState {
+  const first = Math.max(0, scn.sides.findIndex(s => s.used));
+  const st: SetupState = {
+    scenario,
+    sides: scn.sides.map(s => ({ name: s.name, used: s.used, level: 'off' as Level })),
+    selectedSide: first, computerLevel: 'knight', preset: 'beginner',
+    options: { ...PRESETS.beginner }, greatest: false, aiAssigned: false,
+  };
+  syncSetupLevels(st);
+  return st;
+}
+
+/** main.c:8183 the per-side levels from the setup: unused off, the chosen side human, others the
+ *  computer level (every one a Warlord with "I am the Greatest"); the preset follows the options. */
+export function syncSetupLevels(st: SetupState): void {
+  st.sides.forEach((s, i) => {
+    s.level = !s.used ? 'off' : i === st.selectedSide ? 'human' : st.greatest ? 'warlord' : st.computerLevel;
+  });
+  st.preset = matchPreset(st.options);
+}
+
+/** main.c:7591 the View 3024 rating: CalcDifficultyRating over the sides once AI players are
+ *  assigned, else CalcDifficultyRatingNoAI (options term + 80). */
+export function setupRating(st: SetupState): number {
+  return difficultyRating(st.options, st.aiAssigned ? st.sides.map(s => s.level) : []);
+}

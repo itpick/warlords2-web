@@ -2,10 +2,7 @@
 // Game Setup, ...). Coordinates are screen coordinates on the 1024x768 game desktop; a
 // screen sets the port's origin and clip to its window while it draws.
 import type { Port } from '../gfx/port';
-import type { Level, Options } from '../engine/setup';
-
-/** The Game Setup choices handed on to the game (Task 11 fills it in). */
-export type SetupState = { options: Options; levels: Level[] };
+import type { SetupState } from '../engine/setup';
 
 export type ScreenResult =
   | { kind: 'scenario'; index: number }
@@ -16,8 +13,11 @@ export type ScreenResult =
 export interface Screen {
   draw(p: Port): void;
   mouseDown(x: number, y: number): Promise<void> | void;
-  /** A KeyboardEvent.key value ('Enter', 'Escape', 'ArrowUp', ...). */
-  key(k: string): void;
+  /** A KeyboardEvent.key value ('Enter', 'Escape', 'ArrowUp', ...). `repeat` is the event's
+   *  auto-repeat flag: a screen ignores keys it receives before it is first drawn and repeated
+   *  Enter/Escape, so one key press never finishes two screens in a row (the C remake's 1-second
+   *  key guard, main.c:6531). */
+  key(k: string, info?: { repeat?: boolean }): void;
   /** Resolves once, when the screen is finished. */
   done?: Promise<ScreenResult>;
 }

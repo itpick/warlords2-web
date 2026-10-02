@@ -6,10 +6,11 @@ window-local rects (`tests/util/harness.ts`).
 
 | File | Source | Window (geom.ts) | Mouse cursor box (masked, 11×16) |
 |---|---|---|---|
-| `setup_full.png` | `$DEC/.devloop/shots/3200/screens_fixorig_11_setup.png` (Game Setup, View 3024, Tutoria default) | `setupWindowRect()` = (334,250) 353×286, main.c:7504 | screen (367,320) |
+| `setup_full.png` | `$DEC/.devloop/shots/3200/screens_fixorig_11_setup.png` (Game Setup, View 3024, Erythea, taken while clicking the Sirians radio: rating 25%) | `setupWindowRect()` = (334,250) 353×286, main.c:7507 | screen (367,320); arrow mask origin (370,324) |
 | `picker_full.png` | `$DEC/.devloop/shots/3200/screens_fixorig_02_picker.png` (scenario picker, View 3000) | `pickerWindowRect()` = (271,213) 482×362, main.c:6247-6251 | screen (358,411) |
 
 `setupHarness('screen')` uses `picker_full.png` uncropped (the whole screen, nothing pre-drawn), e.g. for the menu bar (rows 0-19).
+`screenHarness('setup')` (harness kind `setupScreen`) does the same with `setup_full.png`.
 
 `$DEC` = `/Users/lucaspick/workspace/itpick/warlords2-decompile`. Made once with:
 

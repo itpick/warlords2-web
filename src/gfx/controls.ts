@@ -160,6 +160,7 @@ export function drawSunkenTextColor(p: Port, v: Rect, s: string, family: string,
   const w = p.stringWidth(s);
   const x = just === 1 ? Math.trunc((v.left + v.right - w + 1) / 2) : (just === -1 ? v.right - w : v.left);
   drawEmbossedString(p, s, x, v.top + fi.ascent, col);
+  p.debugText?.push({ rect: rect(v.left + p.origin.x, v.top + p.origin.y, v.right + p.origin.x, v.bottom + p.origin.y), s });
 }
 
 // main.c:7162 DrawSunkenText

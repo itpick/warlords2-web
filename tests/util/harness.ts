@@ -13,12 +13,14 @@ import { diffFraction } from './pixdiff';
 import { pickerWindowRect, screenRect, setupWindowRect } from './geom';
 import { MenuBar } from '../../src/ui/menubar';
 
-type Kind = 'setup' | 'picker' | 'screen';
+type Kind = 'setup' | 'picker' | 'screen' | 'setupScreen';
 const SPEC: Record<Kind, { win: () => Rect; golden: string; background: number | null; cursor: [number, number] }> = {
   setup: { win: setupWindowRect, golden: 'tests/golden/setup_full.png', background: 1001, cursor: [367, 320] },
   picker: { win: pickerWindowRect, golden: 'tests/golden/picker_full.png', background: 3000, cursor: [358, 411] },
   // The whole 1024x768 screen at the picker, nothing drawn (for the menu bar and the desktop).
   screen: { win: screenRect, golden: 'tests/golden/picker_full.png', background: null, cursor: [358, 411] },
+  // The whole screen at Game Setup (setup_full.png), nothing drawn.
+  setupScreen: { win: screenRect, golden: 'tests/golden/setup_full.png', background: null, cursor: [367, 320] },
 };
 /** main.c:35132 (picker menu bar): Edit..History (menus 3-8) are disabled; File, Game stay enabled. */
 const MENU_IDS_DISABLED_AT_PICKER = [3, 4, 5, 6, 7, 8];
@@ -123,17 +125,26 @@ export interface ScreenHarness {
   /** Fraction of differing pixels in screen rect r with `masks` masked (no implicit cursor box). */
   diffScreen(r: Rect, masks?: Rect[]): number;
   dump(name: string, r: Rect): void;
+  /** The Game Setup window's content rect on the screen (geom.ts). */
+  setupWindowRect(): Rect;
+  /** The last string drawSunkenText drew into the screen rect (x,y,w,h) — not OCR: the port's
+   *  debugText sink, enabled by the harness. */
+  textAt(x: number, y: number, w: number, h: number): string | undefined;
 }
 
-/** A 1024x768 screen port with the game's menu bar (picker state) against picker_full.png. */
-export function screenHarness(): ScreenHarness {
-  const h = setupHarness('screen');
+/** A 1024x768 screen port with the game's menu bar (picker state) against picker_full.png, or
+ *  setup_full.png for `golden = 'setup'`. */
+export function screenHarness(golden: 'picker' | 'setup' = 'picker'): ScreenHarness {
+  const h = setupHarness(golden === 'setup' ? 'setupScreen' : 'screen');
+  const texts: { rect: Rect; s: string }[] = [];
+  h.port.debugText = texts;
   const menuBar = new MenuBar(h.menus);
   for (const id of h.menuIdsDisabledAtPicker) menuBar.setEnabled(id, false);
   return {
     port: h.port, assets: h.assets, menuBar,
     drawScreen: s => {
       const p = h.port;
+      texts.length = 0;
       p.origin = { x: 0, y: 0 }; p.clip = screenRect();
       p.rgbForeColor(0x8888, 0xaaaa, 0xcccc);   // desktop; only ever under masks or outside a compared window
       p.paintRect(screenRect());
@@ -143,5 +154,13 @@ export function screenHarness(): ScreenHarness {
     },
     diffScreen: (r, masks = []) => diffFraction(h.present(), h.golden, r, masks),
     dump: h.dump,
+    setupWindowRect,
+    textAt: (x, y, w, hh) => {
+      for (let i = texts.length - 1; i >= 0; i--) {
+        const r = texts[i]!.rect;
+        if (r.left === x && r.top === y && r.right === x + w && r.bottom === y + hh) return texts[i]!.s;
+      }
+      return undefined;
+    },
   };
 }
