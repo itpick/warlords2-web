@@ -1,0 +1,60 @@
+import json, os, subprocess, sys
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+A = os.path.join(ROOT, 'assets')
+MANIFEST = os.path.join(A, 'manifest.json')
+_saved_fonts = None
+
+def setup_module(_):
+    global _saved_fonts
+    # convert.py shares manifest.json with fonts.py: plant a foreign key to check it survives
+    m = json.load(open(MANIFEST)) if os.path.exists(MANIFEST) else {}
+    _saved_fonts = m.get('fonts')
+    m['fonts'] = _saved_fonts if _saved_fonts is not None else '__probe__'
+    os.makedirs(A, exist_ok=True)
+    json.dump(m, open(MANIFEST, 'w'))
+    try:
+        subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'convert.py')], check=True, cwd=ROOT)
+    except Exception:
+        teardown_module(None)   # pytest skips teardown when setup fails
+        raise
+
+def teardown_module(_):
+    m = json.load(open(MANIFEST))
+    if _saved_fonts is None:
+        m.pop('fonts', None)
+    json.dump(m, open(MANIFEST, 'w'))
+
+def test_palette_has_256_entries_and_known_greys():
+    pal = json.load(open(os.path.join(A, 'data', 'pltt1000.json')))
+    assert len(pal) == 256
+    assert [0xBB, 0xBB, 0xBB] in pal and [0x55, 0x55, 0x55] in pal and [0, 0, 0] in pal
+
+def test_picker_and_marble_picts_have_expected_sizes():
+    from PIL import Image
+    assert Image.open(os.path.join(A, 'pict', '3000.png')).size == (480, 360)
+    assert Image.open(os.path.join(A, 'pict', '1001.png')).size == (512, 364)
+
+def test_view_3024_has_the_begin_button():
+    views = json.load(open(os.path.join(A, 'data', 'views.json')))
+    go = [r for r in views['3024'] if r['id'] == 'go  '][0]
+    assert (go['v'], go['h'], go['height'], go['width']) == (248, 204, 29, 140)
+
+def test_strings_3000_button_titles():
+    s = json.load(open(os.path.join(A, 'data', 'strings.json')))
+    assert s['3000'][1] == 'Use Selected Scenario'
+    assert s['3000'][2].startswith('Use Random Map')
+
+def test_scenarios_listed_in_picker_order():
+    sc = json.load(open(os.path.join(A, 'data', 'scenarios.json')))
+    assert [x['name'] for x in sc][-1] == 'Tutoria'
+    isles = [x for x in sc if x['name'] == 'Isles of Sorcery'][0]
+    assert (isles['cities'], isles['ruins'], isles['players']) == (20, 16, 4)
+
+def test_txst_1011_is_illuria_17_teal():
+    t = json.load(open(os.path.join(A, 'data', 'txst.json')))
+    assert t['1011'] == {'font': 'Illuria', 'size': 17, 'face': 0, 'color': [0x12, 0x88, 0xD0]}
+    assert t['1002']['font'] == 'Chicago'
+
+def test_manifest_keeps_foreign_keys():
+    m = json.load(open(MANIFEST))
+    assert 'fonts' in m and 3000 in m['pict'] and 1001 in m['pict']
