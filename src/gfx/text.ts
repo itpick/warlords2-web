@@ -68,10 +68,7 @@ export function attachFonts(port: Port, fonts: FontSource) {
         const g = src?.meta.glyphs[k];
         if (!src || !g) continue;
         const { x: penX, y: baseline } = port.penPos();
-        if (g.w > 0) for (const dx of passes) {
-          if (own) blitCaptured(port, src, g, penX + dx, baseline);
-          else blendCoverage(port, src, g, penX + dx, baseline, fore, back);
-        }
+        if (g.w > 0) for (const dx of passes) composite(port, src, g, penX + dx, baseline, fore, !!own);
         port.move(g.advance + bold(), 0);
       }
       return;
@@ -90,24 +87,28 @@ export function attachFonts(port: Port, fonts: FontSource) {
   };
 }
 
-// The captured pixels are the Mac's own output for this colour pair; copyBits skips the
-// alpha-0 pixels around the ink (its existing source-mask behaviour, used for cicns too).
-function blitCaptured(port: Port, s: SmoothSet, g: SmoothGlyph, penX: number, baseline: number) {
-  const left = penX + g.dx, top = baseline + g.dy;
-  port.copyBits(s.atlas, { left: g.x, top: 0, right: g.x + g.w, bottom: g.h },
-    { left, top, right: left + g.w, bottom: top + g.h }, 'copy');
-}
-
-// Approximation for a colour pair that was not captured: read each captured pixel as coverage
-// between that set's bg and fg, blend fore over back, and snap to the CLUT.
-function blendCoverage(port: Port, s: SmoothSet, g: SmoothGlyph, penX: number, baseline: number, fore: RGB, back: RGB) {
-  const lf = lum(s.meta.fg), lb = lum(s.meta.bg), a = s.atlas;
+// Smoothed glyphs composite onto what is already drawn, one glyph (and bold pass) at a time:
+// each captured pixel is read as coverage c between its set's bg and fg, and the destination
+// pixel becomes dest*(1-c) + fore*c, snapped to the CLUT. Where glyphs overlap this gives
+// 1-(1-a)(1-b), which is what the Mac drew: in the original picker, "Erythea Campaign" r (85)
+// under y (221) at (320,348) is palette 71 (screen 105); summing coverage would give 47 (79),
+// last-writer 221 (231). On untouched back colour with the exact captured pair the captured
+// pixel is written as is (the blend of quantised coverage can miss it by one CLUT entry).
+function composite(port: Port, s: SmoothSet, g: SmoothGlyph, penX: number, baseline: number, fore: RGB, exact: boolean) {
+  const lf = lum(s.meta.fg), lb = lum(s.meta.bg), a = s.atlas, clut = port.clut;
+  const back = port.backColorIndex();
   for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
     const o = (y * a.width + g.x + x) * 4;
     if (a.rgba[o + 3] === 0) continue;
-    const t = lb === lf ? 1 : Math.min(1, Math.max(0, (lb - lum(a.rgba, o)) / (lb - lf)));
-    if (t === 0) continue;
-    const c = [0, 1, 2].map(k => Math.round(back[k]! + t * (fore[k]! - back[k]!))) as RGB;
-    port.setCPixel(penX + g.dx + x, baseline + g.dy + y, port.clut.index(c));
+    const px = penX + g.dx + x, py = baseline + g.dy + y;
+    const dest = port.getPixel(px, py);
+    if (exact && dest === back) {
+      port.setCPixel(px, py, clut.index([a.rgba[o]!, a.rgba[o + 1]!, a.rgba[o + 2]!]));
+      continue;
+    }
+    const c = lb === lf ? 1 : Math.min(1, Math.max(0, (lb - lum(a.rgba, o)) / (lb - lf)));
+    if (c === 0) continue;
+    const d = clut.rgb(dest);
+    port.setCPixel(px, py, clut.index([0, 1, 2].map(k => Math.round(d[k]! + c * (fore[k]! - d[k]!))) as RGB));
   }
 }

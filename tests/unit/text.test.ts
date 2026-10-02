@@ -53,21 +53,51 @@ describe('smoothed Charcoal', () => {
     port.textFont('Charcoal'); port.textSize(12); port.textFace(0);
     return port;
   };
-  const diff = (port: Port, fixture: string) => {
+  const diff = (port: Port, fixture: string, mask: [number, number][] = []) => {
     const f = loadPng(fixture); let bad = 0;
     for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) {
+      if (mask.some(([mx, my]) => mx === x && my === y)) continue;
       const c = clut.rgb(port.getPixel(x, y)).map(v => lut[v]!) as RGB;
       const o = (y * f.width + x) * 4;
       if (c.some((v, k) => Math.abs(v - f.rgba[o + k]!) > 2)) bad++;
     }
     return bad;
   };
-  test('picker list row matches the original', () => {
-    // fixture: original picker (306,324)-(410,342), pen at (308,337)
-    const port = mk(104, 18);
-    port.rgbBackColor(0xffff, 0xffff, 0xffff); port.eraseRect({ left: 0, top: 0, right: 104, bottom: 18 });
-    port.rgbForeColor(0, 0, 0); port.moveTo(2, 13); port.drawString('Dragon Realms');
-    expect(diff(port, 'tests/fixtures/orig-picker-dragon-realms.png')).toBe(0);
+  test('all six picker list rows match the original (overlapping glyphs composite)', () => {
+    // fixture: original picker (306,324)-(440,432); pens at x 308, baselines 337 + 18k.
+    // "Erythea Campaign" r/y overlap at (320,348) and "Isles of Sorcery" at (398,402) are 105.
+    const port = mk(134, 108);
+    port.rgbBackColor(0xffff, 0xffff, 0xffff); port.eraseRect({ left: 0, top: 0, right: 134, bottom: 108 });
+    port.rgbForeColor(0, 0, 0);
+    ['Dragon Realms', 'Erythea Campaign', 'Hadesha Campaign', 'Isladia Campaign', 'Isles of Sorcery', 'Tutoria']
+      .forEach((t, k) => { port.moveTo(2, 13 + 18 * k); port.drawString(t); });
+    // the selected row is hilited after drawing: its white pixels become the highlight colour
+    const white = port.backColorIndex(), hi = clut.index([204, 204, 255]);
+    for (let y = 72; y < 90; y++) for (let x = 0; x < 134; x++) if (port.getPixel(x, y) === white) port.setCPixel(x, y, hi);
+    // the mouse cursor (arrow at shot (359,411)) covers local x 53-65, y 87-107; no text ink there
+    const cursor: [number, number][] = [];
+    for (let y = 87; y < 108; y++) for (let x = 53; x < 66; x++) cursor.push([x, y]);
+    expect(diff(port, 'tests/fixtures/orig-picker-list.png', cursor)).toBe(0);
+  });
+  test('smoothed bold is never lighter than plain', () => {
+    // one glyph at a time from the same pen (bold advances +1, so whole strings drift apart)
+    let lighter = 0, darker = 0;
+    const l = (q: Port, x: number, y: number) => { const c = clut.rgb(q.getPixel(x, y)); return c[0] * 30 + c[1] * 59 + c[2] * 11; };
+    for (const ch of 'AVWfjrvy0/EaCmpig') {
+      const draw = (face: number) => {
+        const port = mk(30, 20);
+        port.rgbBackColor(0xffff, 0xffff, 0xffff); port.eraseRect({ left: 0, top: 0, right: 30, bottom: 20 });
+        port.rgbForeColor(0, 0, 0); port.textFace(face); port.moveTo(8, 15); port.drawString(ch);
+        return port;
+      };
+      const plain = draw(0), bold = draw(1);
+      for (let y = 0; y < 20; y++) for (let x = 0; x < 30; x++) {
+        if (l(bold, x, y) > l(plain, x, y)) lighter++;
+        if (l(bold, x, y) < l(plain, x, y)) darker++;
+      }
+    }
+    expect(lighter).toBe(0);
+    expect(darker).toBeGreaterThan(50);
   });
   test('menu bar titles (enabled and disabled) match the original', () => {
     // fixture: original menu bar (30,1)-(110,18); pens at (43,14) and (78,14)

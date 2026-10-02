@@ -59,6 +59,10 @@ the baseline) and the advance, maps screen colours back through the display gamm
 their pltt 1000 entries, and writes `assets/fonts/smooth/<Family>-<size>-<fg>-<bg>.png + .json`
 (one atlas row, alpha 0 outside the ink) and the manifest's `smooth` list.
 
-At run time `drawString` uses the set whose fg/bg equal the port's fore/back colours. Any other
-pair (or a glyph a set lacks) is drawn by blending the captured coverage of another set between
-fore and back and snapping to the CLUT: an approximation, so capture any new pair a screen needs.
+At run time `drawString` uses the set whose fg/bg equal the port's fore/back colours. Glyphs
+composite onto the destination one at a time, like the Mac does: a captured pixel is read as
+coverage c between its set's bg and fg, and the destination becomes dest*(1-c) + fore*c, snapped
+to the CLUT. On untouched back colour, the exact pair's pixel is written as captured. Overlaps
+(30 of 224 glyphs ink past their advance or left of the pen) and bold's +1 pass go through the
+same blend. A pair that was not captured (or a glyph a set lacks) uses another set's coverage:
+this is an approximation, so capture any new pair a screen needs.
