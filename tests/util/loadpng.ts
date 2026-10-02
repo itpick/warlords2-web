@@ -13,10 +13,12 @@ const readJson = <T>(p: string): T => JSON.parse(readFileSync(p, 'utf8')) as T;
 
 /** Node twin of loadAssets: reads the same files from `dir` (default ./assets), PNGs decoded with pngjs. */
 export function loadAssetsFs(dir = 'assets'): Assets {
-  const manifest = readJson<{ pict: number[]; cicn: number[]; fonts?: string[]; smooth?: string[]; blend?: string }>(`${dir}/manifest.json`);
+  const manifest = readJson<{ pict: number[]; cicn: number[]; icon?: number[]; fonts?: string[]; smooth?: string[]; blend?: string }>(`${dir}/manifest.json`);
   const picts = new Map<number, Bitmap>(), cicns = new Map<number, Bitmap>(), fonts = new Map<string, FontData>();
   for (const id of manifest.pict) picts.set(id, loadPng(`${dir}/pict/${id}.png`));
   for (const id of manifest.cicn) cicns.set(id, loadPng(`${dir}/cicn/${id}.png`));
+  const icons = new Map<number, Bitmap>();
+  for (const id of manifest.icon ?? []) icons.set(id, loadPng(`${dir}/icons/${id}.png`));
   for (const f of manifest.fonts ?? []) fonts.set(f, { meta: readJson(`${dir}/fonts/${f}.json`), strike: loadPng(`${dir}/fonts/${f}.png`) });
   const smooth = (manifest.smooth ?? []).map(n =>
     ({ meta: readJson<SmoothMeta>(`${dir}/fonts/smooth/${n}.json`), atlas: loadPng(`${dir}/fonts/smooth/${n}.png`) }));
@@ -29,7 +31,7 @@ export function loadAssetsFs(dir = 'assets'): Assets {
     txst: readJson<Record<string, TxSt>>(`${dir}/data/txst.json`),
     scenarios: readJson<ScenarioInfo[]>(`${dir}/data/scenarios.json`),
     menus: readJson<MenuDef[]>(`${dir}/data/menus.json`),
-    pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'),
+    pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'), icon: id => need(icons, id, 'icon'),
     font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'),
     smooth: groupSmooth(smooth),
     blend: blendLookup(manifest.blend ? readJson<SmoothBlend>(`${dir}/${manifest.blend}`) : null),

@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from tools.mac.rsrc import read_fork
-from tools.mac import pictdec, cicndec, viewdump
+from tools.mac import pictdec, cicndec, icondec, viewdump
 
 load_dotenv(os.path.join(ROOT, '.env'))
 DEC = os.environ['WL2_DECOMPILE']
@@ -124,7 +124,7 @@ def menus(app: dict) -> list:
 
 
 def main():
-    for d in ('pict', 'cicn', 'data'):
+    for d in ('pict', 'cicn', 'icons', 'data'):
         os.makedirs(os.path.join(OUT, d), exist_ok=True)
     app = read_fork(APP)
     terrain = read_fork(TERRAIN)
@@ -138,6 +138,11 @@ def main():
                     cicndec.decode(data).save(os.path.join(OUT, 'cicn', f'{rid}.png')); cicn.append(rid)
             except Exception as e:                 # report, keep going
                 failed.append(f'{t} {rid}: {e!r}')
+    # small colour icons (ics8 + ics# mask), e.g. the scenario document icon 133 (main.c:6341 PlotIconID)
+    icon = []
+    for (t, rid), (_n, data) in sorted(app.items()):
+        if t == 'ics8' and ('ics#', rid) in app:
+            icondec.decode(data, app[('ics#', rid)][1]).save(os.path.join(OUT, 'icons', f'{rid}.png')); icon.append(rid)
     for f in failed:
         print('FAILED', f, file=sys.stderr)
 
@@ -160,6 +165,7 @@ def main():
     manifest = json.load(open(mpath)) if os.path.exists(mpath) else {}
     manifest['pict'] = sorted(pict)
     manifest['cicn'] = sorted(cicn)
+    manifest['icon'] = sorted(icon)
     dump_json(manifest, 'manifest.json')
     if failed:                                     # a decoder regression must not drop assets silently
         sys.exit(1)

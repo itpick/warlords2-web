@@ -11,6 +11,8 @@ export interface Assets {
   pal: RGB[]; strings: Record<string, string[]>; dat: string[]; views: Record<string, ViewRec[]>;
   txst: Record<string, TxSt>; scenarios: ScenarioInfo[];
   pict(id: number): Bitmap; cicn(id: number): Bitmap; font(family: string, size: number): FontData;
+  /** Small colour icon 'ics8' id with its 'ics#' mask as alpha (tools/mac/icondec.py). */
+  icon(id: number): Bitmap;
   /** Captured smoothed glyph sets (tools/glyphcap) for a family/size; [] when none. */
   smooth(family: string, size: number): SmoothSet[];
   /** The Mac's smoothed-text blend for fore colour `fore` (tools/glyphcap/blend.py):
@@ -27,7 +29,7 @@ export type SmoothMeta = { family: string; size: number; fg: RGB; bg: RGB; ascen
 export type SmoothSet = { meta: SmoothMeta; atlas: Bitmap };
 /** blend.json: per measured fore colour, [dest pltt index][level 0..15] -> pltt index. */
 export type SmoothBlend = { fores: RGB[]; table: number[][][] };
-type Manifest = { pict: number[]; cicn: number[]; fonts?: string[]; smooth?: string[]; blend?: string };
+type Manifest = { pict: number[]; cicn: number[]; icon?: number[]; fonts?: string[]; smooth?: string[]; blend?: string };
 export function blendLookup(b: SmoothBlend | null): (fore: RGB) => number[][] | undefined {
   const by = new Map<number, number[][]>();
   b?.fores.forEach((c, i) => by.set((c[0] << 16) | (c[1] << 8) | c[2], b.table[i]!));
@@ -56,6 +58,8 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
   const picts = new Map<number, Bitmap>(), cicns = new Map<number, Bitmap>(), fonts = new Map<string, FontData>();
   await Promise.all(manifest.pict.map(async id => picts.set(id, await png(`${base}/pict/${id}.png`))));
   await Promise.all(manifest.cicn.map(async id => cicns.set(id, await png(`${base}/cicn/${id}.png`))));
+  const icons = new Map<number, Bitmap>();
+  await Promise.all((manifest.icon ?? []).map(async id => icons.set(id, await png(`${base}/icons/${id}.png`))));
   for (const f of manifest.fonts ?? []) {
     fonts.set(f, { meta: await json(`${base}/fonts/${f}.json`), strike: await png(`${base}/fonts/${f}.png`) });
   }
@@ -64,6 +68,6 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
   const blend = manifest.blend ? await json<SmoothBlend>(`${base}/${manifest.blend}`) : null;
   const need = <T>(m: Map<any, T>, k: any, what: string) => { const v = m.get(k); if (!v) throw new Error(`missing ${what} ${k}`); return v; };
   return { pal, strings, dat, views, txst, scenarios, menus,
-    pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'),
+    pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'), icon: id => need(icons, id, 'icon'),
     font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'), smooth: groupSmooth(smooth), blend: blendLookup(blend) };
 }

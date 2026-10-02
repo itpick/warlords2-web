@@ -81,3 +81,15 @@ def test_menus_follow_mbar_128_without_the_apple_menu():
     assert (f[1]['text'], f[1]['key'], f[1]['command']) == ('Open…', 'O', 20)
     assert [i['text'] for i in f][-1] == 'Quit' and f[-1]['command'] == 36
     assert menus[2]['items'][1]['style'] == 64          # Ungroup (same key G as Group Stack): raw style byte kept
+
+def test_scenario_document_icon_is_ics8_with_mask():
+    from PIL import Image
+    from tools.mac.icondec import system_clut8
+    clut = system_clut8()
+    assert clut[0] == (255, 255, 255) and clut[214] == (0, 0, 0x33) and clut[215] == (0xee, 0, 0) and clut[255] == (0, 0, 0)
+    m = json.load(open(MANIFEST))
+    assert 133 in m['icon']
+    im = Image.open(os.path.join(A, 'icons', '133.png'))
+    assert im.size == (16, 16) and im.mode == 'RGBA'
+    alphas = {im.getpixel((x, y))[3] for y in range(16) for x in range(16)}
+    assert alphas == {0, 255}                       # the ics# mask leaves transparent pixels
