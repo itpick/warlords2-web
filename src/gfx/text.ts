@@ -33,30 +33,25 @@ function strikeGlyph(f: FontData, c: number): Glyph {
 export function attachFonts(port: Port, fonts: FontSource) {
   const st = new TextState();
   const bold = () => (st.face & 1 ? 1 : 0);
-  const strikes = new Map<string, boolean>();
-  const hasStrike = (): boolean => {
-    const k = `${st.family}-${st.size}`;
-    let v = strikes.get(k);
-    if (v === undefined) { try { fonts(st.family, st.size); v = true; } catch { v = false; } strikes.set(k, v); }
-    return v;
-  };
-  const exactSet = (ss: SmoothSet[]): SmoothSet | undefined => {
-    const fore = port.clut.rgb(port.foreColorIndex()), back = port.clut.rgb(port.backColorIndex());
-    return ss.find(x => same(x.meta.fg, fore) && same(x.meta.bg, back));
-  };
-  // Captured sets for the current font. A family with a bitmap strike (Chicago) draws smoothed
-  // only for a captured (fore, back) pair and falls back to its strike otherwise; a family with
-  // no strike (Charcoal) always draws from its captures.
+  // Captured sets for the current font, the black-on-white set first (its pixels keep all 15
+  // coverage levels; other pairs merge levels). A (family, size) with captures (Charcoal 12,
+  // Chicago 12: Mac OS 8.6 smooths both) always draws smoothed, whatever the colours; others
+  // draw from their bitmap strike.
   const sets = (): SmoothSet[] => {
     const ss = port.smoothSet?.(st.family, st.size) ?? [];
-    return ss.length && (exactSet(ss) || !hasStrike()) ? ss : [];
+    const cov = ss.find(x => same(x.meta.fg, [0, 0, 0]) && same(x.meta.bg, [255, 255, 255]));
+    return cov ? [cov, ...ss.filter(x => x !== cov)] : ss;
+  };
+  const smoothGlyph = (ss: SmoothSet[], c: number) => {
+    const k = String(c), src = ss.find(x => x.meta.glyphs[k]);
+    return src ? { src, g: src.meta.glyphs[k]! } : undefined;
   };
   port.textFont = f => { st.family = f; };
   port.textSize = n => { st.size = n; };
   port.textFace = f => { st.face = f; };
 
   port.fontInfo = () => {
-    const ss = sets(), s = exactSet(ss) ?? ss[0];
+    const s = sets()[0];
     const m = s ? s.meta : fonts(st.family, st.size).meta;
     return { ascent: m.ascent, descent: m.descent, leading: m.leading, widMax: m.widMax };
   };
@@ -64,7 +59,7 @@ export function attachFonts(port: Port, fonts: FontSource) {
   // Advance of byte c; null for a captured family with no capture of c (chars below 0x20).
   const advances = (bytes: number[]): number[] => {
     const ss = sets();
-    if (ss.length) return bytes.map(c => (ss.find(s => s.meta.glyphs[String(c)])?.meta.glyphs[String(c)]?.advance ?? 0) + bold());
+    if (ss.length) return bytes.map(c => (smoothGlyph(ss, c)?.g.advance ?? 0) + bold());
     const f = fonts(st.family, st.size);
     return bytes.map(c => strikeGlyph(f, c).advance + bold());
   };
@@ -77,26 +72,16 @@ export function attachFonts(port: Port, fonts: FontSource) {
     const passes = bold() ? [0, 1] : [0];
     if (ss.length) {
       const fore = port.clut.rgb(port.foreColorIndex());
-      const exact = exactSet(ss);
-      // The measured blend table for this fore colour, read through the black-on-white set's
-      // coverage levels (all 15 survive there; other pairs merge levels).
-      const rows = port.smoothBlend?.(fore);
-      const cov = rows && ss.find(x => same(x.meta.fg, [0, 0, 0]) && same(x.meta.bg, [255, 255, 255]));
+      const rows = port.smoothBlend?.(fore);   // the measured blend for this fore, if any
       for (const c of bytes) {
-        const k = String(c);
-        const cg = cov?.meta.glyphs[k];
-        if (cov && cg) {
-          const { x: penX, y: baseline } = port.penPos();
-          if (cg.w > 0) for (const dx of passes) compositeTable(port, cov, cg, penX + dx, baseline, rows!);
-          port.move(cg.advance + bold(), 0);
-          continue;
-        }
-        const own = exact?.meta.glyphs[k];
-        const src = own ? exact! : ss.find(x => x.meta.glyphs[k]);
-        const g = src?.meta.glyphs[k];
-        if (!src || !g) continue;
+        const sg = smoothGlyph(ss, c);
+        if (!sg) continue;
+        const { src, g } = sg;
         const { x: penX, y: baseline } = port.penPos();
-        if (g.w > 0) for (const dx of passes) composite(port, src, g, penX + dx, baseline, fore, !!own);
+        if (g.w > 0) for (const dx of passes) {
+          if (rows) compositeTable(port, src, g, penX + dx, baseline, rows);
+          else composite(port, src, g, penX + dx, baseline, fore);
+        }
         port.move(g.advance + bold(), 0);
       }
       return;
@@ -120,12 +105,16 @@ export function attachFonts(port: Port, fonts: FontSource) {
 // nearest colour to the linear blend (black at level 3 over 0xDDDD is 183, linear 176.8 -> 171),
 // and the table reproduces all 102 (fore, dest, level) cases seen in the Chicago captures and in
 // the original's Game Setup buttons. Glyphs still composite one at a time onto what is drawn.
+function coverage(s: SmoothSet, px: Uint8ClampedArray, o: number): number {
+  const lf = lum(s.meta.fg), lb = lum(s.meta.bg);
+  return lb === lf ? 1 : Math.min(1, Math.max(0, (lb - lum(px, o)) / (lb - lf)));
+}
 function compositeTable(port: Port, s: SmoothSet, g: SmoothGlyph, penX: number, baseline: number, rows: number[][]) {
   const a = s.atlas;
   for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
     const o = (y * a.width + g.x + x) * 4;
     if (a.rgba[o + 3] === 0) continue;
-    const level = Math.round((255 - a.rgba[o]!) / 17);
+    const level = Math.round(coverage(s, a.rgba, o) * 15);
     if (level === 0) continue;
     const px = penX + g.dx + x, py = baseline + g.dy + y;
     const r = rows[port.getPixel(px, py)];
@@ -133,29 +122,22 @@ function compositeTable(port: Port, s: SmoothSet, g: SmoothGlyph, penX: number, 
   }
 }
 
-// Fallback for a fore colour the blend table lacks.
-// Smoothed glyphs composite onto what is already drawn, one glyph (and bold pass) at a time:
-// each captured pixel is read as coverage c between its set's bg and fg, and the destination
-// pixel becomes dest*(1-c) + fore*c, snapped to the CLUT. Where glyphs overlap this gives
-// 1-(1-a)(1-b), which is what the Mac drew: in the original picker, "Erythea Campaign" r (85)
-// under y (221) at (320,348) is palette 71 (screen 105); summing coverage would give 47 (79),
-// last-writer 221 (231). On untouched back colour with the exact captured pair the captured
-// pixel is written as is (the blend of quantised coverage can miss it by one CLUT entry).
-function composite(port: Port, s: SmoothSet, g: SmoothGlyph, penX: number, baseline: number, fore: RGB, exact: boolean) {
-  const lf = lum(s.meta.fg), lb = lum(s.meta.bg), a = s.atlas, clut = port.clut;
-  const back = port.backColorIndex();
+// Fallback for a fore colour the blend table lacks: each captured pixel is read as coverage c
+// between its set's bg and fg, and the destination pixel becomes dest*(1-c) + fore*c, snapped to
+// the CLUT. Glyphs composite onto what is already drawn one at a time, which is what the Mac
+// does where glyphs overlap: in the original picker, "Erythea Campaign" r (85) under y (221) at
+// (320,348) is palette 71 (screen 105); summing coverage would give 47 (79), last-writer 221
+// (231). Linear blending misses the Mac by one CLUT entry on some pixels; add the fore colour
+// to the blend table (tools/glyphcap, DEV_GLYPH_SHEET 3) for exact results.
+function composite(port: Port, s: SmoothSet, g: SmoothGlyph, penX: number, baseline: number, fore: RGB) {
+  const a = s.atlas, clut = port.clut;
   for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
     const o = (y * a.width + g.x + x) * 4;
     if (a.rgba[o + 3] === 0) continue;
     const px = penX + g.dx + x, py = baseline + g.dy + y;
-    const dest = port.getPixel(px, py);
-    if (exact && dest === back) {
-      port.setCPixel(px, py, clut.index([a.rgba[o]!, a.rgba[o + 1]!, a.rgba[o + 2]!]));
-      continue;
-    }
-    const c = lb === lf ? 1 : Math.min(1, Math.max(0, (lb - lum(a.rgba, o)) / (lb - lf)));
+    const c = coverage(s, a.rgba, o);
     if (c === 0) continue;
-    const d = clut.rgb(dest);
+    const d = clut.rgb(port.getPixel(px, py));
     port.setCPixel(px, py, clut.index([0, 1, 2].map(k => Math.round(d[k]! + c * (fore[k]! - d[k]!))) as RGB));
   }
 }

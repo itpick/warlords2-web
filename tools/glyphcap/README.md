@@ -59,13 +59,15 @@ the baseline) and the advance, maps screen colours back through the display gamm
 their pltt 1000 entries, and writes `assets/fonts/smooth/<Family>-<size>-<fg>-<bg>.png + .json`
 (one atlas row, alpha 0 outside the ink) and the manifest's `smooth` list.
 
-At run time `drawString` uses the set whose fg/bg equal the port's fore/back colours. Glyphs
-composite onto the destination one at a time, like the Mac does: a captured pixel is read as
-coverage c between its set's bg and fg, and the destination becomes dest*(1-c) + fore*c, snapped
-to the CLUT. On untouched back colour, the exact pair's pixel is written as captured. Overlaps
-(30 of 224 glyphs ink past their advance or left of the pen) and bold's +1 pass go through the
-same blend. A pair that was not captured (or a glyph a set lacks) uses another set's coverage:
-this is an approximation, so capture any new pair a screen needs.
+At run time a (family, size) with captured sets (Charcoal 12, Chicago 12) always draws
+smoothed, whatever the port's colours; other fonts draw from their bitmap strike. Advances and
+metrics come from the sets (the 0000/FFFF set first), so `stringWidth` never depends on colour.
+Each glyph pixel's coverage level (0..15) is read from the 0000/FFFF set, whose pixels keep all
+15 levels, and drawn through the measured blend table (below) for the fore colour. Glyphs
+composite onto the destination one at a time, like the Mac does, so overlaps (30 of 224 glyphs
+ink past their advance or left of the pen) and bold's +1 pass go through the same table. A fore
+colour the table lacks falls back to a linear blend, dest*(1-c) + fore*c snapped to the CLUT,
+which can miss the Mac by one CLUT entry: add that colour to sheet 3 instead.
 
 ## Chicago 12 (DEV_GLYPH_SHEET 2)
 
@@ -89,9 +91,10 @@ sl tools/glyphcap/glyphs_chicago12_p2.png Chicago 12 BBBB CCCC --at 512,40
 sl tools/glyphcap/glyphs_chicago12_p2.png Chicago 12 4444 FFFF --at 0,410 --omit 0,742,160,768
 ```
 
-Chicago has a bitmap strike too: `drawString` draws Chicago smoothed only when a set matches the
-port's (fore, back) pair, and from the strike otherwise. Callers set back to the real background
-(T3DButton: the 0xBBBB face; disabled: 0xCCCC).
+Only the 0000/FFFF set is needed for drawing (levels); the other pairs were the evidence that
+the blend is a fixed function of (fore, destination, level) and do not depend on the port's back
+colour (the original's buttons draw with back = white). Chicago's bitmap strike stays in use for
+other sizes.
 
 ## Blend table (DEV_GLYPH_SHEET 3)
 
@@ -110,4 +113,4 @@ uv run --with pillow python tools/glyphcap/blend.py tools/glyphcap/blendtable.pn
 
 The table reproduces all 102 (fore, dest, level) cases seen in the Chicago captures and in the
 original's Game Setup buttons. At run time a fore colour in the table draws through it, taking
-levels from the font's 0000/FFFF set; other fores use the linear blend above.
+levels from the font's 0000/FFFF set; other fores use the linear blend.

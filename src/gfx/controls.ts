@@ -45,16 +45,11 @@ export function drawT3DButton(p: Port, r: Rect, label: string) {
   drawT3DBevel(p, r);
   // TxSt 1002 names Chicago explicitly; on 8.5+ font 0 is Charcoal
   p.textFont('Chicago'); p.textSize(12); p.textFace(0);
-  // Mac OS 8.6 smooths Chicago 12 against what is under it: back = the 0xBBBB face selects the
-  // captured sets (the C remake needs no back colour).
-  const savedBack = p.backColorIndex();
-  p.rgbBackColor(0xbbbb, 0xbbbb, 0xbbbb);
   const w = p.stringWidth(label);
   // MacApp centres Chicago 12 in the view: baseline top+13 for the 20- and 21-high buttons
   // (picker / Game Setup, measured)
   const x = Math.trunc((r.left + r.right - w + 1) / 2) - 1;   // measured (picker, Game Setup, city Done)
   drawEmbossedStringIn(p, label, x, Math.trunc((r.top + r.bottom) / 2) + 3, BLACK, 0x8888, 0xdddd);
-  p.backIndex(savedBack);
 }
 
 // main.c:5879 DrawT3DBevel
@@ -85,8 +80,6 @@ export function drawT3DButtonDisabled(p: Port, r: Rect, label: string) {
   let base = r.top + 13;
   drawT3DDisabledFace(p, r);
   p.textFont('Chicago'); p.textSize(12); p.textFace(0);
-  const savedBack = p.backColorIndex();
-  p.rgbBackColor(0xcccc, 0xcccc, 0xcccc);   // the smoothed label's background: the flat face
   for (const ln of label.split('\r')) {
     const w = p.stringWidth(ln);
     const x = Math.trunc((r.left + r.right - w + 1) / 2) - 1;
@@ -94,7 +87,6 @@ export function drawT3DButtonDisabled(p: Port, r: Rect, label: string) {
     fg(p, grey(0x7777)); p.moveTo(x + 1, base + 1); p.drawString(ln);
     base += 16;
   }
-  p.backIndex(savedBack);
 }
 
 /* ===================================================================
@@ -214,10 +206,6 @@ export function drawT3DPopup(p: Port, left: number, top: number, item: string) {
   // the system font: the original's popup label is smoothed and spaced like the list text
   p.textFont('Charcoal'); p.textSize(12); p.textFace(0);
   fg(p, BLACK);
-  // The smoothed system font is picked by (fore, back): back = the popup face 0xDDDD under the
-  // text (the Mac smooths against the destination; the C remake needs no back colour).
-  const savedBack = p.backColorIndex();
-  p.rgbBackColor(0xdddd, 0xdddd, 0xdddd);
   {   // the original clips the item to the text area (cuts the 'g' tail)
     const saved = p.clip;
     const c = rect(left + 4, top + 3, left + 105, top + 15);
@@ -227,7 +215,6 @@ export function drawT3DPopup(p: Port, left: number, top: number, item: string) {
     p.drawString(item);
     p.clip = saved;
   }
-  p.backIndex(savedBack);
 }
 
 // main.c:7263 DrawT3DRadio — MacApp T3DRadio art (12x12), drawn at the view's (left+2, top+2).
