@@ -50,6 +50,7 @@ describe('smoothed Charcoal', () => {
     const port = new Port(w, h, clut);
     attachFonts(port, assets.font);
     port.smoothSet = assets.smooth;
+    port.smoothBlend = assets.blend;
     port.textFont('Charcoal'); port.textSize(12); port.textFace(0);
     return port;
   };
@@ -119,5 +120,17 @@ describe('smoothed Charcoal', () => {
     const fore = clut.index([0xdd, 0, 0]);
     let solid = 0; for (let y = 0; y < 20; y++) for (let x = 0; x < 30; x++) if (port.getPixel(x, y) === fore) solid++;
     expect(solid).toBeGreaterThan(5);
+  });
+});
+
+describe('smoothed-text blend table', () => {
+  const assets = loadAssetsFs('assets');
+  test('is the measured Mac result, not the nearest colour to the linear blend', () => {
+    const rows = assets.blend([0, 0, 0])!;
+    const dddd = assets.pal.findIndex(c => c[0] === 0xdd && c[1] === 0xdd && c[2] === 0xdd);
+    expect(assets.pal[rows[dddd]![3]!]).toEqual([183, 183, 183]);   // linear: 176.8 -> 171
+    expect(rows[dddd]![0]).toBe(dddd);
+    expect(assets.pal[rows[dddd]![15]!]).toEqual([0, 0, 0]);
+    expect(assets.blend([1, 2, 3])).toBeUndefined();
   });
 });

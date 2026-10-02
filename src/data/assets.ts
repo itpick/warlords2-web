@@ -9,6 +9,9 @@ export interface Assets {
   pict(id: number): Bitmap; cicn(id: number): Bitmap; font(family: string, size: number): FontData;
   /** Captured smoothed glyph sets (tools/glyphcap) for a family/size; [] when none. */
   smooth(family: string, size: number): SmoothSet[];
+  /** The Mac's smoothed-text blend for fore colour `fore` (tools/glyphcap/blend.py):
+   *  rows[dest pltt index][coverage level 0..15] = pltt index drawn; undefined when not measured. */
+  blend(fore: RGB): number[][] | undefined;
 }
 export type Glyph = { x: number; w: number; advance: number; offset: number };
 export type FontMeta = { family: string; size: number; ascent: number; descent: number; leading: number; fRectHeight: number; firstChar: number; lastChar: number; widMax: number; kernMax: number; glyphs: Record<string, Glyph>; missing: Glyph };
@@ -18,7 +21,14 @@ export type SmoothGlyph = { x: number; w: number; h: number; dx: number; dy: num
 export type SmoothMeta = { family: string; size: number; fg: RGB; bg: RGB; ascent: number; descent: number; leading: number; widMax: number; glyphs: Record<string, SmoothGlyph> };
 /** Glyphs as the Mac drew them in `fg` on `bg` (palette colours, alpha 0 outside the ink). */
 export type SmoothSet = { meta: SmoothMeta; atlas: Bitmap };
-type Manifest = { pict: number[]; cicn: number[]; fonts?: string[]; smooth?: string[] };
+/** blend.json: per measured fore colour, [dest pltt index][level 0..15] -> pltt index. */
+export type SmoothBlend = { fores: RGB[]; table: number[][][] };
+type Manifest = { pict: number[]; cicn: number[]; fonts?: string[]; smooth?: string[]; blend?: string };
+export function blendLookup(b: SmoothBlend | null): (fore: RGB) => number[][] | undefined {
+  const by = new Map<number, number[][]>();
+  b?.fores.forEach((c, i) => by.set((c[0] << 16) | (c[1] << 8) | c[2], b.table[i]!));
+  return fore => by.get((fore[0] << 16) | (fore[1] << 8) | fore[2]);
+}
 export function groupSmooth(sets: SmoothSet[]): (family: string, size: number) => SmoothSet[] {
   const by = new Map<string, SmoothSet[]>();
   for (const s of sets) { const k = `${s.meta.family}-${s.meta.size}`; by.set(k, [...(by.get(k) ?? []), s]); }
@@ -47,8 +57,9 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
   }
   const smooth = await Promise.all((manifest.smooth ?? []).map(async n =>
     ({ meta: await json<SmoothMeta>(`${base}/fonts/smooth/${n}.json`), atlas: await png(`${base}/fonts/smooth/${n}.png`) })));
+  const blend = manifest.blend ? await json<SmoothBlend>(`${base}/${manifest.blend}`) : null;
   const need = <T>(m: Map<any, T>, k: any, what: string) => { const v = m.get(k); if (!v) throw new Error(`missing ${what} ${k}`); return v; };
   return { pal, strings, dat, views, txst, scenarios,
     pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'),
-    font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'), smooth: groupSmooth(smooth) };
+    font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'), smooth: groupSmooth(smooth), blend: blendLookup(blend) };
 }

@@ -7,13 +7,13 @@ export function loadPng(path: string): Bitmap {
 }
 
 import type { RGB } from '../../src/gfx/clut';
-import { groupSmooth, type Assets, type ViewRec, type TxSt, type ScenarioInfo, type FontData, type FontMeta, type SmoothMeta } from '../../src/data/assets';
+import { groupSmooth, blendLookup, type SmoothBlend, type Assets, type ViewRec, type TxSt, type ScenarioInfo, type FontData, type FontMeta, type SmoothMeta } from '../../src/data/assets';
 
 const readJson = <T>(p: string): T => JSON.parse(readFileSync(p, 'utf8')) as T;
 
 /** Node twin of loadAssets: reads the same files from `dir` (default ./assets), PNGs decoded with pngjs. */
 export function loadAssetsFs(dir = 'assets'): Assets {
-  const manifest = readJson<{ pict: number[]; cicn: number[]; fonts?: string[]; smooth?: string[] }>(`${dir}/manifest.json`);
+  const manifest = readJson<{ pict: number[]; cicn: number[]; fonts?: string[]; smooth?: string[]; blend?: string }>(`${dir}/manifest.json`);
   const picts = new Map<number, Bitmap>(), cicns = new Map<number, Bitmap>(), fonts = new Map<string, FontData>();
   for (const id of manifest.pict) picts.set(id, loadPng(`${dir}/pict/${id}.png`));
   for (const id of manifest.cicn) cicns.set(id, loadPng(`${dir}/cicn/${id}.png`));
@@ -31,6 +31,7 @@ export function loadAssetsFs(dir = 'assets'): Assets {
     pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'),
     font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'),
     smooth: groupSmooth(smooth),
+    blend: blendLookup(manifest.blend ? readJson<SmoothBlend>(`${dir}/${manifest.blend}`) : null),
   };
 }
 

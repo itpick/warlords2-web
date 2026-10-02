@@ -1,5 +1,5 @@
 import { Bitmap, Rect, rect } from './bitmap';
-import { Clut } from './clut';
+import { Clut, type RGB } from './clut';
 import type { SmoothSet } from '../data/assets';
 export { rect } from './bitmap';
 export type CopyMode = 'copy' | 'transparent' | 'or';
@@ -14,6 +14,8 @@ export class Port {
   pictures: (id: number) => Bitmap = () => { throw new Error('no picture source'); };
   /** Captured smoothed glyph sets for a (family, size), one per colour pair; installed by the app. */
   smoothSet?: (family: string, size: number) => SmoothSet[];
+  /** The Mac's measured smoothed-text blend for a fore colour: [dest index][level 0..15] -> index. */
+  smoothBlend?: (fore: RGB) => number[][] | undefined;
 
   constructor(readonly width: number, readonly height: number, public clut: Clut) {
     this.pixels = new Uint8Array(width * height);

@@ -60,6 +60,7 @@ export function setupHarness(kind: Kind): Harness {
   port.pictures = id => assets.pict(id);
   attachFonts(port, assets.font);
   port.smoothSet = assets.smooth;
+  port.smoothBlend = assets.blend;
   port.drawPicture(spec.background, 0, 0);
   const golden = crop(loadPng(spec.golden), win);
   const cursor = rect(spec.cursor[0] - win.left, spec.cursor[1] - win.top,

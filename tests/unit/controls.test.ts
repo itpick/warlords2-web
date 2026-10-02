@@ -13,7 +13,8 @@ describe('3D controls vs the original (Game Setup, View 3024)', () => {
   // ≤0.5% differing pixels; on failure the three crops are written to tests/out/ for inspection.
   const check = (name: string, r: Rect) => {
     const d = h.diff(r);
-    if (d > 0.005) h.dump(name, r);
+    if (d > 0.005 || process.env.DUMP) h.dump(name, r);
+    if (process.env.DUMP) console.log(name, d);
     expect(d).toBeLessThanOrEqual(0.005);
   };
 
@@ -75,5 +76,20 @@ describe('control primitives', () => {
     const c = (x: number, y: number) => h.port.clut.rgb(h.port.getPixel(x, y));
     expect(c(13, 10)).toEqual([0x55, 0x55, 0x55]);
     expect(c(20, 20)).toEqual([0xcc, 0xcc, 0xcc]);
+  });
+});
+
+describe('3D buttons vs the original (scenario picker, View 3000)', () => {
+  const h = setupHarness('picker');
+  test('Use Random Map… and Use Selected Scenario labels use the same smoothed Chicago', () => {
+    const rand = rect(15, 292, 187, 312), star = rect(15, 325, 187, 345);   // main.c:6427-6436
+    drawT3DButton(h.port, rand, h.str(3000, 3, 'Use Random Map…'));
+    drawT3DButton(h.port, star, h.str(3000, 2, 'Use Selected Scenario'));
+    for (const [name, r] of [['picker-rand', rand], ['picker-star', star]] as const) {
+      const d = h.diff(r);
+      if (d > 0.005 || process.env.DUMP) h.dump(name, r);
+      if (process.env.DUMP) console.log(name, d);
+      expect(d).toBeLessThanOrEqual(0.005);
+    }
   });
 });

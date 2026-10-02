@@ -66,3 +66,48 @@ to the CLUT. On untouched back colour, the exact pair's pixel is written as capt
 (30 of 224 glyphs ink past their advance or left of the pen) and bold's +1 pass go through the
 same blend. A pair that was not captured (or a glyph a set lacks) uses another set's coverage:
 this is an approximation, so capture any new pair a screen needs.
+
+## Chicago 12 (DEV_GLYPH_SHEET 2)
+
+Mac OS 8.6 also smooths Chicago 12 (through its TrueType outline): the original's T3DButton
+labels contain greys no layer colour gives (e.g. 39, 143, 220 in "More Choices"). Set
+`DEV_GLYPH_SHEET 2`: the sheet uses `GetFNum("\pChicago")` and draws two pages of four sheets
+(click between them), same layout as above:
+
+| page | (0,40) | (512,40) | (0,410) | (512,410) |
+|------|--------|----------|---------|-----------|
+| 1 `glyphs_chicago12_p1.png` | 0000/BBBB | DDDD/BBBB | 8888/BBBB | 0000/FFFF |
+| 2 `glyphs_chicago12_p2.png` | 7777/CCCC | BBBB/CCCC | 4444/FFFF | AAAA/0000 (not sliced: the black advance runs are invisible on black) |
+
+```bash
+sl tools/glyphcap/glyphs_chicago12_p1.png Chicago 12 0000 BBBB --at 0,40
+sl tools/glyphcap/glyphs_chicago12_p1.png Chicago 12 DDDD BBBB --at 512,40
+sl tools/glyphcap/glyphs_chicago12_p1.png Chicago 12 8888 BBBB --at 0,410 --omit 0,742,160,768
+sl tools/glyphcap/glyphs_chicago12_p1.png Chicago 12 0000 FFFF --at 512,410
+sl tools/glyphcap/glyphs_chicago12_p2.png Chicago 12 7777 CCCC --at 0,40
+sl tools/glyphcap/glyphs_chicago12_p2.png Chicago 12 BBBB CCCC --at 512,40
+sl tools/glyphcap/glyphs_chicago12_p2.png Chicago 12 4444 FFFF --at 0,410 --omit 0,742,160,768
+```
+
+Chicago has a bitmap strike too: `drawString` draws Chicago smoothed only when a set matches the
+port's (fore, back) pair, and from the strike otherwise. Callers set back to the real background
+(T3DButton: the 0xBBBB face; disabled: 0xCCCC).
+
+## Blend table (DEV_GLYPH_SHEET 3)
+
+Linear coverage blending snapped to the nearest CLUT entry misses the Mac by one entry on ~2%
+of label pixels (e.g. black at level 3 over 0xDDDD: the Mac draws 183, linear 176.8 -> 171).
+The Mac's result is a fixed function of (fore, destination entry, coverage level 0..15) and is
+font-independent. `DEV_GLYPH_SHEET 3` draws Charcoal 12 'w' (all 15 levels) in each of 10 fores
+(0000 8888 DDDD 7777 BBBB 4444 AAAA FFFF/FFFF/CCCC FFFF 5555) over each of the 256 pltt entries;
+`blend.py` reads it into `assets/fonts/smooth/blend.json` (manifest key `blend`):
+
+```bash
+WL_PORT=3202 tools/infinitemac/devloop/wl.sh move 1000 700
+WL_PORT=3202 tools/infinitemac/devloop/wl.sh shot blendtable
+uv run --with pillow python tools/glyphcap/blend.py tools/glyphcap/blendtable.png
+```
+
+The table reproduces all 102 (fore, dest, level) cases seen in the Chicago captures and in the
+original's Game Setup buttons. At run time a fore colour in the table draws through it, taking
+levels from the font's 0000/FFFF set; other fores use the linear blend above.
