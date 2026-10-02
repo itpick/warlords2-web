@@ -46,7 +46,8 @@ SPECIAL_FONTS = {'': 'Charcoal', 'A': 'Geneva', 'a': 'Geneva'}
 
 def txst_table(app: dict) -> dict:
     """TxSt layout (verified on 1002/1005/1011/1015 against main.c's comments):
-    uint8 face, uint8 fill, int16 size, RGBColor (3 x uint16), pstring font name."""
+    uint8 face, uint8 fill, int16 size, RGBColor (3 x uint16), pstring font name.
+    size 0 means "the font's default size" (e.g. Chicago/Charcoal 12), as in QuickDraw."""
     out = {}
     for (t, rid), (_n, d) in sorted(app.items()):
         if t != 'TxSt':
@@ -102,7 +103,7 @@ def main():
             except Exception as e:                 # report, keep going
                 failed.append(f'{t} {rid}: {e!r}')
     for f in failed:
-        print('skipped', f, file=sys.stderr)
+        print('FAILED', f, file=sys.stderr)
 
     pal = app[('pltt', 1000)][1]
     n = struct.unpack('>H', pal[:2])[0]
@@ -123,6 +124,8 @@ def main():
     manifest['pict'] = sorted(pict)
     manifest['cicn'] = sorted(cicn)
     dump_json(manifest, 'manifest.json')
+    if failed:                                     # a decoder regression must not drop assets silently
+        sys.exit(1)
 
 
 if __name__ == '__main__':

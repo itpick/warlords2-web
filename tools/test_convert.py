@@ -58,3 +58,16 @@ def test_txst_1011_is_illuria_17_teal():
 def test_manifest_keeps_foreign_keys():
     m = json.load(open(MANIFEST))
     assert 'fonts' in m and 3000 in m['pict'] and 1001 in m['pict']
+
+def test_manifest_has_every_pict_and_cicn_in_the_source_forks():
+    sys.path.insert(0, ROOT)
+    from tools.convert import APP, TERRAIN, read_fork
+    picts, cicns = set(), set()
+    for f in (APP, TERRAIN):
+        for (t, rid) in read_fork(f):
+            if t == 'PICT': picts.add(rid)
+            elif t == 'cicn': cicns.add(rid)
+    m = json.load(open(MANIFEST))
+    assert m['pict'] == sorted(picts) and m['cicn'] == sorted(cicns)
+    for d, ids in (('pict', picts), ('cicn', cicns)):
+        assert all(os.path.exists(os.path.join(A, d, f'{i}.png')) for i in ids)
