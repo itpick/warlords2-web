@@ -59,34 +59,41 @@ export class Port {
     }
     this.pen.x = x1; this.pen.y = y1;
   }
-  frameRoundRect(r: Rect, ow: number, oh: number) {
-    // QuickDraw oval corners: for each row of a corner, the frame spans to the oval's edge.
+  // Oval-corner inset of a row `dy` rows from the nearest top/bottom edge (0 = edge row).
+  private static cornerInset(ow: number, oh: number, dy: number): number {
     const rx = ow / 2, ry = oh / 2;
+    if (rx <= 0 || ry <= 0 || dy >= ry) return 0;
+    const t = (ry - dy - 0.5) / ry;
+    return Math.round(rx - rx * Math.sqrt(Math.max(0, 1 - t * t)));
+  }
+  // QuickDraw framing: outer oval-corner region minus the region inset by the pen size.
+  frameRoundRect(r: Rect, ow: number, oh: number) {
+    const { w: pw, h: ph } = this.pen;
+    const iow = Math.max(0, ow - 2 * pw), ioh = Math.max(0, oh - 2 * ph);
+    const il0 = r.left + pw, ir0 = r.right - pw, it = r.top + ph, ib = r.bottom - ph;
     for (let y = r.top; y < r.bottom; y++) {
-      const dyTop = y - r.top, dyBot = r.bottom - 1 - y;
-      const dy = Math.min(dyTop, dyBot);
-      let inset = 0;
-      if (dy < ry) {
-        const t = (ry - dy - 0.5) / ry;
-        inset = Math.round(rx - rx * Math.sqrt(Math.max(0, 1 - t * t)));
-      }
-      const l = r.left + inset, rr = r.right - 1 - inset;
-      const edgeRow = dy < this.pen.h;
-      if (edgeRow) this.paintRect(rect(l, y, rr + 1, y + 1));
-      else { this.paintRect(rect(l, y, l + this.pen.w, y + 1)); this.paintRect(rect(rr - this.pen.w + 1, y, rr + 1, y + 1)); }
+      const dy = Math.min(y - r.top, r.bottom - 1 - y);
+      const ol = r.left + Port.cornerInset(ow, oh, dy), or = r.right - Port.cornerInset(ow, oh, dy);
+      if (y < it || y >= ib || il0 >= ir0) { this.paintRect(rect(ol, y, or, y + 1)); continue; }
+      const idy = Math.min(y - it, ib - 1 - y);
+      const inset = Port.cornerInset(iow, ioh, idy);
+      const il = Math.max(il0 + inset, ol + pw), ir = Math.min(ir0 - inset, or - pw);
+      if (il >= ir) { this.paintRect(rect(ol, y, or, y + 1)); continue; }
+      this.paintRect(rect(ol, y, il, y + 1));
+      this.paintRect(rect(ir, y, or, y + 1));
     }
   }
   copyBits(src: Bitmap, s: Rect, d: Rect, mode: CopyMode) {
     const sw = s.right - s.left, sh = s.bottom - s.top, dw = d.right - d.left, dh = d.bottom - d.top;
-    const backRgb = this.clut.rgb(this.back);
     for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) {
       const sx = s.left + Math.trunc((x * sw) / dw), sy = s.top + Math.trunc((y * sh) / dh);
       const o = (sy * src.width + sx) * 4;
       if (src.rgba[o + 3] === 0) continue;
       const c: [number, number, number] = [src.rgba[o]!, src.rgba[o + 1]!, src.rgba[o + 2]!];
-      if (mode === 'transparent' && c[0] === backRgb[0] && c[1] === backRgb[1] && c[2] === backRgb[2]) continue;
       if (mode === 'or') { if (c[0] === 0) this.put(d.left + x, d.top + y, this.fore); continue; }
-      this.put(d.left + x, d.top + y, this.clut.index(c));
+      const idx = this.clut.index(c);
+      if (mode === 'transparent' && idx === this.back) continue;
+      this.put(d.left + x, d.top + y, idx);
     }
   }
   drawPicture(id: number, x: number, y: number) {
