@@ -7,16 +7,20 @@ import { Clut, displayLut } from '../../src/gfx/clut';
 import { Port } from '../../src/gfx/port';
 import { attachFonts } from '../../src/gfx/text';
 import { rect, type Bitmap, type Rect } from '../../src/gfx/bitmap';
-import type { Assets } from '../../src/data/assets';
+import type { Assets, MenuDef } from '../../src/data/assets';
 import { loadAssetsFs, loadPng } from './loadpng';
 import { diffFraction } from './pixdiff';
-import { pickerWindowRect, setupWindowRect } from './geom';
+import { pickerWindowRect, screenRect, setupWindowRect } from './geom';
 
-type Kind = 'setup' | 'picker';
-const SPEC: Record<Kind, { win: () => Rect; golden: string; background: number; cursor: [number, number] }> = {
+type Kind = 'setup' | 'picker' | 'screen';
+const SPEC: Record<Kind, { win: () => Rect; golden: string; background: number | null; cursor: [number, number] }> = {
   setup: { win: setupWindowRect, golden: 'tests/golden/setup_full.png', background: 1001, cursor: [367, 320] },
   picker: { win: pickerWindowRect, golden: 'tests/golden/picker_full.png', background: 3000, cursor: [358, 411] },
+  // The whole 1024x768 screen at the picker, nothing drawn (for the menu bar and the desktop).
+  screen: { win: screenRect, golden: 'tests/golden/picker_full.png', background: null, cursor: [358, 411] },
 };
+/** main.c:35132 (picker menu bar): Edit..History (menus 3-8) are disabled; File, Game stay enabled. */
+const MENU_IDS_DISABLED_AT_PICKER = [3, 4, 5, 6, 7, 8];
 const CURSOR_W = 11, CURSOR_H = 16;
 
 let assetsCache: Assets | null = null;
@@ -24,14 +28,16 @@ export const testAssets = (): Assets => (assetsCache ??= loadAssetsFs('assets'))
 
 export interface Harness {
   port: Port; assets: Assets; strings: Record<string, string[]>; win: Rect;
+  /** The app's menus (assets/data/menus.json), and the ids the picker disables. */
+  menus: MenuDef[]; menuIdsDisabledAtPicker: number[];
   /** GetIndString(id, index) with the C remake's ViewString fallback (index is 1-based). */
   str(id: number, index: number, fallback: string): string;
   /** The Port presented to RGB through the display gamma (window-local). */
   present(): Bitmap;
   /** The original's screenshot cropped to the window (window-local). */
   golden: Bitmap;
-  /** Fraction of differing pixels in window-local rect r, cursor masked. */
-  diff(r: Rect): number;
+  /** Fraction of differing pixels in window-local rect r, cursor and `masks` masked. */
+  diff(r: Rect, masks?: Rect[]): number;
   /** Write golden / ours / diff crops of r to tests/out/<name>-*.png. */
   dump(name: string, r: Rect): void;
 }
@@ -61,7 +67,7 @@ export function setupHarness(kind: Kind): Harness {
   attachFonts(port, assets.font);
   port.smoothSet = assets.smooth;
   port.smoothBlend = assets.blend;
-  port.drawPicture(spec.background, 0, 0);
+  if (spec.background !== null) port.drawPicture(spec.background, 0, 0);
   const golden = crop(loadPng(spec.golden), win);
   const cursor = rect(spec.cursor[0] - win.left, spec.cursor[1] - win.top,
     spec.cursor[0] - win.left + CURSOR_W, spec.cursor[1] - win.top + CURSOR_H);
@@ -76,8 +82,9 @@ export function setupHarness(kind: Kind): Harness {
   };
   return {
     port, assets, strings: assets.strings, win, golden, present,
+    menus: assets.menus, menuIdsDisabledAtPicker: MENU_IDS_DISABLED_AT_PICKER,
     str: (id, index, fallback) => assets.strings[String(id)]?.[index - 1] || fallback,
-    diff: r => diffFraction(present(), golden, r, [cursor]),
+    diff: (r, masks = []) => diffFraction(present(), golden, r, [cursor, ...masks]),
     dump: (name, r) => {
       mkdirSync('tests/out', { recursive: true });
       const ours = crop(present(), r), gold = crop(golden, r);

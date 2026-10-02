@@ -9,6 +9,8 @@ window-local rects (`tests/util/harness.ts`).
 | `setup_full.png` | `$DEC/.devloop/shots/3200/screens_fixorig_11_setup.png` (Game Setup, View 3024, Tutoria default) | `setupWindowRect()` = (334,250) 353×286, main.c:7504 | screen (367,320) |
 | `picker_full.png` | `$DEC/.devloop/shots/3200/screens_fixorig_02_picker.png` (scenario picker, View 3000) | `pickerWindowRect()` = (271,213) 482×362, main.c:6247-6251 | screen (358,411) |
 
+`setupHarness('screen')` uses `picker_full.png` uncropped (the whole screen, nothing pre-drawn), e.g. for the menu bar (rows 0-19).
+
 `$DEC` = `/Users/lucaspick/workspace/itpick/warlords2-decompile`. Made once with:
 
 ```bash

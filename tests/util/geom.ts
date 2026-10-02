@@ -3,6 +3,9 @@ import { rect, type Rect } from '../../src/gfx/bitmap';
 
 export const SCREEN_W = 1024, SCREEN_H = 768, MBAR = 20;
 
+/** The whole screen. */
+export const screenRect = (): Rect => rect(0, 0, SCREEN_W, SCREEN_H);
+
 /** main.c:6247-6251 View 3000 (picker): 482x362 content at (left-1, top-1) for a 480x360 view. */
 export function pickerWindowRect(): Rect {
   const top = MBAR + Math.trunc((SCREEN_H - MBAR - 360) / 2);

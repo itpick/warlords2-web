@@ -87,6 +87,42 @@ def scenarios() -> list:
     return out
 
 
+def menus(app: dict) -> list:
+    """The menu bar: MBAR 128 (int16 count, then menu ids) in order, each read from MacApp's
+    'CMNU' (else a plain 'MENU'). The Apple menu (title = the apple character 0x14) is left out.
+    Layout: the standard MENU header (int16 id, width, height, procID, filler; uint32
+    enableFlags; Pstring title), then items until a zero-length text: Pstring text, uint8 icon,
+    char key, char mark, uint8 style and, CMNU only, an int32 MacApp command number at an even
+    offset (Rez 'align word'; checked on CMNU 1-9 and 128). enableFlags bit 0 = the menu,
+    bit n = item n: the app ships every item disabled (0x00000001) and MacApp enables them at
+    run time from its command handlers. style is kept raw (64 on shifted-key twins such as
+    Ungroup, G like Group Stack)."""
+    mb = app[('MBAR', 128)][1]
+    out = []
+    for i in range(struct.unpack('>H', mb[:2])[0]):
+        mid = struct.unpack('>h', mb[2 + i * 2:4 + i * 2])[0]
+        cmnu = ('CMNU', mid) in app
+        d = app[('CMNU' if cmnu else 'MENU', mid)][1]
+        _id, en = struct.unpack('>h8xI', d[:14])
+        p = 15 + d[14]
+        title = mac(d[15:p])
+        if title == '\x14':
+            continue
+        items = []
+        while d[p]:
+            text = mac(d[p + 1:p + 1 + d[p]]); p += 1 + d[p]
+            _icon, key, mark, style = d[p:p + 4]; p += 4
+            item = {'text': text, 'key': chr(key) if key else '',
+                    'enabled': bool(en >> (len(items) + 1) & 1) if len(items) < 31 else True}
+            if cmnu:
+                p += p & 1
+                item['command'] = struct.unpack('>i', d[p:p + 4])[0]; p += 4
+            item['mark'] = mark; item['style'] = style
+            items.append(item)
+        out.append({'id': mid, 'title': title, 'enabled': bool(en & 1), 'items': items})
+    return out
+
+
 def main():
     for d in ('pict', 'cicn', 'data'):
         os.makedirs(os.path.join(OUT, d), exist_ok=True)
@@ -117,6 +153,7 @@ def main():
               'data', 'views.json')
     dump_json(txst_table(app), 'data', 'txst.json')
     dump_json(scenarios(), 'data', 'scenarios.json')
+    dump_json(menus(app), 'data', 'menus.json')
 
     # manifest.json is shared with tools/fonts.py: keep the keys this tool does not own
     mpath = os.path.join(OUT, 'manifest.json')

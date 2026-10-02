@@ -7,7 +7,7 @@ export function loadPng(path: string): Bitmap {
 }
 
 import type { RGB } from '../../src/gfx/clut';
-import { groupSmooth, blendLookup, type SmoothBlend, type Assets, type ViewRec, type TxSt, type ScenarioInfo, type FontData, type FontMeta, type SmoothMeta } from '../../src/data/assets';
+import { groupSmooth, blendLookup, type SmoothBlend, type Assets, type ViewRec, type TxSt, type ScenarioInfo, type MenuDef, type FontData, type FontMeta, type SmoothMeta } from '../../src/data/assets';
 
 const readJson = <T>(p: string): T => JSON.parse(readFileSync(p, 'utf8')) as T;
 
@@ -28,6 +28,7 @@ export function loadAssetsFs(dir = 'assets'): Assets {
     views: readJson<Record<string, ViewRec[]>>(`${dir}/data/views.json`),
     txst: readJson<Record<string, TxSt>>(`${dir}/data/txst.json`),
     scenarios: readJson<ScenarioInfo[]>(`${dir}/data/scenarios.json`),
+    menus: readJson<MenuDef[]>(`${dir}/data/menus.json`),
     pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'),
     font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'),
     smooth: groupSmooth(smooth),

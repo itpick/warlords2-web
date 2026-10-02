@@ -3,7 +3,11 @@ import type { Bitmap } from '../gfx/bitmap';
 export type ViewRec = { kind: string; cls: string; id: string; v: number; h: number; height: number; width: number; refs: number[] };
 export type TxSt = { font: string; size: number; face: number; color: RGB };
 export type ScenarioInfo = { file: string; name: string; title: string; description: string; cities: number; ruins: number; players: number; sides: { name: string; used: boolean }[] };
+/** assets/data/menus.json (tools/convert.py menus): the app's MBAR 128 menus, Apple menu left out. */
+export type MenuItemDef = { text: string; key: string; enabled: boolean; command?: number; mark: number; style: number };
+export type MenuDef = { id: number; title: string; enabled: boolean; items: MenuItemDef[] };
 export interface Assets {
+  menus: MenuDef[];
   pal: RGB[]; strings: Record<string, string[]>; dat: string[]; views: Record<string, ViewRec[]>;
   txst: Record<string, TxSt>; scenarios: ScenarioInfo[];
   pict(id: number): Bitmap; cicn(id: number): Bitmap; font(family: string, size: number): FontData;
@@ -43,11 +47,11 @@ async function png(url: string): Promise<Bitmap> {
   return { width: img.width, height: img.height, rgba: g.getImageData(0, 0, img.width, img.height).data };
 }
 export async function loadAssets(base = '/assets'): Promise<Assets> {
-  const [pal, strings, dat, views, txst, scenarios, manifest] = await Promise.all([
+  const [pal, strings, dat, views, txst, scenarios, menus, manifest] = await Promise.all([
     json<RGB[]>(`${base}/data/pltt1000.json`), json<Record<string, string[]>>(`${base}/data/strings.json`),
     json<string[]>(`${base}/data/dat1000.json`), json<Record<string, ViewRec[]>>(`${base}/data/views.json`),
     json<Record<string, TxSt>>(`${base}/data/txst.json`), json<ScenarioInfo[]>(`${base}/data/scenarios.json`),
-    json<Manifest>(`${base}/manifest.json`),
+    json<MenuDef[]>(`${base}/data/menus.json`), json<Manifest>(`${base}/manifest.json`),
   ]);
   const picts = new Map<number, Bitmap>(), cicns = new Map<number, Bitmap>(), fonts = new Map<string, FontData>();
   await Promise.all(manifest.pict.map(async id => picts.set(id, await png(`${base}/pict/${id}.png`))));
@@ -59,7 +63,7 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
     ({ meta: await json<SmoothMeta>(`${base}/fonts/smooth/${n}.json`), atlas: await png(`${base}/fonts/smooth/${n}.png`) })));
   const blend = manifest.blend ? await json<SmoothBlend>(`${base}/${manifest.blend}`) : null;
   const need = <T>(m: Map<any, T>, k: any, what: string) => { const v = m.get(k); if (!v) throw new Error(`missing ${what} ${k}`); return v; };
-  return { pal, strings, dat, views, txst, scenarios,
+  return { pal, strings, dat, views, txst, scenarios, menus,
     pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'),
     font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'), smooth: groupSmooth(smooth), blend: blendLookup(blend) };
 }

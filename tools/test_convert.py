@@ -71,3 +71,13 @@ def test_manifest_has_every_pict_and_cicn_in_the_source_forks():
     assert m['pict'] == sorted(picts) and m['cicn'] == sorted(cicns)
     for d, ids in (('pict', picts), ('cicn', cicns)):
         assert all(os.path.exists(os.path.join(A, d, f'{i}.png')) for i in ids)
+
+def test_menus_follow_mbar_128_without_the_apple_menu():
+    menus = json.load(open(os.path.join(A, 'data', 'menus.json')))
+    assert [m['title'] for m in menus] == ['File', 'Edit', 'Orders', 'Reports', 'Heroes', 'View', 'History', 'Game']
+    assert [m['id'] for m in menus] == list(range(2, 10))
+    f = menus[0]['items']
+    assert f[0] == {'text': 'New', 'key': '', 'enabled': False, 'command': 10, 'mark': 0, 'style': 0}
+    assert (f[1]['text'], f[1]['key'], f[1]['command']) == ('Open…', 'O', 20)
+    assert [i['text'] for i in f][-1] == 'Quit' and f[-1]['command'] == 36
+    assert menus[2]['items'][1]['style'] == 64          # Ungroup (same key G as Group Stack): raw style byte kept
