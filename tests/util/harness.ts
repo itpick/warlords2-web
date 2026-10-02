@@ -11,6 +11,7 @@ import type { Assets, MenuDef } from '../../src/data/assets';
 import { loadAssetsFs, loadPng } from './loadpng';
 import { diffFraction } from './pixdiff';
 import { pickerWindowRect, screenRect, setupWindowRect } from './geom';
+import { MenuBar } from '../../src/ui/menubar';
 
 type Kind = 'setup' | 'picker' | 'screen';
 const SPEC: Record<Kind, { win: () => Rect; golden: string; background: number | null; cursor: [number, number] }> = {
@@ -96,5 +97,51 @@ export function setupHarness(kind: Kind): Harness {
       }
       savePng(`tests/out/${name}-golden.png`, gold); savePng(`tests/out/${name}-ours.png`, ours); savePng(`tests/out/${name}-diff.png`, d);
     },
+  };
+}
+
+/** The standard arrow cursor's mask (Mac OS 'CURS' arrow, 16 rows of 16 bits, hotspot (1,1)):
+ *  row spans of set bits, so a golden's cursor masks only the pixels the arrow covers. */
+const ARROW_MASK = [0xc000, 0xe000, 0xf000, 0xf800, 0xfc00, 0xfe00, 0xff00, 0xff80,
+  0xffc0, 0xffe0, 0xfe00, 0xef00, 0xcf00, 0x8780, 0x0780, 0x0380];
+export function arrowCursorMask(left: number, top: number): Rect[] {
+  const out: Rect[] = [];
+  ARROW_MASK.forEach((bits, y) => {
+    for (let x = 0; x < 16; x++) {
+      if (!((bits >> (15 - x)) & 1)) continue;
+      let e = x; while (e + 1 < 16 && (bits >> (15 - (e + 1))) & 1) e++;
+      out.push(rect(left + x, top + y, left + e + 1, top + y + 1)); x = e;
+    }
+  });
+  return out;
+}
+
+export interface ScreenHarness {
+  port: Port; assets: Assets; menuBar: import('../../src/ui/menubar').MenuBar;
+  /** The golden's backdrop as a solid colour, the menu bar, then the screen. */
+  drawScreen(s: { draw(p: Port): void }): void;
+  /** Fraction of differing pixels in screen rect r with `masks` masked (no implicit cursor box). */
+  diffScreen(r: Rect, masks?: Rect[]): number;
+  dump(name: string, r: Rect): void;
+}
+
+/** A 1024x768 screen port with the game's menu bar (picker state) against picker_full.png. */
+export function screenHarness(): ScreenHarness {
+  const h = setupHarness('screen');
+  const menuBar = new MenuBar(h.menus);
+  for (const id of h.menuIdsDisabledAtPicker) menuBar.setEnabled(id, false);
+  return {
+    port: h.port, assets: h.assets, menuBar,
+    drawScreen: s => {
+      const p = h.port;
+      p.origin = { x: 0, y: 0 }; p.clip = screenRect();
+      p.rgbForeColor(0x8888, 0xaaaa, 0xcccc);   // desktop; only ever under masks or outside a compared window
+      p.paintRect(screenRect());
+      menuBar.draw(p);
+      s.draw(p);
+      p.origin = { x: 0, y: 0 }; p.clip = screenRect();
+    },
+    diffScreen: (r, masks = []) => diffFraction(h.present(), h.golden, r, masks),
+    dump: h.dump,
   };
 }

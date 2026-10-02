@@ -228,3 +228,23 @@ export function drawDefaultRing(p: Port, r: Rect) {
   fg(p, BLACK);
   p.penSize(3, 3); p.frameRoundRect(r, 16, 16); p.penSize(1, 1);
 }
+
+/* Mac OS 8.6 (Appearance, Platinum) vertical scroll bar, inactive (every item fits), as the
+ * picker's 'vScr' draws it: main.c:6267 NewControl(scrollBarProc) + main.c:6456 Draw1Control.
+ * Measured from the original (tests/golden/picker_full.png, bar (170,110)-(186,274) in View
+ * 3000): black frame; face 0xEEEE; a 0x5555 line closing each 14-px arrow box (rows T+15 and
+ * B-16); the arrows are 0x8888 triangles 2/4/6/8 px wide centred on columns L+7..L+8, rows
+ * T+6..T+9 (up) and B-10..B-7 (down). No thumb. */
+export function drawInactiveVScrollBar(p: Port, r: Rect) {
+  const { left: L, top: T, right: R, bottom: B } = r;
+  fg(p, BLACK); p.frameRect(r);
+  fg(p, grey(0xeeee)); p.paintRect(rect(L + 1, T + 1, R - 1, B - 1));
+  fg(p, grey(0x5555));
+  p.paintRect(rect(L + 1, T + 15, R - 1, T + 16));
+  p.paintRect(rect(L + 1, B - 16, R - 1, B - 15));
+  fg(p, grey(0x8888));
+  for (let k = 0; k < 4; k++) {
+    p.paintRect(rect(L + 7 - k, T + 6 + k, L + 9 + k, T + 7 + k));
+    p.paintRect(rect(L + 7 - k, B - 7 - k, L + 9 + k, B - 6 - k));
+  }
+}
