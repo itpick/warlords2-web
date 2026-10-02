@@ -1,0 +1,21 @@
+# Golden screenshots
+
+Full-screen (1024×768) shots of the original Warlords II on Mac OS 8.6 in the emulator,
+converted to RGB. Tests crop them to a window with `tests/util/geom.ts` and compare
+window-local rects (`tests/util/harness.ts`).
+
+| File | Source | Window (geom.ts) | Mouse cursor box (masked, 11×16) |
+|---|---|---|---|
+| `setup_full.png` | `$DEC/.devloop/shots/3200/screens_fixorig_11_setup.png` (Game Setup, View 3024, Tutoria default) | `setupWindowRect()` = (334,250) 353×286, main.c:7504 | screen (367,320) |
+| `picker_full.png` | `$DEC/.devloop/shots/3200/screens_fixorig_02_picker.png` (scenario picker, View 3000) | `pickerWindowRect()` = (271,213) 482×362, main.c:6247-6251 | screen (358,411) |
+
+`$DEC` = `/Users/lucaspick/workspace/itpick/warlords2-decompile`. Made once with:
+
+```bash
+uv run --with pillow python - <<'PY'
+from PIL import Image
+S='/Users/lucaspick/workspace/itpick/warlords2-decompile/.devloop/shots/3200/'
+Image.open(S+'screens_fixorig_02_picker.png').convert('RGB').save('tests/golden/picker_full.png')
+Image.open(S+'screens_fixorig_11_setup.png').convert('RGB').save('tests/golden/setup_full.png')
+PY
+```
