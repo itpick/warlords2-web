@@ -7,7 +7,8 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "e2e": "playwright test",
-    "assets": "uv run --with pillow --with machfs --with python-dotenv python tools/convert.py && uv run --with pillow --with machfs --with python-dotenv python tools/fonts.py"
+    "assets": "uv run --with pillow --with machfs --with python-dotenv python tools/convert.py && uv run --with pillow --with machfs --with python-dotenv python tools/fonts.py && npm run assets:smooth",
+    "assets:smooth": "sh tools/glyphcap/replay.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.47.0",

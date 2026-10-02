@@ -2,10 +2,15 @@
 
 Mac OS 8.6 anti-aliases the system font (Charcoal 12, TrueType only: no NFNT strike exists on
 the disk). Instead of re-implementing Apple's rasteriser, the web build replays glyphs the Mac
-drew itself, one set per (fore, back) colour pair. Evidence that this is needed: the original's
+drew itself. The capture covers several (fore, back) colour pairs; at run time the 0000/FFFF
+set supplies each glyph's coverage levels and a measured blend table supplies the colours (see
+"At run time" and "Blend table" below). Evidence that this is needed: the original's
 picker list and menu bar text contain intermediate greys (e.g. 102, 113, 174 in
 `$DEC/.devloop/shots/3200/screens_fixorig_02_picker.png`), and the captured sets reproduce
 those pixels exactly (`tests/unit/text.test.ts`, fixtures in `tests/fixtures/`).
+
+`npm run assets:smooth` (tools/glyphcap/replay.sh, part of `npm run assets`) replays every
+slice command and the blend table below from the committed capture PNGs.
 
 ## 1. Draw the sheet (C remake, dev-only)
 
