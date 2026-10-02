@@ -1,4 +1,75 @@
+// Browser entry: loads the assets, runs the App on the 1024x768 canvas at the largest integer
+// scale that fits, maps pointer and keys into game coordinates, and offers full screen.
+import { loadAssets } from './data/assets';
+import { displayLut } from './gfx/clut';
+import { present } from './gfx/present';
+import { App, fitScale, toGame, SCREEN_W, SCREEN_H } from './ui/app';
+import { speed } from './ui/speed';
+
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
-const ctx = canvas.getContext('2d')!;
+const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
 ctx.fillStyle = '#000';
-ctx.fillRect(0, 0, 1024, 768);
+ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+const fsButton = document.getElementById('fullscreen') as HTMLButtonElement | null;
+const params = new URLSearchParams(location.search);
+/** ?scale=N pins the scale (tests); otherwise the largest integer scale that fits. */
+const pinnedScale = Number(params.get('scale')) || 0;
+let scale = 1;
+
+function rescale() {
+  scale = pinnedScale > 0 ? Math.trunc(pinnedScale) : fitScale(window.innerWidth, window.innerHeight);
+  canvas.style.width = `${SCREEN_W * scale}px`;
+  canvas.style.height = `${SCREEN_H * scale}px`;
+  if (fsButton) fsButton.hidden = !!document.fullscreenElement;
+}
+function toggleFullScreen() {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void document.documentElement.requestFullscreen().catch(() => {});
+}
+rescale();
+window.addEventListener('resize', rescale);
+document.addEventListener('fullscreenchange', rescale);
+fsButton?.addEventListener('click', toggleFullScreen);
+
+async function boot() {
+  const assets = await loadAssets('/assets');
+  const app = new App(assets);
+  const lut = displayLut();
+  const frame = () => { app.render(); present(app.port, ctx, lut); };
+  let pending = false;
+  app.onInvalidate = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; frame(); });
+  };
+
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const { x, y } = toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale);
+    if (x >= 0 && y >= 0 && x < SCREEN_W && y < SCREEN_H) app.mouseDown(x, y);
+  });
+  window.addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if ((e.key === 'f' || e.key === 'F') && !e.repeat) { toggleFullScreen(); e.preventDefault(); return; }
+    if (e.key === 'Enter' || e.key === 'Escape' || e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
+    app.key(e.key, { repeat: e.repeat });
+  });
+
+  if (import.meta.env.DEV) {
+    // test hooks (development builds only): the last drawn screen, and picker selection
+    (window as unknown as { __wl: unknown }).__wl = {
+      get screen() { return app.drawnName; },
+      speed: speed(),
+      selectScenario(name: string) { app.selectScenario(name); frame(); },
+    };
+  }
+  console.info(`Warlords II: speed ${speed()}`);
+  void app.run();
+  frame();
+}
+boot().catch(err => {
+  console.error(err);
+  ctx.fillStyle = '#fff'; ctx.font = '14px monospace';
+  ctx.fillText(String(err), 16, 32);
+});

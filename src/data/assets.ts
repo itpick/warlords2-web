@@ -41,12 +41,21 @@ export function groupSmooth(sets: SmoothSet[]): (family: string, size: number) =
   return (family, size) => by.get(`${family}-${size}`) ?? [];
 }
 
-async function json<T>(url: string): Promise<T> { return (await fetch(url)).json() as Promise<T>; }
+async function get(url: string): Promise<Response> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`asset ${url}: HTTP ${r.status}`);
+  return r;
+}
+async function json<T>(url: string): Promise<T> { return (await get(url)).json() as Promise<T>; }
+/** A PNG's exact stored RGBA: no colour management and no premultiplication on decode (the
+ *  assets are palette colours; an sRGB/display conversion would round them off the CLUT). */
 async function png(url: string): Promise<Bitmap> {
-  const img = new Image(); img.src = url; await img.decode();
-  const c = new OffscreenCanvas(img.width, img.height); const g = c.getContext('2d')!;
-  g.drawImage(img, 0, 0);
-  return { width: img.width, height: img.height, rgba: g.getImageData(0, 0, img.width, img.height).data };
+  const bmp = await createImageBitmap(await (await get(url)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const c = new OffscreenCanvas(bmp.width, bmp.height);
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(bmp, 0, 0);
+  bmp.close();
+  return { width: c.width, height: c.height, rgba: g.getImageData(0, 0, c.width, c.height).data };
 }
 export async function loadAssets(base = '/assets'): Promise<Assets> {
   const [pal, strings, dat, views, txst, scenarios, menus, manifest] = await Promise.all([

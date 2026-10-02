@@ -90,7 +90,7 @@ export interface SetupState {
 }
 
 /** Defaults: the first used side human, other used sides Knight, unused sides off, Beginner. */
-export function newSetup(scn: SetupScenario, scenario = 0): SetupState {
+export function newSetup(scn: SetupScenario, scenario: number): SetupState {
   const first = Math.max(0, scn.sides.findIndex(s => s.used));
   const st: SetupState = {
     scenario,

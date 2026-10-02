@@ -1,0 +1,88 @@
+import { expect, test } from 'vitest';
+import { App } from '../../src/ui/app';
+import { present } from '../../src/gfx/present';
+import { displayLut } from '../../src/gfx/clut';
+import { testAssets } from '../util/harness';
+import { speedFor } from '../../src/ui/speed';
+
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+function boot() {
+  const app = new App(testAssets());
+  void app.run();
+  app.render();
+  return app;
+}
+
+test('the app boots to the drawn picker, menus 3-8 disabled', async () => {
+  const app = boot();
+  await tick();
+  expect(app.screenName).toBe('picker');
+  expect(app.drawnName).toBe('picker');
+  const lut = displayLut(), at = (x: number, y: number) => lut[app.port.clut.rgb(app.port.pixels[y * 1024 + x]!)[0]];
+  expect(at(44, 5)).toBe(0);     // "File" stem, enabled (picker_full.png)
+  expect(Math.abs(at(79, 5)! - 150)).toBeLessThanOrEqual(2);   // "Edit" stem, disabled: 150 in picker_full.png
+});
+
+test('one Enter press on the picker does not also finish Game Setup', async () => {
+  const app = boot();
+  app.key('Enter', { repeat: false });
+  await tick();
+  expect(app.screenName).toBe('setup');
+  // the same key held down: auto-repeats reach only the current screen, which ignores them
+  app.key('Enter', { repeat: true });
+  app.render();
+  app.key('Enter', { repeat: true });
+  await tick();
+  expect(app.screenName).toBe('setup');
+  expect(app.drawnName).toBe('setup');
+  // a fresh press once Setup is up begins the game
+  app.key('Enter', { repeat: false });
+  await tick();
+  expect(app.screenName).toBe('placeholder');
+});
+
+test('setup is created for the chosen scenario index', async () => {
+  const app = boot();
+  const isles = testAssets().scenarios.findIndex(s => s.name === 'Isles of Sorcery');
+  app.selectScenario('Isles of Sorcery');
+  app.key('Enter');
+  await tick();
+  app.render();
+  expect(app.setup?.scenario).toBe(isles);
+  app.key('Enter');
+  await tick();
+  app.render();
+  expect(app.drawnName).toBe('placeholder');
+});
+
+test('Use Random Map reaches the placeholder; Escape in Setup goes back to the picker', async () => {
+  const app = boot();
+  app.mouseDown(271 + 100, 213 + 300);   // 'Rand' (15,292)-(187,312) in the picker window
+  await tick();
+  expect(app.screenName).toBe('placeholder');
+  const b = boot();
+  b.key('Enter'); await tick(); b.render();
+  b.key('Escape'); await tick();
+  expect(b.screenName).toBe('picker');
+});
+
+test('present maps index -> clut -> display gamma into ImageData', () => {
+  const app = new App(testAssets());
+  void app.run(); app.render();
+  const data = new Uint8ClampedArray(1024 * 768 * 4);
+  const ctx = { putImageData: (img: { data: Uint8ClampedArray }) => data.set(img.data), createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }) };
+  const lut = displayLut();
+  present(app.port, ctx as unknown as CanvasRenderingContext2D, lut);
+  const i = 500 + 10 * 1024, c = app.port.clut.rgb(app.port.pixels[i]!);
+  expect([data[i * 4], data[i * 4 + 1], data[i * 4 + 2], data[i * 4 + 3]]).toEqual([lut[c[0]], lut[c[1]], lut[c[2]], 255]);
+  expect(data[(500 + 10 * 1024) * 4]).toBe(231);   // menu bar face, as in picker_full.png
+});
+
+test('speed: dev is fast unless ?speed=original; production is always original', () => {
+  expect(speedFor(true, '')).toBe('fast');
+  expect(speedFor(true, '?speed=original')).toBe('original');
+  expect(speedFor(true, '?scale=1&speed=original')).toBe('original');
+  expect(speedFor(false, '')).toBe('original');
+  expect(speedFor(false, '?speed=fast')).toBe('original');
+});

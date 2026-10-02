@@ -11,7 +11,7 @@ const CURSOR = arrowCursorMask(370, 324);
 
 test('Game Setup (Erythea, Sirians clicked) matches the original window', () => {
   const h = screenHarness('setup');
-  const st = newSetup(h.assets.scenarios[erythea(h)]!);
+  const st = newSetup(h.assets.scenarios[erythea(h)]!, erythea(h));
   const s = new SetupScreen(h.assets, st);
   const w = h.setupWindowRect();
   // The golden was taken with the cursor on the Sirians radio after clicking it: the original
@@ -29,7 +29,7 @@ test('Game Setup (Erythea, Sirians clicked) matches the original window', () => 
 
 test('before any side or level click the rating has no computer players (79%)', () => {
   const h = screenHarness('setup');
-  const st = newSetup(h.assets.scenarios[erythea(h)]!);
+  const st = newSetup(h.assets.scenarios[erythea(h)]!, erythea(h));
   h.drawScreen(new SetupScreen(h.assets, st));
   const w = h.setupWindowRect();
   expect(h.textAt(w.left + 10, w.top + 220, 162, 19)).toBe('Difficulty Rating 79%');
@@ -37,7 +37,9 @@ test('before any side or level click the rating has no computer players (79%)', 
 
 test('newSetup defaults: first used side human, others knight, unused off, Beginner', () => {
   const h = screenHarness('setup');
-  const isles = newSetup(h.assets.scenarios.find(s => s.name === 'Isles of Sorcery')!);
+  const idx = h.assets.scenarios.findIndex(s => s.name === 'Isles of Sorcery');
+  const isles = newSetup(h.assets.scenarios[idx]!, idx);
+  expect(isles.scenario).toBe(idx);
   expect(isles.selectedSide).toBe(0);
   expect(isles.sides.map(s => s.level)).toEqual(['human', 'off', 'off', 'off', 'knight', 'knight', 'off', 'knight']);
   expect(isles.computerLevel).toBe('knight');
@@ -47,7 +49,7 @@ test('newSetup defaults: first used side human, others knight, unused off, Begin
 
 test('clicking Warlord updates the rating to 79%', () => {
   const h = screenHarness('setup');
-  const st = newSetup(h.assets.scenarios[erythea(h)]!);
+  const st = newSetup(h.assets.scenarios[erythea(h)]!, erythea(h));
   const s = new SetupScreen(h.assets, st);
   const w = h.setupWindowRect();
   s.mouseDown(w.left + 179 + 14 + 6, w.top + 48 + 54 + 6);     // 'com2' radio
@@ -59,7 +61,7 @@ test('clicking Warlord updates the rating to 79%', () => {
 
 test('clicking Knight rates 25%, Lord 52%', () => {
   const h = screenHarness('setup');
-  const st = newSetup(h.assets.scenarios[erythea(h)]!);
+  const st = newSetup(h.assets.scenarios[erythea(h)]!, erythea(h));
   const s = new SetupScreen(h.assets, st);
   const w = h.setupWindowRect();
   s.mouseDown(w.left + 179 + 14 + 6, w.top + 48 + 37 + 6);     // 'com1'
@@ -73,7 +75,7 @@ test('clicking Knight rates 25%, Lord 52%', () => {
 test('an unused side cannot be selected', () => {
   const h = screenHarness('setup');
   const isles = h.assets.scenarios.findIndex(s => s.name === 'Isles of Sorcery');
-  const st = newSetup(h.assets.scenarios[isles]!);
+  const st = newSetup(h.assets.scenarios[isles]!, isles);
   const unused = st.sides.findIndex(s => !s.used);
   const s = new SetupScreen(h.assets, st);
   const w = h.setupWindowRect();
@@ -84,7 +86,7 @@ test('an unused side cannot be selected', () => {
 
 test('selecting a side makes it the human and the old one a computer', () => {
   const h = screenHarness('setup');
-  const st = newSetup(h.assets.scenarios[erythea(h)]!);
+  const st = newSetup(h.assets.scenarios[erythea(h)]!, erythea(h));
   const s = new SetupScreen(h.assets, st);
   const w = h.setupWindowRect();
   s.mouseDown(w.left + 9 + 22 + 4, w.top + 48 + 20 + 3 * 17 + 6);
@@ -95,7 +97,7 @@ test('selecting a side makes it the human and the old one a computer', () => {
 
 test('I am the Greatest sets the Computer Level to Warlord; unchecking only clears the flag', () => {
   const h = screenHarness('setup');
-  const st = newSetup(h.assets.scenarios[erythea(h)]!);
+  const st = newSetup(h.assets.scenarios[erythea(h)]!, erythea(h));
   const s = new SetupScreen(h.assets, st);
   const w = h.setupWindowRect();
   const grea = [w.left + 179 + 14 + 6, w.top + 132 + 80 + 6] as const;
@@ -111,17 +113,17 @@ test('I am the Greatest sets the Computer Level to Warlord; unchecking only clea
 test('Begin Game and Return resolve the setup; Escape cancels', async () => {
   const h = screenHarness('setup');
   const w = h.setupWindowRect();
-  const a = new SetupScreen(h.assets, newSetup(h.assets.scenarios[erythea(h)]!));
+  const a = new SetupScreen(h.assets, newSetup(h.assets.scenarios[erythea(h)]!, erythea(h)));
   h.drawScreen(a);
   a.mouseDown(w.left + 204 + 70, w.top + 248 + 14);
   await expect(a.done).resolves.toEqual({ kind: 'setup', state: a.state });
 
-  const b = new SetupScreen(h.assets, newSetup(h.assets.scenarios[erythea(h)]!));
+  const b = new SetupScreen(h.assets, newSetup(h.assets.scenarios[erythea(h)]!, erythea(h)));
   h.drawScreen(b);
   b.key('Enter');
   await expect(b.done).resolves.toMatchObject({ kind: 'setup' });
 
-  const c = new SetupScreen(h.assets, newSetup(h.assets.scenarios[erythea(h)]!));
+  const c = new SetupScreen(h.assets, newSetup(h.assets.scenarios[erythea(h)]!, erythea(h)));
   h.drawScreen(c);
   c.key('Escape');
   await expect(c.done).resolves.toEqual({ kind: 'cancel' });
@@ -130,7 +132,7 @@ test('Begin Game and Return resolve the setup; Escape cancels', async () => {
 test('More Choices and Edit Options do nothing in M1', async () => {
   const h = screenHarness('setup');
   const w = h.setupWindowRect();
-  const s = new SetupScreen(h.assets, newSetup(h.assets.scenarios[erythea(h)]!));
+  const s = new SetupScreen(h.assets, newSetup(h.assets.scenarios[erythea(h)]!, erythea(h)));
   h.drawScreen(s);
   s.mouseDown(w.left + 13 + 60, w.top + 252 + 10);
   s.mouseDown(w.left + 179 + 16 + 60, w.top + 132 + 49 + 10);
@@ -140,7 +142,7 @@ test('More Choices and Edit Options do nothing in M1', async () => {
 
 test('one Enter cannot resolve two screens: keys before the screen is shown, and auto-repeats, are ignored', async () => {
   const h = screenHarness('setup');
-  const s = new SetupScreen(h.assets, newSetup(h.assets.scenarios[erythea(h)]!));
+  const s = new SetupScreen(h.assets, newSetup(h.assets.scenarios[erythea(h)]!, erythea(h)));
   s.key('Enter');                    // the Enter that finished the picker, delivered before the first draw
   h.drawScreen(s);
   s.key('Enter', { repeat: true });  // the same key held down
