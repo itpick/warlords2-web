@@ -61,6 +61,7 @@ async function boot() {
     (window as unknown as { __wl: unknown }).__wl = {
       get screen() { return app.drawnName; },
       speed: speed(),
+      get selected() { return app.selectedScenarioName(); },
       selectScenario(name: string) { app.selectScenario(name); frame(); },
     };
   }

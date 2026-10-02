@@ -33,13 +33,17 @@ test('boot → picker → setup → begin, canvas matches the original at picker
   await page.waitForFunction(() => (window as any).__wl?.screen === 'placeholder');
 });
 
-test('clicks land at scale 2 in full screen', async ({ page }) => {
+test('clicks land at scale 2 (2200×1600 viewport)', async ({ page }) => {
   await page.setViewportSize({ width: 2200, height: 1600 });
   await page.goto('/');
   await page.waitForFunction(() => (window as any).__wl?.screen === 'picker');
   const box = (await page.locator('#screen').boundingBox())!;
   const s = box.width / 1024;
   expect(s).toBe(2);
+  // Tutoria (the default) opens the tutorial briefing in the original, not Game Setup: first
+  // click the Erythea Campaign row (row 1 of the list at (16,111), 18px rows) to select it.
+  await page.mouse.click(box.x + (271 + 80) * s, box.y + (213 + 111 + 18 + 9) * s);
+  await page.waitForFunction(() => (window as any).__wl?.selected === 'Erythea Campaign');
   // 'Use Selected Scenario' button centre in game coordinates: (271+101, 213+335)
   await page.mouse.click(box.x + (271 + 101) * s, box.y + (213 + 335) * s);
   await page.waitForFunction(() => (window as any).__wl?.screen === 'setup');

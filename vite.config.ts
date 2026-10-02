@@ -14,7 +14,7 @@ function copyAssets(): Plugin {
 }
 
 export default defineConfig({
-  server: { port: 5173 },
+  server: { port: 5173, strictPort: true },
   publicDir: false,
   build: { target: 'es2022', assetsDir: 'bundle' },
   plugins: [copyAssets()],

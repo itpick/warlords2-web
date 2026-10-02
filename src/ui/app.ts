@@ -108,6 +108,12 @@ export class App {
     this.onInvalidate();
   }
 
+  /** Dev/test hook: the picker's selected scenario name (null away from the picker). */
+  selectedScenarioName(): string | null {
+    const s = this.screen;
+    return s instanceof PickerScreen ? this.a.scenarios[s.selected]?.name ?? null : null;
+  }
+
   /** Dev/test hook: select a scenario in the picker by name. */
   selectScenario(name: string): void {
     const s = this.screen;
