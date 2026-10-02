@@ -1,5 +1,6 @@
 import { Bitmap, Rect, rect } from './bitmap';
 import { Clut } from './clut';
+import type { SmoothSet } from '../data/assets';
 export { rect } from './bitmap';
 export type CopyMode = 'copy' | 'transparent' | 'or';
 
@@ -11,6 +12,8 @@ export class Port {
   private back = 0;
   private pen = { x: 0, y: 0, w: 1, h: 1 };
   pictures: (id: number) => Bitmap = () => { throw new Error('no picture source'); };
+  /** Captured smoothed glyph sets for a (family, size), one per colour pair; installed by the app. */
+  smoothSet?: (family: string, size: number) => SmoothSet[];
 
   constructor(readonly width: number, readonly height: number, public clut: Clut) {
     this.pixels = new Uint8Array(width * height);
@@ -22,6 +25,9 @@ export class Port {
   penSize(w: number, h: number) { this.pen.w = w; this.pen.h = h; }
   moveTo(x: number, y: number) { this.pen.x = x; this.pen.y = y; }
   move(dx: number, dy: number) { this.pen.x += dx; this.pen.y += dy; }
+  penPos(): { x: number; y: number } { return { x: this.pen.x, y: this.pen.y }; }
+  foreColorIndex(): number { return this.fore; }
+  backColorIndex(): number { return this.back; }
 
   private put(lx: number, ly: number, i: number) {
     if (this.clip && (lx < this.clip.left || lx >= this.clip.right || ly < this.clip.top || ly >= this.clip.bottom)) return;

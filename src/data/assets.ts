@@ -7,10 +7,23 @@ export interface Assets {
   pal: RGB[]; strings: Record<string, string[]>; dat: string[]; views: Record<string, ViewRec[]>;
   txst: Record<string, TxSt>; scenarios: ScenarioInfo[];
   pict(id: number): Bitmap; cicn(id: number): Bitmap; font(family: string, size: number): FontData;
+  /** Captured smoothed glyph sets (tools/glyphcap) for a family/size; [] when none. */
+  smooth(family: string, size: number): SmoothSet[];
 }
 export type Glyph = { x: number; w: number; advance: number; offset: number };
 export type FontMeta = { family: string; size: number; ascent: number; descent: number; leading: number; fRectHeight: number; firstChar: number; lastChar: number; widMax: number; kernMax: number; glyphs: Record<string, Glyph>; missing: Glyph };
-export type FontData = { meta: FontMeta; strike: Bitmap; smooth?: Record<string, Bitmap> };
+export type FontData = { meta: FontMeta; strike: Bitmap };
+/** One captured glyph: atlas columns [x, x+w) x rows [0, h), drawn at (pen + dx, baseline + dy). */
+export type SmoothGlyph = { x: number; w: number; h: number; dx: number; dy: number; advance: number };
+export type SmoothMeta = { family: string; size: number; fg: RGB; bg: RGB; ascent: number; descent: number; leading: number; widMax: number; glyphs: Record<string, SmoothGlyph> };
+/** Glyphs as the Mac drew them in `fg` on `bg` (palette colours, alpha 0 outside the ink). */
+export type SmoothSet = { meta: SmoothMeta; atlas: Bitmap };
+type Manifest = { pict: number[]; cicn: number[]; fonts?: string[]; smooth?: string[] };
+export function groupSmooth(sets: SmoothSet[]): (family: string, size: number) => SmoothSet[] {
+  const by = new Map<string, SmoothSet[]>();
+  for (const s of sets) { const k = `${s.meta.family}-${s.meta.size}`; by.set(k, [...(by.get(k) ?? []), s]); }
+  return (family, size) => by.get(`${family}-${size}`) ?? [];
+}
 
 async function json<T>(url: string): Promise<T> { return (await fetch(url)).json() as Promise<T>; }
 async function png(url: string): Promise<Bitmap> {
@@ -24,7 +37,7 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
     json<RGB[]>(`${base}/data/pltt1000.json`), json<Record<string, string[]>>(`${base}/data/strings.json`),
     json<string[]>(`${base}/data/dat1000.json`), json<Record<string, ViewRec[]>>(`${base}/data/views.json`),
     json<Record<string, TxSt>>(`${base}/data/txst.json`), json<ScenarioInfo[]>(`${base}/data/scenarios.json`),
-    json<{ pict: number[]; cicn: number[]; fonts?: string[] }>(`${base}/manifest.json`),
+    json<Manifest>(`${base}/manifest.json`),
   ]);
   const picts = new Map<number, Bitmap>(), cicns = new Map<number, Bitmap>(), fonts = new Map<string, FontData>();
   await Promise.all(manifest.pict.map(async id => picts.set(id, await png(`${base}/pict/${id}.png`))));
@@ -32,8 +45,10 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
   for (const f of manifest.fonts ?? []) {
     fonts.set(f, { meta: await json(`${base}/fonts/${f}.json`), strike: await png(`${base}/fonts/${f}.png`) });
   }
+  const smooth = await Promise.all((manifest.smooth ?? []).map(async n =>
+    ({ meta: await json<SmoothMeta>(`${base}/fonts/smooth/${n}.json`), atlas: await png(`${base}/fonts/smooth/${n}.png`) })));
   const need = <T>(m: Map<any, T>, k: any, what: string) => { const v = m.get(k); if (!v) throw new Error(`missing ${what} ${k}`); return v; };
   return { pal, strings, dat, views, txst, scenarios,
     pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'),
-    font: (fam, size) => need(fonts, `${fam}-${size}`, 'font') };
+    font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'), smooth: groupSmooth(smooth) };
 }

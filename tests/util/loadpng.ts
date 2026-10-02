@@ -7,17 +7,19 @@ export function loadPng(path: string): Bitmap {
 }
 
 import type { RGB } from '../../src/gfx/clut';
-import type { Assets, ViewRec, TxSt, ScenarioInfo, FontData } from '../../src/data/assets';
+import { groupSmooth, type Assets, type ViewRec, type TxSt, type ScenarioInfo, type FontData, type FontMeta, type SmoothMeta } from '../../src/data/assets';
 
 const readJson = <T>(p: string): T => JSON.parse(readFileSync(p, 'utf8')) as T;
 
 /** Node twin of loadAssets: reads the same files from `dir` (default ./assets), PNGs decoded with pngjs. */
 export function loadAssetsFs(dir = 'assets'): Assets {
-  const manifest = readJson<{ pict: number[]; cicn: number[]; fonts?: string[] }>(`${dir}/manifest.json`);
+  const manifest = readJson<{ pict: number[]; cicn: number[]; fonts?: string[]; smooth?: string[] }>(`${dir}/manifest.json`);
   const picts = new Map<number, Bitmap>(), cicns = new Map<number, Bitmap>(), fonts = new Map<string, FontData>();
   for (const id of manifest.pict) picts.set(id, loadPng(`${dir}/pict/${id}.png`));
   for (const id of manifest.cicn) cicns.set(id, loadPng(`${dir}/cicn/${id}.png`));
   for (const f of manifest.fonts ?? []) fonts.set(f, { meta: readJson(`${dir}/fonts/${f}.json`), strike: loadPng(`${dir}/fonts/${f}.png`) });
+  const smooth = (manifest.smooth ?? []).map(n =>
+    ({ meta: readJson<SmoothMeta>(`${dir}/fonts/smooth/${n}.json`), atlas: loadPng(`${dir}/fonts/smooth/${n}.png`) }));
   const need = <T>(m: Map<any, T>, k: any, what: string) => { const v = m.get(k); if (!v) throw new Error(`missing ${what} ${k}`); return v; };
   return {
     pal: readJson<RGB[]>(`${dir}/data/pltt1000.json`),
@@ -28,5 +30,15 @@ export function loadAssetsFs(dir = 'assets'): Assets {
     scenarios: readJson<ScenarioInfo[]>(`${dir}/data/scenarios.json`),
     pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'),
     font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'),
+    smooth: groupSmooth(smooth),
   };
+}
+
+const fontCache = new Map<string, FontData>();
+/** One bitmap font (strike PNG + metrics JSON) from `dir`, cached. */
+export function loadFontFs(dir: string, family: string, size: number): FontData {
+  const k = `${dir}/${family}-${size}`;
+  let f = fontCache.get(k);
+  if (!f) { f = { meta: readJson<FontMeta>(`${k}.json`), strike: loadPng(`${k}.png`) }; fontCache.set(k, f); }
+  return f;
 }
