@@ -53,15 +53,18 @@ export class MenuBar {
   }
 
   /** The menu id whose title is under screen x (title rects split the gap between titles);
-   *  null over the blank Apple-menu and system areas. Valid after the first draw. */
+   *  null over the blank Apple-menu and system areas. Needs layout() (draw() calls it). */
   hitTitle(x: number): number | null {
+    if (!this.laidOut) throw new Error('MenuBar.hitTitle before layout(port): title positions need StringWidth');
     for (const t of this.titles) {
       if (x >= t.x - (TITLE_GAP >> 1) && x < t.x + t.width + TITLE_GAP - (TITLE_GAP >> 1)) return t.menu.id;
     }
     return null;
   }
 
-  private layout(p: Port) {
+  /** Title positions from Charcoal 12 StringWidth; draw() calls it when needed. */
+  layout(p: Port): void {
+    p.textFont('Charcoal'); p.textSize(12); p.textFace(0);
     let x = FIRST_TITLE_X;
     for (const t of this.titles) { t.x = x; t.width = p.stringWidth(t.menu.title); x += t.width + TITLE_GAP; }
     this.laidOut = true;
