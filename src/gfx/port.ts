@@ -22,8 +22,9 @@ export class Port {
   }
   foreIndex(i: number) { this.fore = i; }
   backIndex(i: number) { this.back = i; }
-  rgbForeColor(r: number, g: number, b: number) { this.fore = this.clut.index([r >> 8, g >> 8, b >> 8]); }
-  rgbBackColor(r: number, g: number, b: number) { this.back = this.clut.index([r >> 8, g >> 8, b >> 8]); }
+  // RGBForeColor/RGBBackColor pick the entry through Color2Index (the inverse table), like QuickDraw
+  rgbForeColor(r: number, g: number, b: number) { this.fore = this.clut.color2Index([r >> 8, g >> 8, b >> 8]); }
+  rgbBackColor(r: number, g: number, b: number) { this.back = this.clut.color2Index([r >> 8, g >> 8, b >> 8]); }
   penSize(w: number, h: number) { this.pen.w = w; this.pen.h = h; }
   moveTo(x: number, y: number) { this.pen.x = x; this.pen.y = y; }
   move(dx: number, dy: number) { this.pen.x += dx; this.pen.y += dy; }
@@ -46,6 +47,15 @@ export class Port {
   eraseRect(r: Rect) { for (let y = r.top; y < r.bottom; y++) for (let x = r.left; x < r.right; x++) this.put(x, y, this.back); }
   invertRect(r: Rect) {
     for (let y = r.top; y < r.bottom; y++) for (let x = r.left; x < r.right; x++) this.put(x, y, this.getPixel(x, y) ^ 0xff);
+  }
+  /** InvertRect with hilite mode (HiliteMode's hiliteBit cleared; Inside Macintosh: Imaging
+   *  With QuickDraw, "Highlighting"): pixels of the back colour become `hilite`, pixels of
+   *  `hilite` become the back colour, everything else is left alone. */
+  hiliteRect(r: Rect, hilite: number) {
+    for (let y = r.top; y < r.bottom; y++) for (let x = r.left; x < r.right; x++) {
+      const c = this.getPixel(x, y);
+      if (c === this.back) this.put(x, y, hilite); else if (c === hilite) this.put(x, y, this.back);
+    }
   }
   frameRect(r: Rect) {
     const { w, h } = this.pen;
@@ -91,7 +101,9 @@ export class Port {
       this.paintRect(rect(ir, y, or, y + 1));
     }
   }
-  copyBits(src: Bitmap, s: Rect, d: Rect, mode: CopyMode) {
+  /** `map` turns a source colour into a pixel value: nearest entry by default; pictures and
+   *  icons pass clut.color2Index (the Mac's inverse-table mapping). */
+  copyBits(src: Bitmap, s: Rect, d: Rect, mode: CopyMode, map: (c: RGB) => number = c => this.clut.index(c)) {
     const sw = s.right - s.left, sh = s.bottom - s.top, dw = d.right - d.left, dh = d.bottom - d.top;
     for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) {
       const sx = s.left + Math.trunc((x * sw) / dw), sy = s.top + Math.trunc((y * sh) / dh);
@@ -99,13 +111,13 @@ export class Port {
       if (src.rgba[o + 3] === 0) continue;
       const c: [number, number, number] = [src.rgba[o]!, src.rgba[o + 1]!, src.rgba[o + 2]!];
       if (mode === 'or') { if (c[0] === 0) this.put(d.left + x, d.top + y, this.fore); continue; }
-      const idx = this.clut.index(c);
+      const idx = map(c);
       if (mode === 'transparent' && idx === this.back) continue;
       this.put(d.left + x, d.top + y, idx);
     }
   }
   drawPicture(id: number, x: number, y: number) {
     const b = this.pictures(id);
-    this.copyBits(b, rect(0, 0, b.width, b.height), rect(x, y, x + b.width, y + b.height), 'copy');
+    this.copyBits(b, rect(0, 0, b.width, b.height), rect(x, y, x + b.width, y + b.height), 'copy', c => this.clut.color2Index(c));
   }
 }

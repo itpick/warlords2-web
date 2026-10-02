@@ -118,3 +118,11 @@ describe('Port (review fixes)', () => {
     expect(g[12]![5]).toBe(false); expect(g[12]![2]).toBe(true);
   });
 });
+
+test('hiliteRect swaps the back colour and the hilite colour, leaves the rest', () => {
+  const pal = Array.from({ length: 256 }, (_, i) => [i, i, i] as [number, number, number]);
+  const p = new Port(3, 1, new Clut(pal));
+  p.backIndex(0); p.setCPixel(0, 0, 0); p.setCPixel(1, 0, 7); p.setCPixel(2, 0, 9);
+  p.hiliteRect(rect(0, 0, 3, 1), 7);
+  expect([p.getPixel(0, 0), p.getPixel(1, 0), p.getPixel(2, 0)]).toEqual([7, 0, 9]);
+});
