@@ -66,11 +66,12 @@ async function boot() {
     };
   }
   console.info(`Warlords II: speed ${speed()}`);
-  void app.run();
+  app.run().catch(showError);
   frame();
 }
-boot().catch(err => {
+function showError(err: unknown): void {
   console.error(err);
   ctx.fillStyle = '#fff'; ctx.font = '14px monospace';
   ctx.fillText(String(err), 16, 32);
-});
+}
+boot().catch(showError);

@@ -129,10 +129,10 @@ export class PickerScreen implements Screen {
     if (inR(RAND)) this.finish.resolve({ kind: 'random' });
   }
 
-  /** main.c:6520-6548: Return/Enter loads, Escape cancels, up/down arrows move the selection. */
+  /** main.c:6520-6548: Enter loads, Escape cancels, up/down arrows move the selection. */
   key(k: string): void {
     if (this.finish.finished) return;
-    if (k === 'Enter' || k === 'Return') this.finish.resolve({ kind: 'scenario', index: this.selected });
+    if (k === 'Enter') this.finish.resolve({ kind: 'scenario', index: this.selected });
     else if (k === 'Escape') this.finish.resolve({ kind: 'cancel' });
     else if (k === 'ArrowUp') {
       if (this.selected > 0) this.selected--;

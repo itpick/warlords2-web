@@ -162,10 +162,10 @@ export class SetupScreen implements Screen {
     }
   }
 
-  /** main.c:7660-7664: Return / Enter begins the game, Escape cancels. */
+  /** main.c:7660-7664: Enter begins the game, Escape cancels. */
   key(k: string, info?: { repeat?: boolean }): void {
     if (this.finish.finished || !this.shown || info?.repeat) return;
-    if (k === 'Enter' || k === 'Return') this.finish.resolve({ kind: 'setup', state: this.state });
+    if (k === 'Enter') this.finish.resolve({ kind: 'setup', state: this.state });
     else if (k === 'Escape') this.finish.resolve({ kind: 'cancel' });
   }
 
