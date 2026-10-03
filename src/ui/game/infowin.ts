@@ -51,7 +51,7 @@ const checkL = (i: number) => 4 + 47 * (i % 4), checkT = (i: number) => (i < 4 ?
  *  "Move" (STR# 1005) and the selected slots' least MP in Geneva 9; the Grp button; the
  *  embarked boat icon (PPC FUN_10082640) when every record of the stack is embarked. */
 function drawStackPanel(p: Port, ctl: GameController, L0: number, T0: number): void {
-  const s = ctl.state, slots = ctl.selection!.slots, player = s.current;
+  const s = ctl.infoState(), slots = ctl.selection!.slots, player = s.current;
   const C = stackChecks(slots);
   let groupMove = 999, allSel = true;
   for (let i = 0; i < MAX_STACK; i++) {
@@ -147,7 +147,7 @@ export function stackPanelClick(ctl: GameController, x: number, y: number): bool
 /** The idle treasury (main.c HandleUpdate, info area): ABITS castle / chest / coins / hand and
  *  the current side's cities (sType < 2), gold, income and upkeep in embossed cream Illuria 17. */
 function drawTreasury(p: Port, ctl: GameController, L: number, T: number): void {
-  const s = ctl.state, cur = s.current;
+  const s = ctl.infoState(), cur = s.current;
   const cities = s.cities.filter(c => c.sType < 2 && c.owner === cur).length;
   const vals = [cities, s.players[cur]!.gold, playerIncome(s, cur), playerUpkeep(s, cur)];
   const cells = [[344, 0, 36, 22], [344, 20, 124, 22], [384, 0, 36, 78], [384, 20, 114, 78]];

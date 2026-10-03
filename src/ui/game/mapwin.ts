@@ -107,7 +107,10 @@ export function drawMapView(p: Port, ctl: GameController): void {
 
   // --- army sprites (main.c:8908): one per tile; the selection on its own tile, else a hero,
   // else the lowest record
-  const armies = s.armies.slice(0, 100), lead = ctl.selection?.lead ?? -1;
+  // During the kill steps the map is the pre-battle snapshot, and the selection saved with
+  // it, not the live selection looked up in those armies.
+  const shown = ctl.display?.map ? ctl.display.selection : ctl.selection;
+  const armies = s.armies.slice(0, 100), lead = shown?.lead ?? -1;
   const sel = lead >= 0 ? armies[lead] : undefined;
   armies.forEach((a, i) => {
     if (!onMap(a)) return;
@@ -165,7 +168,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
 
   // --- path preview (main.c:9260): a ring per step at (+17,+13), crossed past the moves left;
   // the last step shows the army's ghost
-  const pv = ctl.preview ?? ctl.pendingPath();
+  const pv = ctl.display?.map ? null : (ctl.preview ?? ctl.pendingPath());
   if (sel && pv && pv.steps.length > 0 && ctl.ai === null) {
     p.rgbForeColor(0, 0, 0);
     pv.steps.forEach((st, k) => {
@@ -192,6 +195,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
       if (visible(g.x, g.y)) drawArmyGhost(p, sel.sprite, g.x + 8, g.y + 7);
     }
   }
+  if (ctl.warAt) showWar(p, ctl.warAt, v);
   p.foreIndex(0xff);
   p.origin = savedOrigin; p.clip = savedClip;
 }

@@ -18,7 +18,7 @@ import { OverviewWindow } from './overview';
 import { ControlWindow } from './controlwin';
 import { InfoWindow } from './infowin';
 
-export type Phase = 'play' | 'banner' | 'hero' | 'city' | 'ai' | 'busy';
+export type Phase = 'play' | 'banner' | 'hero' | 'city' | 'ai' | 'busy' | 'battle' | 'dialog' | 'over';
 export type Selection = { lead: number; slots: StackSlot[] };
 /** What the map interaction asks of screens other tasks build (city window: Task 17; the rest
  *  milestone 3/5), and the SysBeep (sound is milestone 5). */
@@ -73,6 +73,14 @@ export class GameController {
   /** Records whose moves the engine has made but the screen has not played yet (Move All's later
    *  groups): drawn on their start tile until their turn comes. */
   held = new Map<number, Point>();
+  /** Pre-command snapshot while a battle or treaty is shown late. `map` is the killed-over
+   *  picture (null once the result lines are up); `info` keeps the pre-battle MP until the
+   *  battle window closes. `selection` is the stack as it was, drawn on `map`. */
+  display: { map: GameState | null; info: GameState | null; selection: Selection | null } | null = null;
+  /** PICT 10003 centred on this tile while the WAR hold runs (null otherwise). */
+  warAt: Point | null = null;
+  /** GameFlow plays a battle or treaty in these events. A controller with no flow ignores it. */
+  onCombat: (events: GameEvent[]) => Promise<void> = async () => {};
   /** Screens and sounds the interaction asks for (city windows, advisor, beep, ...). */
   onUi: (u: UiRequest) => void = () => {};
   /** Return / Enter and the End Turn slot (Task 18 wires it). */
@@ -110,9 +118,15 @@ export class GameController {
   }
 
   /** The state the map draws: during a step animation the moving records stand on the step. */
+  /** The info window: the pre-battle snapshot until the battle window's follow-up clears it. */
+  infoState(): GameState {
+    return this.display?.info ?? this.drawState();
+  }
+
   drawState(): GameState {
+    const base = this.display?.map ?? this.state;
     const an = this.anim, held = this.held;
-    if (!an && held.size === 0) return this.state;
+    if (base !== this.state || (!an && held.size === 0)) return base;
     return {
       ...this.state,
       armies: this.state.armies.map((a, i) => {
@@ -198,14 +212,13 @@ export class GameController {
         case 'moved': path.push(...e.path); movers = e.armies; break;
         case 'stoppedShort': if (!keep) deselect = true; break;
         case 'moveRefused': if (e.reason === 'noPath') this.onUi({ kind: 'beep' }); break;
-        case 'battle': break;                                 // Task 10: the combat flow; ignored until then
-        case 'treaty': break;
-        case 'medal': break;
+        case 'battle': case 'treaty': case 'medal': break;   // played by onCombat after the steps
         case 'boatsDeferred': this.onUi({ kind: 'boatsDeferred', armies: e.armies, at: e.at }); break;
         default: break;
       }
     }
     this.preview = null;
+    const combat = events.some(e => e.type === 'battle' || e.type === 'treaty');
     const finish = () => {
       this.anim = null;
       this.rebuildSelection();
@@ -214,7 +227,7 @@ export class GameController {
       if (deselect) this.selection = null;
       this.onChange();
     };
-    if (path.length === 0) { finish(); return this.animating; }
+    if (path.length === 0 && !combat) { finish(); return this.animating; }
     this.animating = (async () => {
       for (const st of path) {
         this.anim = { armies: movers, at: st };
@@ -223,6 +236,7 @@ export class GameController {
         await wait(STEP_TICKS_MS);
       }
       finish();
+      if (combat) await this.onCombat(events);
     })();
     return this.animating;
   }
@@ -324,8 +338,14 @@ export class GameController {
 
   /** apply() a command, keep the new state, return its events. */
   send(c: Command): GameEvent[] {
-    const r = apply(this.state, c, this.w);
+    const before = this.state;
+    const sel = this.selection;
+    const r = apply(before, c, this.w);
     this.state = r.state;
+    if (r.events.some(e => e.type === 'battle'))
+      this.display = { map: before, info: before, selection: sel };
+    else if (r.events.some(e => e.type === 'treaty'))
+      this.display = { map: null, info: before, selection: null };
     this.onChange();
     return r.events;
   }

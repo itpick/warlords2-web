@@ -36,8 +36,8 @@ function selectedLead(ctl: GameController) {
 export function menuTitles(ctl: GameController): Record<number, boolean> {
   let on: number[];
   switch (ctl.phase) {
-    case 'banner': on = [FILE, HELP_MENU_ID]; break;
-    case 'city': on = [HELP_MENU_ID]; break;
+    case 'banner': case 'over': on = [FILE, HELP_MENU_ID]; break;
+    case 'city': case 'battle': case 'dialog': on = [HELP_MENU_ID]; break;
     case 'hero': on = [EDIT, HELP_MENU_ID]; break;
     case 'ai': on = [FILE, GAME, HELP_MENU_ID]; break;
     default:

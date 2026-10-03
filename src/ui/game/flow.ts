@@ -8,11 +8,17 @@ import type { Assets } from '../../data/assets';
 import type { GameEvent } from '../../engine/commands';
 import type { Point } from '../../engine/state';
 import { buildStack } from '../../engine/stack';
-import { wait } from '../speed';
+import { speed as currentSpeed, wait, type Speed } from '../speed';
 import type { Win, WindowManager } from '../wm';
 import { BannerWindow } from './banner';
+import { BattleWindow, warIntro } from './battlewin';
 import { CityWindow } from './citywin';
 import { HeroWindow } from './herowin';
+import { MedalWindow } from './medalwin';
+import { NoticeWindow } from './notice';
+import { PillageWindow } from './pillagewin';
+import { VictoryWindow } from './victorywin';
+import { AskWindow } from './askwin';
 import type { GameController, UiRequest } from './controller';
 import { CMD, commandEnabled, ownTurn } from './menus';
 
@@ -37,10 +43,19 @@ export class GameFlow {
   /** Test hook: each computer side's strip progress as it is set. */
   onAiProgress: (player: number, progress: number) => void = () => {};
 
-  constructor(private readonly a: Assets, private readonly wm: WindowManager, readonly ctl: GameController) {
+  private readonly speedMode: Speed;
+  private readonly pause: (ms: number) => Promise<void>;
+
+  constructor(
+    private readonly a: Assets, private readonly wm: WindowManager, readonly ctl: GameController,
+    opts: { speed?: Speed; wait?: (ms: number) => Promise<void> } = {},
+  ) {
+    this.speedMode = opts.speed ?? currentSpeed();
+    this.pause = opts.wait ?? wait;
     ctl.onEndTurn = () => this.spawn(this.endTurn());
     ctl.onUi = u => this.ui(u);
     ctl.onError = err => this.onError(err);
+    ctl.onCombat = ev => this.combat(ev);
   }
 
   /** Nothing runs on its own: no step animation, no AI hold or other wait; a window waiting for
@@ -61,7 +76,7 @@ export class GameFlow {
     }
     if (this.running === 0) {
       const c = this.ctl;
-      c.phase = 'play';
+      c.phase = c.state.over ? 'over' : 'play';
       c.controlsLive = true;
       c.shortcutsLive = true;
       c.onChange();
@@ -119,6 +134,13 @@ export class GameFlow {
         }
         case 'aiTurn':
           await this.aiTurn(e.player);
+          break;
+        case 'sideEliminated':
+          await this.notice([formatElim(this.a.dat[e.line] ?? '', this.ctl.state.players[e.player]?.name ?? '')]);
+          break;
+        case 'noHumanLeft':
+          await this.notice([this.a.dat[215] ?? '', this.a.dat[216] ?? '']);
+          if (this.ctl.state.over) this.ctl.phase = 'over';
           break;
         default:
           break;
@@ -238,9 +260,126 @@ export class GameFlow {
     if (this.placeholders.length > 50) this.placeholders.shift();
   }
 
+  /** A battle or a treaty question from a move. The engine has already applied it; the windows
+   *  show it late. Fast speed skips the WAR hold and the kill steps, so the result window is
+   *  what an attack click leaves waiting. */
+  private async combat(events: GameEvent[]): Promise<void> {
+    this.running++;
+    try {
+      await this.combatInner(events);
+    } finally {
+      this.running--;
+      if (this.running === 0) {
+        const c = this.ctl;
+        c.phase = c.state.over ? 'over' : 'play';
+        c.onChange();
+      }
+    }
+  }
+
+  private async combatInner(events: GameEvent[]): Promise<void> {
+    const treaty = events.find(e => e.type === 'treaty');
+    if (treaty) { await this.askTreaty(); return; }
+    const battle = events.find(e => e.type === 'battle');
+    if (!battle || battle.type !== 'battle') return;
+    const c = this.ctl;
+    c.phase = 'battle';
+    c.onChange();
+    const human = c.state.players[battle.attSide]?.human !== false;
+    const war = warIntro(human, this.speedMode);
+    if (war) {
+      c.warAt = battle.at;
+      c.onChange();
+      await this.pause(war.ticks * TICK_MS);
+      c.warAt = null;
+    }
+    const bw = new BattleWindow(this.a, battle, { speed: this.speedMode });
+    if (this.speedMode !== 'fast') {
+      this.wm.add(bw);
+      while (bw.phase().kind !== 'result') {
+        await this.pause(TICK_MS);
+        bw.elapse(1);
+        c.onChange();
+      }
+    }
+    if (c.display) c.display.map = null;
+    await this.modal(bw, bw.closed);
+    // map was cleared at the result lines; info stays until the report (or this sequence) ends
+    c.rebuildSelection();
+
+    const medal = events.find(e => e.type === 'medal');
+    if (medal && medal.type === 'medal') {
+      c.phase = 'dialog';
+      c.onChange();
+      const mw = new MedalWindow(this.a, c.w, medal.award, battle.attSide);
+      await this.modal(mw, mw.closed);
+    }
+    const d = c.state.decision;
+    if (d && d.kind === 'victory') {
+      c.phase = 'dialog';
+      c.onChange();
+      const vw = new VictoryWindow(this.a, d, c.state.cities[d.city]?.name ?? '');
+      const choice = await this.modal(vw, vw.closed);
+      await this.afterVictory(c.send({ type: 'answerVictory', choice }));
+    } else c.display = null;
+  }
+
+  private async askTreaty(): Promise<void> {
+    const c = this.ctl;
+    if (c.state.decision?.kind !== 'treaty') return;
+    c.phase = 'dialog';
+    c.onChange();
+    const lines = [738, 739, 740, 741, 742].map(i => this.a.dat[i] ?? '');
+    const ask = new AskWindow(lines);
+    const ans = await this.modal(ask, ask.closed);
+    const more = c.send({ type: 'answerTreaty', yes: ans.yes });
+    if (!ans.yes) { c.display = null; return; }
+    await this.combatInner(more);
+  }
+
+  private async afterVictory(events: GameEvent[]): Promise<void> {
+    const c = this.ctl;
+    for (const e of events) {
+      if (e.type === 'occupy') {
+        c.phase = 'city';
+        c.controlsLive = true;
+        c.onChange();
+        const w = new CityWindow(this.a, c, e.city);
+        await this.modal(w, w.done);
+        c.display = null;
+      } else if (e.type === 'pillageReport') {
+        c.phase = 'dialog';
+        c.onChange();
+        const pw = new PillageWindow(this.a, c.w, e, c.state.cities[e.city]?.name ?? '', c.state.current);
+        await this.modal(pw, pw.closed);
+        c.display = null;
+      } else if (e.type === 'razed') {
+        c.phase = 'dialog';
+        c.onChange();
+        const n = NoticeWindow.ruins(c.state.cities[e.city]?.name ?? '');
+        await this.modal(n, n.closed);
+        c.display = null;
+      }
+    }
+  }
+
+  /** View 1020. Phase stays 'dialog' until the click; the caller sets 'over' afterwards. */
+  private async notice(lines: string[]): Promise<void> {
+    const c = this.ctl;
+    c.phase = 'dialog';
+    c.onChange();
+    const n = new NoticeWindow(lines);
+    await this.modal(n, n.closed);
+  }
+
   /** Runs a flow started by an event handler; a failure goes to onError. */
   spawn(p: Promise<void>): void { p.catch(err => this.onError(err)); }
 
   /** SysBeep (sound is milestone 5). */
   private beep(): void { this.beeps++; }
+}
+
+function formatElim(dat: string, name: string): string {
+  const i = dat.indexOf('%s');
+  return i < 0 ? dat : dat.slice(0, i) + name + dat.slice(i + 2);
 }
