@@ -34,7 +34,9 @@ fsButton?.addEventListener('click', toggleFullScreen);
 
 async function boot() {
   const assets = await loadAssets(`${import.meta.env.BASE_URL}assets`);
-  const app = new App(assets);
+  // ?seed=N pins the game's seed (development builds only); otherwise the clock (App.macSeed)
+  const seedParam = import.meta.env.DEV ? params.get('seed') : null;
+  const app = new App(assets, seedParam !== null && /^\d+$/.test(seedParam) ? { seed: Number(seedParam) & 0x7fffffff } : {});
   const lut = displayLut();
   const frame = () => { app.render(); present(app.port, ctx, lut); };
   let pending = false;
@@ -63,6 +65,15 @@ async function boot() {
     return css;
   };
   app.onCursor = id => { canvas.style.cursor = cssFor(id); };
+
+  // The selected stack's halo (PICT 1002, 4 frames; main.c sHaloFrame) advances every 6 ticks
+  // while a stack is selected, in every speed mode (M2 preflight P18).
+  setInterval(() => {
+    const ctl = app.game?.ctl;
+    if (!ctl?.selection) return;
+    ctl.haloFrame = (ctl.haloFrame + 1) & 3;
+    app.onInvalidate();
+  }, 100);
 
   canvas.style.touchAction = 'none';   // pointer events, not browser panning/zooming, on the desktop
   const mods = (e: MouseEvent | KeyboardEvent): Mods => ({ shift: e.shiftKey, option: e.altKey, command: e.metaKey || e.ctrlKey });
@@ -96,9 +107,13 @@ async function boot() {
   });
 
   if (import.meta.env.DEV) {
-    // test hooks (development builds only): the last drawn screen, and picker selection
+    // test hooks (development builds only): the last drawn screen, picker selection, the game's
+    // phase, whether the flow waits for the player (true outside a game: M2 preflight P25), seed
     (window as unknown as { __wl: unknown }).__wl = {
       get screen() { return app.drawnName; },
+      get phase() { return app.game?.ctl.phase ?? null; },
+      get idle() { return app.game?.flow.idle ?? true; },
+      get seed() { return app.seed; },
       speed: speed(),
       get selected() { return app.selectedScenarioName(); },
       selectScenario(name: string) { app.selectScenario(name); frame(); },

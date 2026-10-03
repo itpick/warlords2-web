@@ -83,6 +83,7 @@ export function buttonEnabled(ctl: GameController, i: number): boolean {
     case Btn.Dele: return hasSel && (hasDestination(lead) || ctl.dragDest !== null);
     case Btn.Dipl: return s.options.diplomacy;
   }
+  if (!ctl.shortcutsLive) return false;
   const command = SHORTCUT_COMMANDS[SHORTCUT_SLOTS[i - Btn.Slot0]!] ?? 0;
   if (command === CMD_SEARCH) {
     if (!hasSel) return false;

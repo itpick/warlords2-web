@@ -31,6 +31,17 @@ window-local rects (`tests/util/harness.ts`).
 | `mapdrag_mid_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_70_drag_test.mapdrag_mid.png` (same run: press at (300,660), held at (200,660): the path past Myre, Move and Cancel Path lit) | as above | `cursorBox(200,660)`, halo |
 | `mapdrag_end_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_73_drag_test.mapdrag_end.png` (same run: released; the hero stopped short at (89,15), deselected; the view scrolled 50 px down) | as above | `cursorBox(200,660)` |
 | `minidrag_end_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_83_drag_test.minidrag_end.png` (same run: overview press at (900,150) dragged to (960,210): the map centred on the tile under the release) | as above | `cursorBox(960,210)` |
+| `map_s2_full.png` | `$DEC/.devloop/shots/3200/screens2_35_map.png` (the `screens2` script's 11:45-11:48 AM run: turn 1 after the city window, as `map_t1_full.png`) | whole screen; `tests/e2e/replay.spec.ts` | `cursorBox` at the last click (718,455) |
+| `t2_banner_s2_full.png` | `$DEC/.devloop/shots/3200/screens2_49_t2_banner.png` (same run: the turn-2 banner after the AI turns) | whole screen; `replay.spec.ts` | `cursorBox(939,448)` |
+| `t2_s2_full.png` | `$DEC/.devloop/shots/3200/screens2_52_t2.png` (same run: turn 2, centred on Mirea, treasury) | whole screen; `replay.spec.ts` | `cursorBox(512,330)` |
+| `t3_s2_full.png` | `$DEC/.devloop/shots/3200/screens2_86_t3.png` (same run: turn 3 after the banner) | whole screen; `replay.spec.ts` | `cursorBox(512,330)` |
+| `t3sel_s2_full.png` | `$DEC/.devloop/shots/3200/screens2_89_t3sel.png` (same run: the hero selected on turn 3, its pending path drawn as rings to the ghost) | whole screen; `replay.spec.ts` | `cursorBox(518,660)` |
+
+`tests/e2e/replay.spec.ts` replays `tests/scripts/full_t1_t3.json` and `tests/scripts/screens2.json` (copied from
+`$DEC/tools/infinitemac/devloop/scripts/`) in the browser with the smallest seed whose turn-1 hero is male, and
+compares every shot it maps (see the file for the skipped ones) with the whole screen, masked: `MAC_OS_MASKS`, a
+`cursorBox` at the last pointer position, the overview's `hillMask` (and the hero / city window's overview copies),
+and the hero name field. `DUMP=1` writes ours, the golden and the diff of each shot to `tests/out/replay-*`.
 
 The `full_t1_t3` folder also holds a second run's turn-2 shots (8:15-8:16 PM: numbers 48, 51, 54, 62, 65, 72, 75, 82, 85); they are not used (in that run the overview drag did not recentre).
 
@@ -60,6 +71,9 @@ for src, dst in [('full_t1_t3_22_select_army.selected', 'select_t1_full'), ('ful
                  ('full_t1_t3_52_hover_path.hover', 'hover_t2_full'), ('full_t1_t3_60_drag_test.armydrag_mid', 'armydrag_mid_full'),
                  ('full_t1_t3_63_drag_test.armydrag_end', 'armydrag_end_full'), ('full_t1_t3_70_drag_test.mapdrag_mid', 'mapdrag_mid_full'),
                  ('full_t1_t3_73_drag_test.mapdrag_end', 'mapdrag_end_full'), ('full_t1_t3_83_drag_test.minidrag_end', 'minidrag_end_full')]:
+    Image.open(S + src + '.png').convert('RGB').save('tests/golden/' + dst + '.png')
+for src, dst in [('screens2_35_map', 'map_s2_full'), ('screens2_49_t2_banner', 't2_banner_s2_full'), ('screens2_52_t2', 't2_s2_full'),
+                 ('screens2_86_t3', 't3_s2_full'), ('screens2_89_t3sel', 't3sel_s2_full')]:
     Image.open(S + src + '.png').convert('RGB').save('tests/golden/' + dst + '.png')
 PY
 ```

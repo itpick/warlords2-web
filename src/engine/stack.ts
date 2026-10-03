@@ -153,6 +153,14 @@ export function selectNextGroup(s: GameState, w: World, p: number): number[] {
   if (fromVisited) for (const a of s.armies.slice(0, 100)) if (a.owner === p) a.visited = false;
   const pick = s.armies[idx]!;
   s.players[p]!.nextRef = { x: pick.x, y: pick.y };
+  return selectGroupOf(s, w, p, idx);
+}
+
+/** PPC FUN_10055c64: the group of record `idx` (its record and every record of side p on its
+ *  tile with its nonzero tag), all marked visited, led by the one with the highest fight order
+ *  (from the last record down, strictly higher). Returns the selected records, lead first. */
+export function selectGroupOf(s: GameState, w: World, p: number, idx: number): number[] {
+  const pick = s.armies[idx]!;
   const n = Math.min(s.armies.length, 100);
   let lead = idx, best = -1;
   for (let i = n - 1; i >= 0; i--) {

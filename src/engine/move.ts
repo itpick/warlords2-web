@@ -13,7 +13,7 @@ import type { GameEvent } from './commands';
 import { EMPTY } from './armies';
 import { handle } from './registry';
 import { fogBit, fogRevealUnit } from './fog';
-import { commitGroups, markVisited, selectNextGroup } from './stack';
+import { commitGroups, markVisited, selectGroupOf, selectNextGroup } from './stack';
 import { ITEM_ST_CARRIED } from './heroes';
 
 export const DX = [0, 1, 1, 1, 0, -1, -1, -1], DY = [-1, -1, 0, 1, 1, 1, 0, -1];   // N NE E SE S SW W NW
@@ -806,4 +806,50 @@ function nextGroup(s: GameState, w: World, ev: GameEvent[]): void {
 }
 
 handle('nextGroup', (s, _c, w, ev) => nextGroup(s, w, ev));
+
+/** main.c MoveAllRunOrders: a group's stored orders run once; a stack that stops short gets the
+ *  turn's skip bit 0x40 (FUN_100562e0), so Next Group and Move All pass it over this turn. */
+function moveAllRun(s: GameState, w: World, movers: number[], ev: GameEvent[]): void {
+  const from = ev.length;
+  runStoredPath(s, w, movers, ev);
+  for (const e of ev.slice(from))
+    if (e.type === 'stoppedShort') for (const i of e.armies) if (s.armies[i]) s.armies[i]!.fortify |= 0x40;
+}
+
+/** PPC FUN_1005619c: side `p`'s nearest record to the Next Group reference (Manhattan, 0 counted
+ *  as 9000; scanned from the last record down, the first strictly nearer wins) that is on the map,
+ *  not left to Defend, not skipped (0x40) and not visited (0x200); the reference moves to it.
+ *  -1 when none. */
+function moveAllPick(s: GameState, p: number): number {
+  const ref = s.players[p]!.nextRef;
+  let best = -1, bestD = 10000;
+  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+    const a = s.armies[i]!;
+    if (a.owner !== p || a.x < 0 || a.types[0] === EMPTY) continue;
+    if (a.defending || (a.fortify & 0x40)) continue;
+    let d = Math.abs(a.y - ref.y) + Math.abs(a.x - ref.x);
+    if (d === 0) d = 9000;
+    if (!a.visited && d < bestD) { best = i; bestD = d; }
+  }
+  if (best >= 0) s.players[p]!.nextRef = { x: s.armies[best]!.x, y: s.armies[best]!.y };
+  return best;
+}
+
+/** Orders > Move All Armies (command 1403; PPC FUN_10041cf8, main.c MoveAllArmies): the selected
+ *  stack runs its orders when it has a destination (FUN_100419b0(dest, 1)); then each record
+ *  FUN_1005619c picks is marked visited and, with a destination, its group is selected
+ *  (FUN_10055c64: `nextGroupSelected`) and runs its orders once. */
+handle('moveAll', (s, c, w, ev) => {
+  const p = s.current;
+  const sel = s.armies[c.armies[0] ?? -1];
+  if (sel && own(s, c.armies) && sel.dest.x >= 0) moveAllRun(s, w, c.armies, ev);
+  for (let i = moveAllPick(s, p); i >= 0; i = moveAllPick(s, p)) {
+    const a = s.armies[i]!;
+    a.visited = true;
+    if (a.dest.x < 0) continue;
+    const group = selectGroupOf(s, w, p, i);
+    ev.push({ type: 'nextGroupSelected', armies: group });
+    moveAllRun(s, w, group, ev);
+  }
+});
 

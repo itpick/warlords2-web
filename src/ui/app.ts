@@ -1,6 +1,6 @@
 // The app shell without the DOM: the 1024x768 game desktop Port, the menu bar, and the boot
-// flow picker -> Game Setup -> placeholder (main.c:35247 ShowScenarioSelection, main.c:8147
-// ShowGameSetup). The screens are modal windows in the window manager (src/ui/wm.ts); input
+// flow picker -> Game Setup -> the game (main.c:35247 ShowScenarioSelection, main.c:8147
+// ShowGameSetup, BeginNewGame: GameInit with the chosen options, the game windows, turn 1). The screens are modal windows in the window manager (src/ui/wm.ts); input
 // goes through it, so keys reach only the top modal and one key press never reaches two
 // windows. The menu bar comes first: a press in it (or anywhere while a menu is open) belongs
 // to the menu tracker (src/ui/menus.ts) even with a modal up, as on the Mac (MenuSelect runs
@@ -10,6 +10,11 @@ import { Port } from '../gfx/port';
 import { rect } from '../gfx/bitmap';
 import type { Assets } from '../data/assets';
 import { newSetup, type SetupState } from '../engine/setup';
+import { loadWorld } from '../data/world';
+import { newGame } from '../engine/init';
+import { GameController, openGameWindows } from './game/controller';
+import { GameFlow } from './game/flow';
+import { commandEnabled as gameCommandEnabled, menuTitles } from './game/menus';
 import { MenuBar } from './menubar';
 import { MenuTracker } from './menus';
 import { PickerScreen } from './picker';
@@ -32,7 +37,15 @@ export function toGame(clientX: number, clientY: number, canvasRect: DOMRect, sc
   return { x: Math.trunc((clientX - canvasRect.left) / scale), y: Math.trunc((clientY - canvasRect.top) / scale) };
 }
 
-export type ScreenName = 'boot' | 'picker' | 'setup' | 'placeholder';
+export type ScreenName = 'boot' | 'picker' | 'setup' | 'game' | 'placeholder';
+
+/** The seed when none is pinned: the Mac's GetDateTime (seconds since 1904), masked to 31 bits
+ *  (the original seeds randSeed from it). The one place outside the engine that makes a seed. */
+export function macSeed(ms = Date.now()): number {
+  return (Math.trunc(ms / 1000) + 2082844800) & 0x7fffffff;
+}
+
+export type AppOptions = { seed?: number };
 
 export class App {
   readonly port: Port;
@@ -46,6 +59,10 @@ export class App {
   /** The screen last drawn into the port (a window takes keys once it has been drawn). */
   drawnName: ScreenName = 'boot';
   setup: SetupState | null = null;
+  /** The running game (null before Begin Game). */
+  game: { ctl: GameController; flow: GameFlow } | null = null;
+  /** The game's seed (?seed=N in development builds, else the clock at Begin Game). */
+  seed: number | null = null;
   /** Called whenever the port needs redrawing (main.ts schedules a frame). */
   onInvalidate: () => void = () => {};
   /** The pointer's cursor: crsr id (1000 + map cursor type; -1 = the game's arrow). main.ts
@@ -54,7 +71,7 @@ export class App {
   onCursor: (id: number) => void = () => {};
   setCursor(id: number): void { this.onCursor(id); }
 
-  constructor(private readonly a: Assets) {
+  constructor(private readonly a: Assets, private readonly opts: AppOptions = {}) {
     this.port = makeGamePort(a, SCREEN_W, SCREEN_H);
     this.menuBar = new MenuBar(a.menus);
     for (const id of MENU_IDS_DISABLED_MODAL) this.menuBar.setEnabled(id, false);
@@ -62,20 +79,40 @@ export class App {
     this.menus = new MenuTracker(this.menuBar, c => this.commandEnabled(c));
   }
 
-  /** Whether menu command `cmd` is enabled. Task 18 fills it from the phase table and main.c:31518
-   *  AdjustGameMenus; until then nothing is. */
-  commandEnabled(cmd: number): boolean { void cmd; return false; }
-  /** A chosen menu command (mouse or Command key). Dispatch is filled in by later tasks. */
-  command(cmd: number): void { void cmd; }
+  /** Whether menu command `cmd` is enabled: during a game the phase rules (ui/game/menus.ts);
+   *  before one, none. */
+  commandEnabled(cmd: number): boolean { return this.game ? gameCommandEnabled(this.game.ctl, cmd) : false; }
+  /** A chosen menu command (mouse or Command key): the game's flow dispatches it. */
+  command(cmd: number): void { this.game?.flow.command(cmd); }
 
-  /** The current screen: the top modal window's name (the last one between two windows). */
+  /** The current screen: 'game' while a game runs (its banner and windows are modals over it),
+   *  else the top modal window's name (the last one between two windows). */
   get screenName(): ScreenName {
+    if (this.game) return 'game';
     const m = this.wm.topModal();
     if (m) this.lastName = m.name as ScreenName;
     return this.lastName;
   }
 
-  /** The boot flow; resolves when the placeholder is up. */
+  /** Begin Game: GameInit with the chosen options (newGame), the game windows, then turn 1's
+   *  events (banner, hero offer, production windows) play. */
+  private startGame(st: SetupState): void {
+    const info = this.a.scenarios[st.scenario]!;
+    const world = loadWorld(this.a, info.file);
+    const seed = this.opts.seed ?? macSeed();
+    this.seed = seed;
+    const start = newGame(world, st, seed);
+    const ctl = new GameController(this.a, world, start.state);
+    ctl.onChange = () => this.onInvalidate();
+    ctl.onCursor = id => this.setCursor(id);
+    openGameWindows(this.wm, ctl);
+    const flow = new GameFlow(this.a, this.wm, ctl);
+    this.game = { ctl, flow };
+    this.onInvalidate();
+    void flow.play(start.events);
+  }
+
+  /** The boot flow; resolves when the game (or the random-map placeholder) is up. */
   async run(): Promise<void> {
     for (;;) {
       const picker = new PickerScreen(this.a);
@@ -83,9 +120,9 @@ export class App {
       // Escape at the picker quits the original; a page cannot quit, so the picker stays.
       if (r.kind === 'cancel') continue;
       if (r.kind === 'random') {
-        // Random map generation is outside M1: straight to the placeholder.
+        // Random map generation is milestone 5: straight to the placeholder.
         this.setup = null;
-        this.wm.add(new PlaceholderScreen(this.a, null));
+        this.wm.add(new PlaceholderScreen());
         return;
       }
       if (r.kind !== 'scenario') continue;
@@ -96,7 +133,7 @@ export class App {
       if (r2.kind !== 'setup') continue;   // Escape in Game Setup: back to the picker
       // Game Setup returns a new state (its clicks go through applySetup); st is the defaults.
       this.setup = r2.state;
-      this.wm.add(new PlaceholderScreen(this.a, r2.state));
+      this.startGame(r2.state);
       return;
     }
   }
@@ -107,6 +144,10 @@ export class App {
     const p = this.port;
     p.origin = { x: 0, y: 0 }; p.clip = rect(0, 0, SCREEN_W, SCREEN_H);
     p.rgbForeColor(0, 0, 0); p.paintRect(p.clip);
+    if (this.game) {
+      const t = menuTitles(this.game.ctl);
+      for (const id of this.menuBar.menuIds()) this.menuBar.setEnabled(id, t[id] ?? false);
+    }
     this.menuBar.draw(p);
     this.wm.draw(p);
     p.origin = { x: 0, y: 0 }; p.clip = null;

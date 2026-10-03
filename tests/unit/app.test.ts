@@ -41,7 +41,7 @@ test('one Enter press on the picker does not also finish Game Setup', async () =
   // a fresh press once Setup is up begins the game
   app.key(kev('Enter', {}, false));
   await tick();
-  expect(app.screenName).toBe('placeholder');
+  expect(app.screenName).toBe('game');
 });
 
 test('setup is created for the chosen scenario index', async () => {
@@ -55,7 +55,8 @@ test('setup is created for the chosen scenario index', async () => {
   app.key(kev('Enter'));
   await tick();
   app.render();
-  expect(app.drawnName).toBe('placeholder');
+  expect(app.drawnName).toBe('game');
+  expect(app.game!.ctl.w.scenario.file).toBe(testAssets().scenarios[isles]!.file);
 });
 
 test('the scenario index and a clicked side reach app.setup (Game Setup returns a new state)', async () => {
@@ -72,7 +73,8 @@ test('the scenario index and a clicked side reach app.setup (Game Setup returns 
   s.mouseDown(ev(s.origin.x + 9 + 22 + 4, s.origin.y + 48 + 20 + 4 * 17 + 6));
   app.key(kev('Enter'));
   await tick();
-  expect(app.screenName).toBe('placeholder');
+  expect(app.screenName).toBe('game');
+  expect(app.game!.ctl.state.current).toBe(4);                // the game starts for the clicked side
   expect(app.setup).not.toBe(before);
   expect(app.setup?.scenario).toBe(isles);
   expect(app.setup?.selectedSide).toBe(4);

@@ -9,6 +9,7 @@ import type { GameState, Point } from '../../engine/state';
 import { apply, type Command, type GameEvent } from '../../engine/commands';
 import { buildStack, selectedArmies, type StackSlot } from '../../engine/stack';
 import { capitalXY } from '../../engine/armies';
+import { previewPath } from '../../engine/move';
 import { wait } from '../speed';
 import type { WindowManager } from '../wm';
 import { MAP_CONTENT, MAP_VIEW_H, MAP_VIEW_W } from './layout';
@@ -54,6 +55,11 @@ export class GameController {
   phase: Phase = 'play';
   /** sControlsLive: the control and info windows show the stack / treasury. */
   controlsLive = false;
+  /** The control window's shortcut slots follow the menu commands' enabled state, which MacApp
+   *  updates only from the main event loop: they stay grey from the banner on until the player
+   *  has the controls, even while the turn-1 production window shows the rest of the controls
+   *  live (city_t1_full.png: Next, the pad and Help lit, the slots grey, the treasury drawn). */
+  shortcutsLive = true;
   ai: { player: number; progress: number } | null = null;
   onChange: () => void = () => {};
   /** The map cursor shown (crsr 1000 + MapCursorType; -1 = the arrow / unknown) and its hook. */
@@ -118,6 +124,20 @@ export class GameController {
     this.preview = null;
     this.onChange();
   }
+
+  /** main.c:9357: a selected stack with a pending order and no drag preview shows its remaining
+   *  path the same way (rings, the ghost on the destination; the original's turn-3 shot,
+   *  screens2 t3sel). Recomputed only when the state or the selection changes. */
+  pendingPath(): { steps: Point[]; cum: number[] } | null {
+    const sel = this.selection, a = sel ? this.state.armies[sel.lead] : undefined;
+    if (!sel || !a || this.preview || this.ai || a.orders === 0 || a.dest.x < 0) return null;
+    const c = this.pendingCache;
+    if (c && c.state === this.state && c.sel === sel) return c.pv;
+    const pv = previewPath(this.state, this.w, this.selectedArmies(), a.dest);
+    this.pendingCache = { state: this.state, sel, pv };
+    return pv;
+  }
+  private pendingCache: { state: GameState; sel: Selection; pv: { steps: Point[]; cum: number[] } | null } | null = null;
 
   /** Rebuilds the stack arrays at the lead's tile (BuildStackArrays after a move), keeping the
    *  lead; the selection ends when the lead is gone. */

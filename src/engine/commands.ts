@@ -21,6 +21,7 @@ export type Command =
   | { type: 'skip'; armies: number[] }                             // S / 5: MP to 0
   | { type: 'nextGroup' }
   | { type: 'setGroups'; slots: { army: number; group: number }[] }   // StackCommitGroups: group tags
+  | { type: 'moveAll'; armies: number[] }                          // Move All Armies; armies = the selection
   | { type: 'endTurn' };
 
 export type GameEvent =

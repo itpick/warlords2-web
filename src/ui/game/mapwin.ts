@@ -165,7 +165,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
 
   // --- path preview (main.c:9260): a ring per step at (+17,+13), crossed past the moves left;
   // the last step shows the army's ghost
-  const pv = ctl.preview;
+  const pv = ctl.preview ?? ctl.pendingPath();
   if (sel && pv && pv.steps.length > 0 && ctl.ai === null) {
     p.rgbForeColor(0, 0, 0);
     pv.steps.forEach((st, k) => {

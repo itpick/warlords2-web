@@ -21,7 +21,7 @@ function diff0(a: PNG, b: PNG, l: number, t: number, r: number, bt: number, mask
   return bad / n;
 }
 
-test('boot → picker → setup → begin, canvas matches the original at picker and setup', async ({ page }) => {
+test('boot → picker → setup → game, canvas matches the original at picker and setup', async ({ page }) => {
   await page.goto('/?scale=1');
   await page.waitForFunction(() => (window as any).__wl?.screen === 'picker');
   const gold = PNG.sync.read(readFileSync('tests/golden/picker_full.png'));
@@ -30,7 +30,7 @@ test('boot → picker → setup → begin, canvas matches the original at picker
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => (window as any).__wl?.screen === 'setup');
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => (window as any).__wl?.screen === 'placeholder');
+  await page.waitForFunction(() => (window as any).__wl?.screen === 'game');
 });
 
 test('clicks land at scale 2 (2200×1600 viewport)', async ({ page }) => {

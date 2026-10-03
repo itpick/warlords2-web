@@ -210,3 +210,32 @@ describe('costs and blocking', () => {
     expect(r.state.armies[hero]!.orders).toBe(0);
   });
 });
+
+describe('Move All Armies (PPC FUN_10041cf8)', () => {
+  const { w, s } = turn1();
+  const hero = stackLeadAt(s, w, 86, 8, 0);
+  const cav = s.armies.findIndex(x => x.owner === 0 && x.types[0] === 4);
+  // orders for both records, nothing selected: the hero to (86,11), the Heavy Cav. to (86,10)
+  const o1 = apply(s, { type: 'setPath', armies: [hero], to: { x: 86, y: 11 } }, w).state;
+  const o2 = apply(o1, { type: 'setPath', armies: [cav], to: { x: 86, y: 10 } }, w).state;
+  const r = apply(o2, { type: 'moveAll', armies: [] }, w);
+  test('every own record with orders runs them once, each group selected first', () => {
+    const sel = r.events.filter(e => e.type === 'nextGroupSelected');
+    expect(sel).toHaveLength(2);
+    expect([r.state.armies[hero]!.x, r.state.armies[hero]!.y]).toEqual([86, 11]);
+    expect([r.state.armies[cav]!.x, r.state.armies[cav]!.y]).toEqual([86, 10]);
+    expect(r.state.armies[hero]!.orders).toBe(0);
+    expect(r.state.armies[hero]!.visited && r.state.armies[cav]!.visited).toBe(true);
+  });
+  test('a stack that stops short gets the turn\'s skip bit (FUN_100562e0)', () => {
+    const far = apply(s, { type: 'setPath', armies: [hero], to: { x: 86, y: 30 } }, w).state;
+    const m = apply(far, { type: 'moveAll', armies: [] }, w);
+    expect(m.events.some(e => e.type === 'stoppedShort')).toBe(true);
+    expect(m.state.armies[hero]!.fortify & 0x40).toBe(0x40);
+  });
+  test('the selected stack runs first, without the visited mark', () => {
+    const m = apply(o1, { type: 'moveAll', armies: [hero] }, w);
+    expect(m.events[0]).toMatchObject({ type: 'moved', armies: [hero] });
+    expect([m.state.armies[hero]!.x, m.state.armies[hero]!.y]).toEqual([86, 11]);
+  });
+});
