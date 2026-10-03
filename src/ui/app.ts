@@ -2,13 +2,16 @@
 // flow picker -> Game Setup -> placeholder (main.c:35247 ShowScenarioSelection, main.c:8147
 // ShowGameSetup). The screens are modal windows in the window manager (src/ui/wm.ts); input
 // goes through it, so keys reach only the top modal and one key press never reaches two
-// windows. src/main.ts connects it to the canvas, the pointer and the keyboard.
+// windows. The menu bar comes first: a press in it (or anywhere while a menu is open) belongs
+// to the menu tracker (src/ui/menus.ts) even with a modal up, as on the Mac (MenuSelect runs
+// from the modal filter too, so File and Game work at the picker). src/main.ts connects it to the canvas, the pointer and the keyboard.
 import { makeGamePort } from '../gfx/gameport';
 import { Port } from '../gfx/port';
 import { rect } from '../gfx/bitmap';
 import type { Assets } from '../data/assets';
 import { newSetup, type SetupState } from '../engine/setup';
 import { MenuBar } from './menubar';
+import { MenuTracker } from './menus';
 import { PickerScreen } from './picker';
 import { SetupScreen } from './setup';
 import { PlaceholderScreen } from './placeholder';
@@ -35,6 +38,9 @@ export class App {
   readonly port: Port;
   readonly menuBar: MenuBar;
   readonly wm = new WindowManager();
+  readonly menus: MenuTracker;
+  /** The current press belongs to the menu tracker (its release and cancel go there). */
+  private menuPress = false;
   /** The top modal's name last seen ('boot' before the first window). */
   private lastName: ScreenName = 'boot';
   /** The screen last drawn into the port (a window takes keys once it has been drawn). */
@@ -48,7 +54,14 @@ export class App {
     this.menuBar = new MenuBar(a.menus);
     for (const id of MENU_IDS_DISABLED_MODAL) this.menuBar.setEnabled(id, false);
     this.wm.onInvalidate = () => this.onInvalidate();
+    this.menus = new MenuTracker(this.menuBar, c => this.commandEnabled(c));
   }
+
+  /** Whether menu command `cmd` is enabled. Task 18 fills it from the phase table and main.c:31518
+   *  AdjustGameMenus; until then nothing is. */
+  commandEnabled(cmd: number): boolean { void cmd; return false; }
+  /** A chosen menu command (mouse or Command key). Dispatch is filled in by later tasks. */
+  command(cmd: number): void { void cmd; }
 
   /** The current screen: the top modal window's name (the last one between two windows). */
   get screenName(): ScreenName {
@@ -90,17 +103,47 @@ export class App {
     this.menuBar.draw(p);
     this.wm.draw(p);
     p.origin = { x: 0, y: 0 }; p.clip = null;
+    this.menus.draw(p);
     this.drawnName = this.screenName;
   }
 
   /** 'beep' for a press outside the modal window (SysBeep; sound is milestone 5). */
-  mouseDown(e: MouseEv): 'beep' | void { return this.wm.mouseDown(e); }
-  mouseMove(e: MouseEv): void { this.wm.mouseMove(e); }
-  mouseUp(e: MouseEv): void { this.wm.mouseUp(e); }
-  /** The pointer was cancelled: end the drag (WindowManager.cancelDrag). */
-  cancelDrag(): void { this.wm.cancelDrag(); }
-  /** true = a window used the key. */
-  key(e: KeyEv): boolean { return this.wm.key(e); }
+  mouseDown(e: MouseEv): 'beep' | void {
+    if (this.menus.mouseDown(e)) { this.menuPress = true; this.onInvalidate(); return; }
+    return this.wm.mouseDown(e);
+  }
+  mouseMove(e: MouseEv): void {
+    if (this.menus.open) { this.menus.mouseMove(e); this.onInvalidate(); return; }
+    this.wm.mouseMove(e);
+  }
+  mouseUp(e: MouseEv): void {
+    if (!this.menuPress) { this.wm.mouseUp(e); return; }
+    this.menuPress = false;
+    const cmd = this.menus.mouseUp(e);
+    this.onInvalidate();
+    if (cmd !== null) this.command(cmd);
+  }
+  /** The pointer was cancelled: an open menu closes choosing nothing; a window drag ends
+   *  (WindowManager.cancelDrag). */
+  cancelDrag(): void {
+    if (!this.menuPress) { this.wm.cancelDrag(); return; }
+    this.menuPress = false;
+    this.menus.cancel();
+    this.onInvalidate();
+  }
+  /** true = a menu or a window used the key. While a menu is open keys go nowhere (MenuSelect
+   *  is modal); Escape closes it. Command keys go to the menus first (MenuKey). */
+  key(e: KeyEv): boolean {
+    if (this.menus.open) {
+      if (e.key === 'Escape') { this.menus.cancel(); this.menuPress = false; this.onInvalidate(); }
+      return true;
+    }
+    if (e.mods.command) {
+      const cmd = this.menus.keyEquivalent(e);
+      if (cmd !== null) { this.command(cmd); this.onInvalidate(); return true; }
+    }
+    return this.wm.key(e);
+  }
   /** true while a text field owns the keyboard (app hotkeys such as F are off). */
   takesText(): boolean { return this.wm.takesText(); }
 
