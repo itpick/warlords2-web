@@ -10,9 +10,9 @@
 import type { Port } from '../../gfx/port';
 import { rect, insetRect, type Rect } from '../../gfx/bitmap';
 import { drawSoftShadow, softShadowFrame } from '../../gfx/chrome';
-import { drawDefaultRing, drawPaletteArt, drawSunkenText, drawT3DButton } from '../../gfx/controls';
+import { drawDefaultRing, drawPaletteArt, drawSunkenText, drawT3DButton, drawT3DFrame } from '../../gfx/controls';
 import { kTabPressedArt } from '../../gfx/art';
-import { drawArmySprite, drawKeyed } from '../../gfx/sprites';
+import { drawKeyed } from '../../gfx/sprites';
 import type { Assets } from '../../data/assets';
 import { S } from '../../data/units';
 import { capitalXY } from '../../engine/armies';
@@ -21,6 +21,8 @@ import type { KeyEv, MouseEv } from '../events';
 import type { Win } from '../wm';
 import { speed as currentSpeed, type Speed } from '../speed';
 import { drawOverview } from './overview';
+import { drawMarble } from './dialogs';
+import { drawProdView } from './prodview';
 import { drawT3DIconButton } from './controlwin';
 import type { GameController } from './controller';
 
@@ -43,22 +45,10 @@ const BUILD_PICT = rect(PL + 15, PT + 121, PL + 15 + 130, PT + 121 + 130);
 /** The edge pictures: [PICT, left, top, right, bottom] (as View 3200's). */
 const EDGES: [number, number, number, number, number][] = [
   [1004, 0, 0, W, 7], [1005, 0, 7, 7, H], [1006, 0, H - 7, W, H], [1008, W - 7, 0, W, H]];
-const ABITS = 10004;
 /** main.c ShowCityWindow: keys are ignored for the first 30 ticks after the window opens. */
 const KEY_GUARD_MS = 30 * 1000 / 60;
 
 const inside = (r: Rect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-
-/** main.c DrawT3DFrame — MacApp T3DFrameAdorner (as ui/game/herowin.ts: the dark lines own both
- *  far corners). */
-function drawT3DFrame(p: Port, v: Rect): void {
-  p.rgbForeColor(0x4444, 0x4444, 0x4444);
-  p.moveTo(v.left, v.bottom - 1); p.lineTo(v.left, v.top); p.lineTo(v.right - 1, v.top);
-  p.rgbForeColor(0xaaaa, 0xaaaa, 0xaaaa);
-  p.moveTo(v.right - 1, v.top + 1); p.lineTo(v.right - 1, v.bottom - 1); p.lineTo(v.left + 1, v.bottom - 1);
-  p.rgbForeColor(0, 0, 0);
-  p.frameRect(insetRect(v, 1, 1));
-}
 
 export type CityAnswer = { unitType: number } | null;
 export type CityWindowOptions = { speed?: Speed; now?: () => number };
@@ -107,16 +97,6 @@ export class CityWindow implements Win {
     this.settle({ unitType: this.selected });
   }
 
-  /** main.c DrawProdView: the ABITS ring (owner*32, 0) 31x30 (the empty ring (512, 0) for no
-   *  type or a neutral owner), mode 36, then the type's sprite 32x29 on it. */
-  private drawProdView(p: Port, L: number, T: number, owner: number, t: number): void {
-    const own = owner >= 0 && owner < 8;
-    const sx = t >= 0 && own ? owner * 32 : 512;
-    p.foreIndex(0xff);
-    drawKeyed(p, ABITS, rect(sx, 0, sx + 31, 30), rect(L, T, L + 31, T + 30));
-    if (t >= 0 && t < this.ctl.w.units.length) drawArmySprite(p, this.a, owner, t, L, T);
-  }
-
   /** main.c ShowCityWindow (tab 2): the CAPITAL banner of PICT 30011 (side*32, 36) 32x23 keyed on
    *  the sheet's pixel (35,58), when the city is any side's capital. */
   private drawCapitalBanner(p: Port, side: number, x: number, y: number): void {
@@ -134,19 +114,7 @@ export class CityWindow implements Win {
     drawSoftShadow(p, CITY_CONTENT);
     p.origin = { x: CITY_CONTENT.left, y: CITY_CONTENT.top };
     const all = rect(0, 0, W, H);
-    p.rgbBackColor(0xffff, 0xffff, 0xffff);
-    p.clip = rect(7, 7, W - 7, H - 7);
-    p.drawPicture(1001, 7, 7);
-    for (const [id, l, t, r, b] of EDGES) {
-      p.clip = rect(l, t, r, b);
-      if (id !== 1008) { p.drawPicture(id, l, t); continue; }
-      // PICT 1008's top corner is outside its clip region: PICT 1004 shows there (herowin.ts)
-      const pic = this.a.pict(1008), saved = p.backColorIndex();
-      p.copyBits(pic, rect(0, 7, pic.width, pic.height), rect(l, 7, l + pic.width, pic.height), 'copy', q => p.clut.color2Index(q));
-      p.backIndex(p.clut.color2Index([0xcf, 0xff, 0xff]));
-      p.copyBits(pic, rect(0, 0, pic.width, 7), rect(l, 0, l + pic.width, 7), 'transparent', q => p.clut.color2Index(q));
-      p.backIndex(saved);
-    }
+    drawMarble(p, W, H, EDGES);
     p.clip = all;
 
     // the overview (base map, the side's cities marked) in its T3DFrameAdorner
@@ -180,10 +148,10 @@ export class CityWindow implements Win {
     }
     drawSunkenText(p, rect(PL + 48, PT + 51, PL + 48 + 61, PT + 51 + 19), this.a.dat[760] ?? 'Current:', 'Illuria', 17, -2);
     const sel = this.selected;
-    this.drawProdView(p, PL + 112, PT + 44, player, sel);
+    drawProdView(p, this.a, PL + 112, PT + 44, player, sel, w.units.length);
     const turns = sel >= 0 ? (this.a.dat[761] ?? '%dt').replace('%d', String(citySlotStat(s, w, this.city, sel, 1))) : '-';
     drawSunkenText(p, rect(PL + 151, PT + 51, PL + 151 + 100, PT + 51 + 19), turns, 'Illuria', 17, -2);
-    this.types.forEach((t, i) => this.drawProdView(p, ARM[i]!.left, ARM[i]!.top, player, t));
+    this.types.forEach((t, i) => drawProdView(p, this.a, ARM[i]!.left, ARM[i]!.top, player, t, w.units.length));
     drawT3DIconButton(p, STOP, 3310, sel >= 0);
 
     if (sel >= 0) {

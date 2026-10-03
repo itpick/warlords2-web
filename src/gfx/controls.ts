@@ -225,6 +225,18 @@ export function drawT3DRadio(p: Port, left: number, top: number, on: boolean) {
 
 // main.c:7602 (RunEasyGameSetup) / main.c:14809 — the default button's 'outl' adorner: a 3px
 // black round-rect ring (16x16 corners) around the button inset 4px.
+
+/** main.c DrawT3DFrame — MacApp T3DFrameAdorner: 0x4444 top row and left column, 0xAAAA bottom
+ *  row and right column, a black ring 1 px inside. The dark lines own both far corners. */
+export function drawT3DFrame(p: Port, v: Rect): void {
+  p.rgbForeColor(0x4444, 0x4444, 0x4444);
+  p.moveTo(v.left, v.bottom - 1); p.lineTo(v.left, v.top); p.lineTo(v.right - 1, v.top);
+  p.rgbForeColor(0xaaaa, 0xaaaa, 0xaaaa);
+  p.moveTo(v.right - 1, v.top + 1); p.lineTo(v.right - 1, v.bottom - 1); p.lineTo(v.left + 1, v.bottom - 1);
+  p.rgbForeColor(0, 0, 0);
+  p.frameRect(insetRect(v, 1, 1));
+}
+
 export function drawDefaultRing(p: Port, r: Rect) {
   fg(p, BLACK);
   p.penSize(3, 3); p.frameRoundRect(r, 16, 16); p.penSize(1, 1);

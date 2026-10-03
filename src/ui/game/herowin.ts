@@ -9,7 +9,7 @@ import type { Port } from '../../gfx/port';
 import { rect, insetRect, type Rect } from '../../gfx/bitmap';
 import { drawSoftShadow, softShadowFrame } from '../../gfx/chrome';
 import {
-  CREAM, drawDefaultRing, drawEmbossedString, drawSunkenText, drawT3DButton, drawT3DRadio,
+  CREAM, drawDefaultRing, drawEmbossedString, drawSunkenText, drawT3DButton, drawT3DFrame, drawT3DRadio,
 } from '../../gfx/controls';
 import type { Assets } from '../../data/assets';
 import type { HeroOffer } from '../../engine/state';
@@ -18,6 +18,7 @@ import type { Win } from '../wm';
 import { speed as currentSpeed, type Speed } from '../speed';
 import { CARET_TICKS, TextField } from '../textfield';
 import { drawOverview, drawOverviewMarker } from './overview';
+import { drawMarble } from './dialogs';
 import type { GameController } from './controller';
 
 const W = 504, H = 352;   // HIRE_WIN_W / HIRE_WIN_H
@@ -42,19 +43,6 @@ const KEY_GUARD_MS = 30 * 1000 / 60;
 const TICK_MS = 1000 / 60;
 
 const inside = (r: Rect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-
-/** main.c DrawT3DFrame — MacApp T3DFrameAdorner over the view: 0x4444 top row and left column,
- *  0xAAAA bottom row and right column, a black ring 1 px inside. The dark lines own both far
- *  corners (measured on hero_t1_full.png: 'pict' (740,214) and (515,385), 'name' (732,391) and
- *  (523,412) are 0x4444; main.c gives them to 0xAAAA). */
-function drawT3DFrame(p: Port, v: Rect): void {
-  p.rgbForeColor(0x4444, 0x4444, 0x4444);
-  p.moveTo(v.left, v.bottom - 1); p.lineTo(v.left, v.top); p.lineTo(v.right - 1, v.top);
-  p.rgbForeColor(0xaaaa, 0xaaaa, 0xaaaa);
-  p.moveTo(v.right - 1, v.top + 1); p.lineTo(v.right - 1, v.bottom - 1); p.lineTo(v.left + 1, v.bottom - 1);
-  p.rgbForeColor(0, 0, 0);
-  p.frameRect(insetRect(v, 1, 1));
-}
 
 /** main.c FormatHeroLine: %s = the city, %d = `num`. */
 function formatHeroLine(fmt: string, city: string, num: number): string {
@@ -125,21 +113,8 @@ export class HeroWindow implements Win {
     drawSoftShadow(p, HERO_CONTENT);
     p.origin = { x: HERO_CONTENT.left, y: HERO_CONTENT.top };
     const all = rect(0, 0, W, H);
-    p.rgbBackColor(0xffff, 0xffff, 0xffff);
     // the marble, then the edge pictures, each clipped to its strip
-    p.clip = rect(7, 7, W - 7, H - 7);
-    p.drawPicture(1001, 7, 7);
-    for (const [id, l, t, r, b] of EDGES) {
-      p.clip = rect(l, t, r, b);
-      if (id !== 1008) { p.drawPicture(id, l, t); continue; }
-      // PICT 1008's top corner: the triangle above its diagonal is outside the picture's clip
-      // region (converted as (0xCF,0xFF,0xFF) fill), so PICT 1004 shows there (hero_t1_full.png (497..502, 0..5))
-      const pic = this.a.pict(1008), saved = p.backColorIndex();
-      p.copyBits(pic, rect(0, 7, pic.width, pic.height), rect(l, 7, l + pic.width, pic.height), 'copy', c => p.clut.color2Index(c));
-      p.backIndex(p.clut.color2Index([0xcf, 0xff, 0xff]));
-      p.copyBits(pic, rect(0, 0, pic.width, 7), rect(l, 0, l + pic.width, 7), 'transparent', c => p.clut.color2Index(c));
-      p.backIndex(saved);
-    }
+    drawMarble(p, W, H, EDGES);
     p.clip = all;
 
     // the overview with its T3DFrameAdorner (on the enclosing view, 'over' inset -1)
