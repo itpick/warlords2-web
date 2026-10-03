@@ -60,9 +60,8 @@ function sprites(s: GameState, side: BattleUnit[], deadSide: 0 | 1, kills: Battl
 const line = (dat: number, extra?: { name?: string; n?: number }): Line => ({ dat, ...extra });
 
 /** FUN_1002f97c, the human's two result lines. `lines[i] === null` is a blank line. */
-function resultLines(s: GameState, b: Battle, won: boolean, loot: number): [Line | null, Line | null] {
+function resultLines(s: GameState, b: Battle, won: boolean, loot: number, hero: string | null): [Line | null, Line | null] {
   if (!won) return [line(752), null];
-  const hero = survivingHeroName(s, b);
   if (b.city >= 0) {
     const city = hero !== null ? line(747, { name: hero }) : line(748);
     if (b.def.length === 0) return [line(743 + dice(s, 1, 4, -1)), city];
@@ -137,6 +136,9 @@ function fight(s: GameState, w: World, m: ReturnType<typeof pathBuildStack>, to:
   const b = gatherBattle(s, w, lead, to);
   if (b.city >= 0 && m.owner >= 0 && m.owner < 8) s.cities[b.city]!.attackedBy |= 1 << m.owner;
   const won = battleRounds(s, w, b);                       // an empty defender list wins and rolls nothing
+  // applyBattle / capture remove dead records and slide the later ones down, so the battle
+  // unit's rec is stale afterwards. The name has to be read while the stack is still there.
+  const heroName = survivingHeroName(s, b);
   let movers = applyBattle(s, w, b, m.movers);
   if (won) {
     const anchor = b.city >= 0 ? b.anchor : to;
@@ -145,13 +147,12 @@ function fight(s: GameState, w: World, m: ReturnType<typeof pathBuildStack>, to:
   }
   let loot = 0;
   if (won && b.city >= 0) loot = capture(s, w, b.city, m.owner);
-  const lines = resultLines(s, b, won, loot);
+  const lines = resultLines(s, b, won, loot, heroName);
   let medal: MedalAward | null = null;
   if (won) medal = awardMedal(s, w, b, true);
   if (medal) ev.push({ type: 'medal', award: medal });
   if (won && b.city >= 0) {
-    const hero = survivingHeroName(s, b);
-    const who = hero ?? (m.owner >= 0 && m.owner < 8 ? s.players[m.owner]!.name : '');
+    const who = heroName ?? (m.owner >= 0 && m.owner < 8 ? s.players[m.owner]!.name : '');
     const pillage = pillageValue(s, w, b.city), sack = sackValue(s, w, b.city);
     s.decision = {
       kind: 'victory', city: b.city, who, def: 0,
