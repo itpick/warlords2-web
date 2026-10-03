@@ -1,12 +1,13 @@
 // The computer side (main.c ExecuteAITurn, PPC FUN_1000c9c8 .. FUN_1000d808).
 // So far: AIInitBlock, AIOrdSync, AIStep0 without the neighbour table,
-// AIStepRoles without the neighbour rewrite, AITurnTotals.
+// AIStepRoles without the neighbour rewrite, the orphan-city claim, AITurnTotals.
 // No stack moves. AINeighbourEnsure (24f7a29) is not ported.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
 import { dice } from './rng';
 import type { AIBlock, AIFront, AIOrder, GameState } from './state';
+import { aiDist } from './move';
 import { terrainAt } from './terrain';
 import { playerIncome, playerUpkeep } from './turnstart';
 
@@ -229,12 +230,41 @@ export function aiStep7(s: GameState, w: World, p: number): void {
   }
 }
 
+
+/** main.c AIClaimOrphanCity (FUN_10011590). One real city per call: the nearest
+ *  to the home city, strictly inside 40, higher index on a tie, whose original
+ *  owner is not a living side. No dice. Not AISetupZones. Diplomacy is not required. */
+export function aiClaimOrphan(s: GameState, w: World, p: number): void {
+  const h = s.players[p]!.home;
+  const n = Math.min(s.cityCount, AI_CITIES);
+  let homeCi = -1;
+  for (let ci = 0; ci < n; ci++) {
+    const c = s.cities[ci]!;
+    if ((c.x === h.x || c.x === h.x - 1) && (c.y === h.y || c.y === h.y - 1)) { homeCi = ci; break; }
+  }
+  if (homeCi < 0) return;
+  const hx = s.cities[homeCi]!.x, hy = s.cities[homeCi]!.y;
+  let best = -1, bestD = 10000;
+  for (let ci = n - 1; ci >= 0; ci--) {
+    if (!realCity(s, w, ci)) continue;
+    const o = s.aiOrigValid && ci < s.aiOrig.length ? s.aiOrig[ci]! : 0x0f;
+    if (o === p) continue;
+    const living = o >= 0 && o < 8 && s.players[o]!.alive;
+    if (living) continue;
+    const c = s.cities[ci]!;
+    const d = aiDist(c.x, c.y, hx, hy);
+    if (d < 40 && d < bestD) { best = ci; bestD = d; }
+  }
+  if (best !== -1) s.aiOrig[best] = p;
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
   ensureAIOrig(s, w);
   syncAIOrders(s);
   aiStep0(s, w, p);
+  aiClaimOrphan(s, w, p);
   aiStep7(s, w, p);
   const b = s.ai[p]!;
   b.incomeAt = playerIncome(s, p);     // main.c AITurnTotals

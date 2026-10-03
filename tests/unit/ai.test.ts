@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiStep0, aiStep7, aiTypeFlag, blankAIOrig, ensureAIOrig, initAIBlock } from '../../src/engine/ai';
+import { aiClaimOrphan, aiStep0, aiStep7, aiTypeFlag, blankAIOrig, ensureAIOrig, initAIBlock } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -375,4 +375,67 @@ test('the hidden map clears cflags bit 0 once a tile of the 4x4 has been seen', 
   aiStep7(t, w, 1);
   expect(t.ai[1]!.cflags[other]! & 1).toBe(0);
   expect(t.ai[1]!.enemyUnexplored).toBe(0);
+});
+
+const homeCity = (s: GameState, p: number) => {
+  const h = s.players[p]!.home;
+  for (let ci = 0; ci < s.cityCount; ci++) {
+    const c = s.cities[ci]!;
+    if ((c.x === h.x || c.x === h.x - 1) && (c.y === h.y || c.y === h.y - 1)) return ci;
+  }
+  return -1;
+};
+
+test('a computer turn claims the nearest orphan within 40 and does not roll', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  t.players[1]!.human = false;
+  t.options.diplomacy = false;
+  ensureAIOrig(t, w);
+  const calls = t.rngCalls;
+  const home = homeCity(t, 1);
+  expect(home).toBeGreaterThanOrEqual(0);
+  const hx = t.cities[home]!.x, hy = t.cities[home]!.y;
+  const owners = t.cities.map(c => c.owner);
+  for (let ci = 0; ci < t.aiOrig.length; ci++) t.aiOrig[ci] = 0x0f;
+  aiClaimOrphan(t, w, 1);
+  expect(t.rngCalls).toBe(calls);
+  expect(t.cities.map(c => c.owner)).toEqual(owners);
+  const claimed = t.aiOrig.map((o, i) => o === 1 ? i : -1).filter(i => i >= 0);
+  expect(claimed).toHaveLength(1);
+  const best = claimed[0]!;
+  expect(realCity(t, w, best)).toBe(true);
+  const bestD = aiDist(t.cities[best]!.x, t.cities[best]!.y, hx, hy);
+  expect(bestD).toBeLessThan(40);
+  for (let ci = 0; ci < t.cityCount; ci++) {
+    if (!realCity(t, w, ci) || ci === best) continue;
+    const d = aiDist(t.cities[ci]!.x, t.cities[ci]!.y, hx, hy);
+    expect(d < 40 && (d < bestD || (d === bestD && ci > best))).toBe(false);
+  }
+  aiClaimOrphan(t, w, 1);
+  expect(t.aiOrig[best]).toBe(1);             // already this side's: not a candidate
+  const again = t.aiOrig.map((o, i) => o === 1 ? i : -1).filter(i => i >= 0);
+  expect(again.length).toBeLessThanOrEqual(2);
+  expect(again).toContain(best);
+});
+
+test('a living side is not claimed; a dead side is; no home city changes nothing', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  ensureAIOrig(t, w);
+  const home = homeCity(t, 1);
+  for (let ci = 0; ci < t.aiOrig.length; ci++) t.aiOrig[ci] = 4;
+  t.players[4]!.alive = true;
+  t.aiOrig[home] = 2;
+  t.players[2]!.alive = false;
+  aiClaimOrphan(t, w, 1);
+  expect(t.aiOrig[home]).toBe(1);             // distance 0, original owner dead
+  expect(t.aiOrig.filter(o => o === 1)).toEqual([1]);
+  for (let ci = 0; ci < t.aiOrig.length; ci++) if (ci !== home) expect(t.aiOrig[ci]).toBe(4);
+  const nowhere = structuredClone(s);
+  ensureAIOrig(nowhere, w);
+  nowhere.players[1]!.home = { x: -20, y: -20 };
+  const before = nowhere.aiOrig.slice();
+  aiClaimOrphan(nowhere, w, 1);
+  expect(nowhere.aiOrig).toEqual(before);
 });
