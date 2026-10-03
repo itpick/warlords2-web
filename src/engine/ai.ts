@@ -1,9 +1,11 @@
 // The computer side (main.c ExecuteAITurn, PPC FUN_1000c9c8 .. FUN_1000d808).
-// Task 1 is the block and the orders only: AIInitBlock + AIOrdSync. No step runs, no stack moves.
+// So far: AIInitBlock, AIOrdSync, AIStep0 without the neighbour table, AITurnTotals.
+// No stack moves. AINeighbourEnsure (24f7a29) is not ported.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { dice } from './rng';
 import type { AIBlock, AIFront, AIOrder, GameState } from './state';
+import { terrainAt } from './terrain';
 import { playerIncome, playerUpkeep } from './turnstart';
 
 export const AI_CITIES = 140;
@@ -113,10 +115,35 @@ export function aiTypeFlag(w: World, t: number, k: number): number {
   return ((u.stats[stat]! & 0xff) << 24) >> 24;
 }
 
+/** main.c AIStep0 (FUN_1000c844 / FUN_1000c9c8) without AINeighbourEnsure.
+ *  The self diplomacy byte loses bits 0-3. Own cities (sType < 2, terrain 10)
+ *  rewrite roles 13 and 11, then the quick-start hidden-map roles, and clear cflags bit 2.
+ *  No dice. No neighbour table. */
+export function aiStep0(s: GameState, w: World, p: number): void {
+  const self = p * 8 + p;
+  s.diplomacy[self] = s.diplomacy[self]! & 0xf0;
+  const b = s.ai[p]!;
+  // main.c AITurn: a turn below 2 is 1. The web's turn 1 is already 1.
+  const turn = s.turn < 2 ? 1 : s.turn;
+  const qh = s.options.quickStart && s.options.hiddenMap;
+  const n = Math.min(s.cityCount, AI_CITIES);
+  for (let ci = n - 1; ci >= 0; ci--) {
+    const c = s.cities[ci]!;
+    if (c.sType >= 2 || terrainAt(s, w, c.x, c.y) !== 10 || c.owner !== p) continue;
+    if (b.role[ci] === 13 || b.role[ci] === 11) b.role[ci] = turn < 5 ? 4 : 8;
+    if (qh) {
+      if (turn === 1) b.role[ci] = 13;
+      else if (turn < 3) b.role[ci] = 11;
+    }
+    b.cflags[ci] = b.cflags[ci]! & ~4;
+  }
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
-export function aiTurn(s: GameState, _w: World, p: number, ev: GameEvent[]): void {
+export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
   syncAIOrders(s);
+  aiStep0(s, w, p);
   const b = s.ai[p]!;
   b.incomeAt = playerIncome(s, p);     // main.c AITurnTotals
   b.upkeepAt = playerUpkeep(s, p);

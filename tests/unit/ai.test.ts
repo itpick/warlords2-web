@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiTypeFlag, initAIBlock } from '../../src/engine/ai';
+import { aiStep0, aiTypeFlag, initAIBlock } from '../../src/engine/ai';
+import { terrainAt } from '../../src/engine/terrain';
 import { aiDist } from '../../src/engine/move';
 import { S } from '../../src/data/units';
 import { removeArmy } from '../../src/engine/armies';
@@ -114,7 +115,9 @@ describe('the first computer turns initialise the block once', () => {
       expect(r.state.ai[p]!.inited).toBe(true);
       expect(r.state.ai[p]!.pPersonality).toBe(30);
       expect(r.state.ai[p]!.frontCount).toBe(1);
+      expect(r.state.diplomacy[p * 8 + p]).toBe(0);   // beginner War 0x0A, low nibble cleared
     }
+    expect(r.state.diplomacy[0]).toBe(0x0A);          // the human's self byte is not this step
     expect(r.state.ai[0]!.inited).toBe(false);
     expect(r.state.aiOrders).toHaveLength(r.state.armies.length);
     expect(r.state.aiOrders.every(o => o.type === 0 && o.home === 0xff && o.destX === -1 && o.destY === -1)).toBe(true);
@@ -180,5 +183,42 @@ test('aiTypeFlag reads stats 16, 17, 18, 19, 13, 15 as a signed low byte', () =>
   const income = r.ai[1]!.incomeAt;
   r.cities.find(c => c.owner === 1)!.income += 50;
   expect(r.ai[1]!.incomeAt).toBe(income);      // later steps must not see the live recount
+});
+
+test('step 0 clears the self diplomacy nibble and resets roles 13 and 11', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  t.players[1]!.human = false;
+  initAIBlock(t, 1);                 // burns 3 dice; step 0 burns none
+  const calls = t.rngCalls;
+  t.diplomacy[1 * 8 + 1] = 0x3a;     // bits 4-5 set, low nibble 0xA
+  t.diplomacy[1 * 8 + 2] = 0x0a;
+  const mine = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 1 && terrainAt(t, w, c.x, c.y) === 10);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  t.ai[1]!.role[mine] = 13;
+  t.ai[1]!.cflags[mine] = 0xff;
+  t.turn = 1;
+  aiStep0(t, w, 1);
+  expect(t.rngCalls).toBe(calls);
+  expect(t.diplomacy[1 * 8 + 1]).toBe(0x30);
+  expect(t.diplomacy[1 * 8 + 2]).toBe(0x0a);
+  expect(t.ai[1]!.role[mine]).toBe(4);          // turn < 5
+  expect(t.ai[1]!.cflags[mine]! & 4).toBe(0);
+  expect(t.ai[1]!.cflags[mine]! & 0xfb).toBe(0xfb);
+  t.ai[1]!.role[mine] = 11;
+  t.turn = 6;
+  aiStep0(t, w, 1);
+  expect(t.ai[1]!.role[mine]).toBe(8);
+  t.options.quickStart = true; t.options.hiddenMap = true;
+  t.turn = 1;
+  aiStep0(t, w, 1);
+  expect(t.ai[1]!.role[mine]).toBe(13);
+  t.turn = 2;
+  aiStep0(t, w, 1);
+  expect(t.ai[1]!.role[mine]).toBe(11);
+  t.turn = 3;
+  t.ai[1]!.role[mine] = 5;
+  aiStep0(t, w, 1);
+  expect(t.ai[1]!.role[mine]).toBe(5);          // quick+hidden only rewrites on turns 1 and 2
 });
 
