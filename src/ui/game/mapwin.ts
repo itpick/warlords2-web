@@ -13,7 +13,7 @@ import { MAP_H, MAP_W, TILE, T, roadTile, terrainType, tileIndex } from '../../d
 import { HERO } from '../../data/units';
 import { EMPTY } from '../../engine/armies';
 import { ARMY_EMBARKED_BIT, unitNaval } from '../../engine/move';
-import type { Army } from '../../engine/state';
+import type { Army, City, GameState } from '../../engine/state';
 import type { Win } from '../wm';
 import type { KeyEv, MouseEv } from '../events';
 import { MapInput } from './mapinput';
@@ -29,6 +29,17 @@ const POLE_DARK = 14, POLE_LIGHT = 13;                    // stack flag pole, pl
 
 /** The records on the map (main.c skips +0x16 == 0xFF and off-map coordinates). */
 const onMap = (a: Army) => a.types[0] !== EMPTY && a.x >= 0 && a.y >= 0 && a.x < MAP_W && a.y < MAP_H;
+
+/** PPC FUN_10039ec8 (PPC_0002.c:1324; main.c SiteTilesFor), the tile a site shows to player
+ *  `viewer`: a temple (sType 2) 11; a site that is not hidden (+0x1C hard == 0) 12, the ruin; a
+ *  hidden one the viewer has not found (+0x1E known mask) 9 (plain land: not drawn) with quests
+ *  on (gs+0x11E), else 10. The scenario's own tile byte plays no part. */
+export function siteTile(s: Pick<GameState, 'options'>, c: Pick<City, 'sType' | 'site'>, viewer: number): number {
+  if (c.sType === 2) return 11;
+  if (!c.site.hard) return 12;
+  if (!((c.site.known ?? 0) & (1 << viewer)) && s.options.quests) return 9;
+  return 10;
+}
 
 /** The map, clipped to the 776x710 view, in screen coordinates via the port origin. */
 export function drawMapView(p: Port, ctl: GameController): void {
@@ -82,9 +93,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
       if (!visible(d.x, d.y)) continue;
       if (c.sType >= 2) {
         if (c.sType > 6) continue;
-        // the site's tile as FUN_10039ec8 set it: 11 temple, 12 ruin, 10 hidden site, 9 unknown (plain land)
-        let ti = tileIndex(sc, c.x, c.y);
-        if (ti < 9 || ti > 12) ti = c.sType === 2 ? 11 : 12;
+        const ti = siteTile(s, c, s.current);
         if (ti === 9) continue;
         const sx = (ti % 16) * TILE, sy = Math.trunc(ti / 16) * TILE;
         p.copyBits(p.pictures(30022), rect(sx, sy, sx + TILE, sy + TILE), rect(d.x, d.y, d.x + TILE, d.y + TILE), 'copy', c2i);

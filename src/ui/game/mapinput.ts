@@ -4,9 +4,10 @@
 // game changes only through ctl.send() / ctl.command(); everything else is view state.
 //
 // A press is decided at its release (main.c TrackMouse, M2 preflight P17): with a stack selected
-// the press starts tracking and a drag previews the path to the tile under the pointer; at the
-// release a drag moves to the release tile, a click on the stack's own tile with orders cancels
-// them, a click elsewhere with orders runs them, and any other click follows the cursor rules.
+// the press starts tracking and a drag previews the path to the tile under the pointer (its
+// destination kept UI-side in ctl.dragDest); at the release a drag moves to the release tile, a
+// click on the stack's own tile with orders cancels them, a click elsewhere with orders runs
+// them, and any other click dispatches on the map cursor type (FUN_1000b3d8).
 import { MAP_H, MAP_W, TILE } from '../../data/scenario';
 import { scrollBarHit, scrollThumbAt, scrollValueAt, type ScrollPart, type ScrollState } from '../../gfx/chrome';
 import { cityAt } from '../../engine/armies';
@@ -24,7 +25,7 @@ const SCROLL_TILES = 3;
 const PAN_SLOP = 4;
 
 type Track =
-  | { kind: 'map'; tile: Point; last: Point; dragged: boolean; e: MouseEv; saved: { orders: number; dest: Point } | null }
+  | { kind: 'map'; tile: Point; last: Point; dragged: boolean; e: MouseEv }
   | { kind: 'pan'; start: MouseEv; view: Point; dragged: boolean; tile: Point }
   | { kind: 'scroll'; vertical: boolean; part: ScrollPart; grab: number; lead: number };
 
@@ -78,7 +79,7 @@ export class MapInput {
       this.ctl.setCursor(1000 + Cur.Option);
       return;
     }
-    this.track = { kind: 'map', tile, last: tile, dragged: false, e, saved: null };
+    this.track = { kind: 'map', tile, last: tile, dragged: false, e };
   }
 
   mouseMove(e: MouseEv, down: boolean): void {
@@ -107,13 +108,14 @@ export class MapInput {
     if (!tile) return;
     if (tile.x !== t.tile.x || tile.y !== t.tile.y) t.dragged = true;
     if (t.dragged && (tile.x !== t.last.x || tile.y !== t.last.y)) {
-      const c = this.ctl, armies = c.selectedArmies();
+      const c = this.ctl, a = c.state.armies[lead]!;
       t.last = tile;
-      // the drag sets the path to the tile under the pointer (FUN_100416f4): Move and Cancel Path
-      // light while the button is held (mapdrag_mid_full.png)
-      if (!t.saved) { const a = c.state.armies[lead]!; t.saved = { orders: a.orders, dest: { ...a.dest } }; }
-      c.send({ type: 'setPath', armies, to: tile });
-      c.preview = previewPath(c.state, c.w, armies, tile);
+      // the drag's destination is UI-side until the release (M2 review ruling): Move and Cancel
+      // Path light from it while the button is held (mapdrag_mid_full.png); back on the stack's
+      // own tile there is none
+      const own = tile.x === a.x && tile.y === a.y;
+      c.dragDest = own ? null : tile;
+      c.preview = own ? null : previewPath(c.state, c.w, c.selectedArmies(), tile);
       c.onChange();
     }
   }
@@ -132,40 +134,51 @@ export class MapInput {
       }
       return;
     }
-    if (this.ctl.preview) { this.ctl.preview = null; this.ctl.onChange(); }
-    if (e.cancelled) {
-      // a lost pointer: no move, and the orders the drag replaced come back
-      if (t.kind === 'map' && t.saved) {
-        const armies = this.ctl.selectedArmies();
-        if (t.saved.orders !== 0) this.ctl.send({ type: 'setPath', armies, to: t.saved.dest });
-        else this.ctl.send({ type: 'cancelPath', armies });
-      }
-      return;
-    }
+    const c = this.ctl;
+    if (c.preview || c.dragDest) { c.preview = null; c.dragDest = null; c.onChange(); }
+    if (t.kind === 'pan') c.setCursor(-1);   // main.c: the default cursor, sShownCrsrId = -1
+    if (e.cancelled) return;                 // a lost pointer: nothing happens, nothing to undo
     if (t.kind === 'pan') {
-      this.ctl.setCursor(-1);   // main.c: the default cursor, sShownCrsrId = -1
       if (t.dragged) return;
       // Option-click (no drag) on an own city: its production pane (main.c:34880)
-      const ci = cityAt(this.ctl.state, t.tile.x, t.tile.y);
-      if (ci >= 0 && this.ctl.state.cities[ci]!.owner === this.ctl.state.current) {
-        this.ctl.onUi({ kind: 'cityProduction', city: ci });
+      const ci = cityAt(c.state, t.tile.x, t.tile.y);
+      if (ci >= 0 && c.state.cities[ci]!.owner === c.state.current) {
+        c.onUi({ kind: 'cityProduction', city: ci });
         return;
       }
       this.click(t.tile, false, t.start);
       return;
     }
-    this.click(t.dragged ? t.last : t.tile, t.dragged, t.e);
+    if (t.dragged) this.dragRelease(t.last);
+    else this.click(t.tile, false, t.e);
   }
 
-  /** The release of a map press at `tile` (main.c:35147-35450). */
+  /** A drag released on `tile` with a stack selected: the path there and the move (main.c:35147
+   *  sClickWasDrag; a drag never attacks: onto an adjacent foreign city or stack it is a path). */
+  private dragRelease(tile: Point): void {
+    const c = this.ctl, s = c.state, lead = this.lead(), armies = c.selectedArmies();
+    if (lead < 0) return;
+    const a = s.armies[lead]!;
+    if (a.x === tile.x && a.y === tile.y) return;
+    if (isAdjacentAttackTarget(s, lead, tile.x, tile.y)) {
+      c.send({ type: 'setPath', armies, to: tile });
+      void c.playMoveEvents(c.send({ type: 'runOrders', armies }));
+      return;
+    }
+    void c.playMoveEvents(c.send({ type: 'move', armies, to: tile }));
+  }
+
+  /** A click (no drag) on `tile`: 68k CODE_023 TrackMouse's pending-orders branch, then the
+   *  original's dispatch on the map cursor (PPC FUN_1000b3d8 switching on FUN_1003b4a4). */
   private click(tile: Point, dragged: boolean, e: MouseEv): void {
-    const c = this.ctl, s = c.state, cur = s.current, shift = e.mods.shift;
+    void dragged;
+    const c = this.ctl, s = c.state, cur = s.current;
     const lead = this.lead(), sel = lead >= 0 ? s.armies[lead]! : undefined;
     const armies = c.selectedArmies();
 
-    // 68k CODE_023 TrackMouse: a click (no drag) with orders pending cancels them on the own tile
-    // and runs them elsewhere (an adjacent attack target is the attack whatever the orders)
-    if (!dragged && sel && sel.orders !== 0 && !isAdjacentAttackTarget(s, lead, tile.x, tile.y)) {
+    // orders pending: the own tile cancels them, elsewhere they run (the stored destination; an
+    // adjacent attack target is the attack whatever the orders)
+    if (sel && sel.orders !== 0 && !isAdjacentAttackTarget(s, lead, tile.x, tile.y)) {
       if (sel.x === tile.x && sel.y === tile.y) {
         c.send({ type: 'cancelPath', armies });
         c.preview = null;
@@ -173,62 +186,44 @@ export class MapInput {
       return;
     }
 
-    let clicked = stackLeadAt(s, c.w, tile.x, tile.y, cur);
-    if (clicked >= 0 && sel && sel.x === tile.x && sel.y === tile.y) clicked = lead;   // re-click on the selection
-    if (clicked >= 0) {
-      if (clicked !== lead) {
-        // cursor 5 needs no selection or Shift; with a stack selected another own stack is a move
-        if (!sel || shift) {
-          c.select(clicked);
-          c.reveal(tile.x, tile.y);
-          c.onChange();
-          return;
-        }
-      } else {
-        // re-click on the selected stack (cursor 5 -> 0x834 re-selects it); a city under it opens
+    switch (mapCursorType(c, tile, e.mods)) {
+      case Cur.Boat: case Cur.Move:                       // 0x57A: the path and the move
+      case Cur.Attack: case Cur.AttackTreaty:             // FUN_1002da54 (combat M3: attackDeferred)
+        if (armies.length) void c.playMoveEvents(c.send({ type: 'move', armies, to: tile }));
+        return;
+      case Cur.City: {                                    // the city window
         const ci = cityAt(s, tile.x, tile.y);
         if (ci >= 0) c.onUi({ kind: s.cities[ci]!.owner === cur ? 'cityProduction' : 'cityInfo', city: ci });
         return;
       }
-    } else {
-      const ci = cityAt(s, tile.x, tile.y);
-      if (ci >= 0) {
-        const own = s.cities[ci]!.owner === cur;
-        if (own && (!sel || shift)) { c.onUi({ kind: 'cityProduction', city: ci }); return; }
-        if (!own && !sel) { c.onUi({ kind: 'cityInfo', city: ci }); return; }
+      case Cur.Select: {                                  // 0x834: select the stack
+        if (sel && sel.x === tile.x && sel.y === tile.y) {
+          // re-click on the selection: the city under it opens (main.c)
+          const ci = cityAt(s, tile.x, tile.y);
+          if (ci >= 0) c.onUi({ kind: s.cities[ci]!.owner === cur ? 'cityProduction' : 'cityInfo', city: ci });
+          return;
+        }
+        const clicked = stackLeadAt(s, c.w, tile.x, tile.y, cur);
+        if (clicked < 0) return;
+        c.select(clicked);
+        c.reveal(tile.x, tile.y);
+        c.onChange();
+        return;
       }
+      case Cur.Ruin: {
+        const site = s.cities.findIndex((k, i) => i >= s.cityCount && k.sType >= 2 && k.x === tile.x && k.y === tile.y);
+        if (site >= 0) c.onUi({ kind: 'siteInfo', city: site });
+        return;
+      }
+      case Cur.Advisor:                                    // FUN_10030e90, no attack
+        c.onUi({ kind: 'advisor', armies, at: tile });
+        return;
+      case Cur.SetPath:
+        if (armies.length) c.send({ type: 'setPath', armies, to: tile });
+        return;
+      default:                                             // 0 nothing, 4 Option
+        return;
     }
-
-    if (!sel) {
-      // no stack and no selection: a ruin or temple (cursor 7)
-      const site = s.cities.findIndex((k, i) => i >= s.cityCount && k.sType >= 2 && k.x === tile.x && k.y === tile.y);
-      if (site >= 0) c.onUi({ kind: 'siteInfo', city: site });
-      return;
-    }
-
-    const dx = tile.x - sel.x, dy = tile.y - sel.y;
-    const adjacent = Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && dx * dx + dy * dy > 0;
-    const target = adjacent && isAdjacentAttackTarget(s, lead, tile.x, tile.y);
-    if (!dragged && target) {
-      // cursor 9: Shift with the Military Advisor shows only the advisor (FUN_10030e90)
-      if (shift && s.options.militaryAdvisor) { c.onUi({ kind: 'advisor', armies, at: tile }); return; }
-      // cursor 8/10: the attack (FUN_1002da54; combat is milestone 3: attackDeferred)
-      void c.playMoveEvents(c.send({ type: 'move', armies, to: tile }));
-      return;
-    }
-    if (!adjacent && !dragged) {
-      // cursor 3: a foreign city out of a single step's reach opens its Info pane
-      const ci = cityAt(s, tile.x, tile.y);
-      if (ci >= 0 && s.cities[ci]!.owner !== cur) { c.onUi({ kind: 'cityInfo', city: ci }); return; }
-    }
-    if (e.mods.command) { c.send({ type: 'setPath', armies, to: tile }); return; }   // cursor 11
-    if (target) {
-      // a drag onto an adjacent foreign stack or city is a path, never an attack (no click)
-      c.send({ type: 'setPath', armies, to: tile });
-      void c.playMoveEvents(c.send({ type: 'runOrders', armies }));
-      return;
-    }
-    void c.playMoveEvents(c.send({ type: 'move', armies, to: tile }));
   }
 
   /** The button-up motion: the map cursor (main.c:37150 SetCrsrId(1000 + MapCursorType)). The

@@ -7,7 +7,9 @@ import { rect, type Rect } from '../../src/gfx/bitmap';
 import { MAP_CONTENT, MAP_VIEW_W, MAP_VIEW_H, CONTROL, INFO, OVERVIEW, VBAR, HBAR } from '../../src/ui/game/layout';
 import type { GameController } from '../../src/ui/game/controller';
 import { Cur, mapCursorType } from '../../src/ui/game/cursors';
-import { BTN_RECT, Btn } from '../../src/ui/game/controlwin';
+import { BTN_RECT, Btn, buttonEnabled } from '../../src/ui/game/controlwin';
+import { siteTile } from '../../src/ui/game/mapwin';
+import { buildStack, stackLeadAt } from '../../src/engine/stack';
 import { NO_MODS } from '../../src/ui/events';
 import { WindowManager, type Win } from '../../src/ui/wm';
 
@@ -59,7 +61,7 @@ describe('turn 2 (full_t1_t3)', () => {
     const g = await turn2();
     for (const r of all) expect(g.diff(r, [cursorBox(512, 330), ...extra(g, r)])).toBeLessThanOrEqual(0.005);
   });
-  test('hover preview from (88,11) to (91,13)', async () => {
+  test('hover over (91,13) with the hero selected: the cursor only, no path (the pending order\'s ghost)', async () => {
     const g = await turn2();
     g.click(478, 500); g.move(598, 580);
     g.use('hover_t2_full.png');
@@ -116,15 +118,42 @@ describe('click rules (main.c TrackMouse, P17)', () => {
     expect(a().orders).toBe(0);
     expect(a().dest).toEqual({ x: -1, y: -1 });
   });
-  test('a cancelled drag does not move the stack and leaves its orders as they were', () => {
-    const g = selected();
-    const lead = g.ctl.selection!.lead, before = { ...g.ctl.state.armies[lead]! };
+  test('a cancelled drag touches no engine state (fortified two-unit stack, different destinations)', () => {
+    const { w, s } = turn1();
+    const g = gameScreen(w, s, 'map_t1_full.png', c => { c.controlsLive = true; });
+    const lead = stackLeadAt(g.ctl.state, w, 86, 8, 0);
+    const other = g.ctl.state.armies.findIndex((a, i) => i !== lead && a.x === 86 && a.y === 8 && a.owner === 0);
+    expect(other).toBeGreaterThanOrEqual(0);
+    // test setup: both fortified, each with its own pending destination; both selected
+    const st0 = structuredClone(g.ctl.state);
+    Object.assign(st0.armies[lead]!, { fortify: 1, orders: 1, dest: { x: 86, y: 12 } });
+    Object.assign(st0.armies[other]!, { fortify: 1, orders: 1, dest: { x: 88, y: 12 } });
+    g.ctl.state = st0;
+    g.ctl.selection = { lead, slots: buildStack(st0, w, lead).map(sl => ({ ...sl, group: 0, selected: true })) };
+    const before = g.ctl.state;
     g.press(398, 380); g.drag(398, 500);
     expect(g.ctl.preview).not.toBe(null);
-    expect(g.ctl.state.armies[lead]!.dest).toEqual({ x: 86, y: 11 });   // the drag sets the path (Move, Cancel Path lit)
+    expect(g.ctl.dragDest).toEqual({ x: 86, y: 11 });
     g.wm.cancelDrag();
-    expect(g.ctl.state.armies[lead]).toMatchObject({ x: before.x, y: before.y, orders: before.orders, dest: before.dest });
+    expect(g.ctl.state).toBe(before);                    // no command was sent
+    expect(g.ctl.state.armies[lead]).toMatchObject({ x: 86, y: 8, fortify: 1, orders: 1, dest: { x: 86, y: 12 } });
+    expect(g.ctl.state.armies[other]).toMatchObject({ x: 86, y: 8, fortify: 1, orders: 1, dest: { x: 88, y: 12 } });
     expect(g.ctl.preview).toBe(null);
+    expect(g.ctl.dragDest).toBe(null);
+  });
+  test('a drag lights Move and Cancel Path from its UI-side destination; back on the own tile it is gone', () => {
+    const g = selected();
+    expect(buttonEnabled(g.ctl, Btn.Move)).toBe(false);
+    g.press(398, 380); g.drag(398, 500);
+    expect(g.ctl.state.armies[g.ctl.selection!.lead]!.orders).toBe(0);
+    expect(buttonEnabled(g.ctl, Btn.Move)).toBe(true);
+    expect(buttonEnabled(g.ctl, Btn.Dele)).toBe(true);
+    g.drag(398, 380);
+    expect(g.ctl.dragDest).toBe(null);
+    expect(g.ctl.preview).toBe(null);
+    expect(buttonEnabled(g.ctl, Btn.Move)).toBe(false);
+    g.release(398, 380);
+    expect(g.ctl.state.armies[g.ctl.selection!.lead]).toMatchObject({ x: 86, y: 8, orders: 0 });
   });
   test('a click elsewhere with orders pending runs the stored orders, not the clicked tile', async () => {
     const g = selected();
@@ -154,6 +183,77 @@ describe('click rules (main.c TrackMouse, P17)', () => {
     expect(g.ctl.view).toEqual({ x: Math.max(0, v0.x - 80), y: Math.max(0, v0.y - 40) });
     g.release(485, 445);
     expect(g.ctl.selection).not.toBe(null);
+  });
+});
+
+describe('click dispatch on the map cursor (PPC FUN_1000b3d8 on FUN_1003b4a4)', () => {
+  function plain() {
+    const { w, s } = turn1();
+    const g = gameScreen(w, s, 'map_t1_full.png', c => { c.controlsLive = true; });
+    const ui: string[] = [];
+    g.ctl.onUi = u => ui.push(u.kind);
+    return { g, ui };
+  }
+  /** A tile in reach of the view: centre on it, return its screen point. */
+  const show = (g: ReturnType<typeof plain>['g'], t: { x: number; y: number }) => { g.ctl.centerOn(t.x, t.y); return at(g.ctl, t.x, t.y); };
+  test('Shift-click with no selection: own stack, own city, foreign city, ruin do nothing (type 0)', () => {
+    const { g, ui } = plain();
+    const s = g.ctl.state;
+    const foreign = s.cities.findIndex((c, i) => i < s.cityCount && c.owner !== s.current);
+    const ruin = s.cities.findIndex((c, i) => i >= s.cityCount && mapCursorType(g.ctl, c, NO_MODS) === Cur.Ruin);
+    expect(ruin).toBeGreaterThanOrEqual(0);
+    const tiles = [{ x: 86, y: 8 }, { x: 87, y: 9 }, s.cities[foreign]!, s.cities[ruin]!];
+    for (const t of tiles) {
+      expect(mapCursorType(g.ctl, t, { ...NO_MODS, shift: true })).toBe(Cur.None);
+      g.click(...show(g, t), { shift: true });
+    }
+    expect(ui).toEqual([]);
+    expect(g.ctl.selection).toBe(null);
+    // without Shift: the production pane, the Info pane, the site, the selection
+    g.click(...show(g, { x: 87, y: 9 }));
+    g.click(...show(g, s.cities[foreign]!));
+    g.click(...show(g, s.cities[ruin]!));
+    expect(ui).toEqual(['cityProduction', 'cityInfo', 'siteInfo']);
+    g.click(...show(g, { x: 86, y: 8 }));
+    expect(g.ctl.selection).not.toBe(null);
+  });
+  test('Command-click: an empty tile sets the path only; a distant foreign army is type 0 (nothing)', () => {
+    const { g } = plain();
+    g.click(398, 380);
+    const lead = g.ctl.selection!.lead, s = g.ctl.state;
+    const foe = s.armies.findIndex(a => a.owner !== s.current && a.x >= 0 && a.types[0] !== 0xff &&
+      Math.max(Math.abs(a.x - 86), Math.abs(a.y - 8)) >= 3);
+    expect(foe).toBeGreaterThanOrEqual(0);
+    const f = s.armies[foe]!;
+    expect(mapCursorType(g.ctl, f, { ...NO_MODS, command: true })).toBe(Cur.None);
+    g.click(...show(g, f), { command: true });
+    expect(g.ctl.state.armies[lead]).toMatchObject({ orders: 0, dest: { x: -1, y: -1 } });
+    g.ctl.centerOn(86, 8);
+    g.click(...at(g.ctl, 86, 13), { command: true });
+    expect(g.ctl.state.armies[lead]).toMatchObject({ x: 86, y: 8, orders: 1, dest: { x: 86, y: 13 } });
+  });
+  test('Hidden Map: an unexplored tile is type 0, a click on it does nothing', () => {
+    const { g, ui } = plain();
+    const st = structuredClone(g.ctl.state);
+    st.options.hiddenMap = true;
+    st.fogExplored.fill(0);                                // test setup: nothing explored
+    g.ctl.state = st;
+    expect(mapCursorType(g.ctl, { x: 86, y: 8 }, NO_MODS)).toBe(Cur.None);
+    g.click(398, 380);
+    expect(g.ctl.selection).toBe(null);
+    expect(ui).toEqual([]);
+  });
+});
+
+describe('site tiles (PPC FUN_10039ec8)', () => {
+  const opts = (quests: boolean) => ({ options: { quests } }) as never;
+  const site = (sType: number, hard: number, known: number) => ({ sType, site: { hard, known } });
+  test('temple 11; not hidden 12; hidden unknown with quests 9; hidden known, or quests off, 10', () => {
+    expect(siteTile(opts(true), site(2, 1, 0), 0)).toBe(11);
+    expect(siteTile(opts(true), site(3, 0, 0), 0)).toBe(12);
+    expect(siteTile(opts(true), site(3, 1, 0b10), 0)).toBe(9);
+    expect(siteTile(opts(true), site(3, 1, 0b10), 1)).toBe(10);
+    expect(siteTile(opts(false), site(3, 1, 0), 0)).toBe(10);
   });
 });
 

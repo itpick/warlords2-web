@@ -46,6 +46,9 @@ export class GameController {
   /** Drag or hover path preview (main.c:9260 sDragPreview / sPreviewCum): the steps after the
    *  lead's tile and the cumulative cost of each. */
   preview: { steps: Point[]; cum: number[] } | null = null;
+  /** The destination of a drag in progress (UI-side until the release; the control window
+   *  lights Move and Cancel Path from it, as the original does while the button is held). */
+  dragDest: Point | null = null;
   /** 0..3, PICT 1002 frame (main.c:36000 sHaloFrame). */
   haloFrame = 0;
   phase: Phase = 'play';

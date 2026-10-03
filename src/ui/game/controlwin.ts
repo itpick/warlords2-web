@@ -63,7 +63,8 @@ export const BUTTON_COMMANDS: readonly ButtonAction[] = [
  *  Move while steps of the selection's path remain; Next while the side has a record Next Group
  *  could pick (FUN_10056534, engine movableArmyRemains); Leave Group needs that and a selection;
  *  Defend, Deselect, the centre toggle ('path') and the pad's centre need a selection; the
- *  cancel-path button ('dele') needs a selection with a destination (+0x12/+0x14 >= 0); Diplomacy
+ *  cancel-path button ('dele') needs a selection with a destination (+0x12/+0x14 >= 0); both also
+ *  light from a drag's destination while the button is held (ctl.dragDest); Diplomacy
  *  needs the Diplomacy option (gs+0x11c). The shortcut slots are not set there and keep main.c
  *  PanelButtonEnabled's rules: Search only for a selected hero standing on a ruin/temple
  *  (terrain 11), Disband etc. with a selection, the rest always. Nothing is live while the
@@ -75,11 +76,11 @@ export function buttonEnabled(ctl: GameController, i: number): boolean {
   const hasSel = lead !== undefined;
   switch (i) {
     case Btn.Help: return true;
-    case Btn.Move: return hasSel && pathStepsRemain(lead);
+    case Btn.Move: return hasSel && (pathStepsRemain(lead) || ctl.dragDest !== null);
     case Btn.Next: return movableArmyRemains(s, s.current);
     case Btn.Leave: return hasSel && movableArmyRemains(s, s.current);
     case Btn.Guard: case Btn.Desel: case Btn.Path: return hasSel;
-    case Btn.Dele: return hasSel && hasDestination(lead);
+    case Btn.Dele: return hasSel && (hasDestination(lead) || ctl.dragDest !== null);
     case Btn.Dipl: return s.options.diplomacy;
   }
   const command = SHORTCUT_COMMANDS[SHORTCUT_SLOTS[i - Btn.Slot0]!] ?? 0;
@@ -240,7 +241,7 @@ export class ControlWindow implements Win {
   mouseDown(e: MouseEv): void {
     const ctl = this.ctl, hit = buttonAt(e.x - CONTROL.left, e.y - CONTROL.top);
     this.pressed = null;
-    if (hit === null || !ctl.controlsLive) return;
+    if (hit === null || !ctl.controlsLive || ctl.anim !== null) return;
     if (hit >= 100) {
       const cell = hit - 100;
       if (cell === 4) {
@@ -259,7 +260,7 @@ export class ControlWindow implements Win {
     const b = this.pressed;
     this.pressed = null;
     if (b === null || e.cancelled || buttonAt(e.x - CONTROL.left, e.y - CONTROL.top) !== b) return;
-    if (!buttonEnabled(this.ctl, b)) return;
+    if (!buttonEnabled(this.ctl, b) || this.ctl.anim !== null) return;
     const act = BUTTON_COMMANDS[b]!;
     if (act.kind === 'command') this.ctl.command(act.id);
     else if (act.action === 'centreToggle') this.ctl.centreToggle();
