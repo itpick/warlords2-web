@@ -419,19 +419,22 @@ function finalizeCitySlots(s: GameState, w: World): void {
   }
 }
 
-/** main.c BestCitySlotType (68k CODE_117 FUN_00000db4, weight set 3) over the SCN's own slot
- *  stats: 10*min(str,9) + 5*(10 - min(turns,10)) + move/2, +1 turn below strength 3, slots 3..0,
- *  strict '>'. -1: none. */
-function bestCitySlotType(slots: ScnSlot[]): number {
+/** main.c BestCitySlotTypeW (PPC FUN_1001e794, 68k CODE_117 FUN_00000db4) over the SCN's own slot
+ *  stats, weight set `set` (data+0xadd0/0xade0/0xadf0): score = str*sW + tW*(10 - min(turns',10))
+ *  + move*mW/2 with str capped at 9 and turns' = turns+1 below strength 3 (not for set 6); slots
+ *  3..0, strict '>' (ties keep the later slot). Set 3 = 10/5/1. -1: none. */
+function bestCitySlotTypeW(slots: ScnSlot[], set: number): number {
+  const kMoveW = [0, 1, 1, 1, 1, 1, 10, 0], kStrW = [0, 4, 10, 10, 10, 10, 1, 0], kTurnW = [0, 10, 10, 5, 5, 5, 10, 0];
+  if (set < 0 || set > 7) return -1;
   let best = 0, type = -1;
   for (let k = 3; k >= 0; k--) {
     const sl = slots[k];
     if (!sl || sl.t >= 29) continue;
     let { turns, str } = sl;
     if (str > 9) str = 9;
-    if (str < 3) turns++;
+    if (set !== 6 && str < 3) turns++;
     if (turns > 10) turns = 10;
-    const score = str * 10 + 5 * (10 - turns) + Math.trunc(sl.move / 2);
+    const score = ((str * kStrW[set]! + kTurnW[set]! * (10 - turns) + Math.trunc((sl.move * kMoveW[set]!) / 2)) << 16) >> 16;
     if (score > best) { best = score; type = sl.t; }
   }
   return type;
@@ -464,58 +467,46 @@ function spawnCityUnits(s: GameState, w: World, ci: number, owner: number, type:
   s.armies.push(a);
 }
 
-/** main.c GameInit's garrisons and starting armies (68k FUN_00000be0 / PPC FUN_1002cbbc), with
- *  the stats RefreshInitialArmyStats and StartingUnitsFromSlots give them once the slots are
- *  final. Records: the neutral garrisons in city order, then one per living side's capital,
- *  then (Quick Start) the handed-out cities. */
+/** The starting units and garrisons: PPC FUN_1002cbbc (main.c GameInit, 68k FUN_00000be0), ONE
+ *  pass over the cities from the last to the first. For each city with no army on it:
+ *    neutral: Neutral Cities (gs+0x11A) 0 -> the standard 0x0B garrison, no roll; else
+ *      k = min(Dice(1,4, ns-2), 3);
+ *    owned: k = 3, no roll;
+ *  then n = Dice(1,4,0) units with Quick Start (gs+0x128), else 1, of the city's best slot under
+ *  weight set {1,6,2,3}[k] (FUN_1001e794); no scoring slot -> the 0x0B garrison instead.
+ *  Stats as RefreshInitialArmyStats and StartingUnitsFromSlots leave them once the slots are final. */
 function startingArmies(s: GameState, w: World, scnSlots: ScnSlot[][]): void {
-  const neutral = s.options.neutral;                             // gs+0x11A
-  for (let i = 0; i < s.cityCount && s.armies.length < 100; i++) {
-    const c = s.cities[i]!;
-    if (c.owner >= 0 && c.owner < 8) continue;
+  const kWeightSet = [1, 6, 2, 3];
+  const ns = s.options.neutral;                                  // gs+0x11A
+  for (let ci = Math.min(s.cityCount, 139) - 1; ci >= 0 && s.armies.length < 100; ci--) {
+    const c = s.cities[ci]!;
+    if (c.sType !== 0) continue;
     if (s.armies.some(a => a.x === c.x && a.y === c.y)) continue;
-    if (neutral >= 1) {
-      // PPC FUN_1002cbbc: mode = min(Dice(1,4, n-2), 3) picks FUN_1001e794's weights, then
-      // gs+0x128 ? Dice(1,4) : 1 units. (main.c skips the mode roll and always scores with
-      // weight set 3; the original's chooser is the AI's, not ported yet.)
-      dice(s, 1, 4, neutral - 2);
-      const count = s.options.quickStart ? dice(s, 1, 4, 0) : 1;
-      const t = bestCitySlotType(scnSlots[i]!);
-      if (t >= 0) { spawnCityUnits(s, w, i, NEUTRAL, t, count); continue; }
+    let o = c.owner, k = 3, garrison = false;
+    if (o < 0 || o >= 8) {
+      o = NEUTRAL;
+      if (ns === 0) garrison = true;
+      else { k = dice(s, 1, 4, ns - 2); if (k > 3) k = 3; }
     }
-    // Average: one strength-1 unit of standard type 0x0B, fortified (FUN_1002cbbc)
-    const a = newArmy();
-    a.x = c.x; a.y = c.y;
-    a.owner = NEUTRAL; a.originOwner = NEUTRAL;
-    a.sprite = w.units[SCOUTS]?.id ?? SCOUTS;
-    a.types[0] = SCOUTS;
-    a.baseMove[0] = typeStat(w, SCOUTS, 3) || 10;
-    a.strength[0] = typeStat(w, SCOUTS, 0) || 3;
-    recalcArmyStrength(a);
-    a.mp = a.baseMove[0]!;      // GameInit's 20, overwritten by RefreshInitialArmyStats (min moves)
-    a.fortify = 3;              // +0x2D: garrisons are fortified
-    s.armies.push(a);
-  }
-
-  // one starting unit per living side, at its capital (Dice(1,4) of them with Quick Start)
-  for (let p = 0; p < 8 && s.armies.length < 100; p++) {
-    const pl = s.players[p]!;
-    if (!pl.alive) continue;
-    const ci = s.cities.findIndex((c, i) => i < s.cityCount && i < 99 && c.x === pl.home.x && c.y === pl.home.y && c.owner === p);
-    if (ci < 0) continue;
-    let t = bestCitySlotType(scnSlots[ci]!);
-    if (t < 0) t = scnSlots[ci]![0]?.t ?? 0;
-    spawnCityUnits(s, w, ci, p, t, s.options.quickStart ? dice(s, 1, 4, 0) : 1);
-  }
-
-  if (s.options.quickStart) {
-    for (let ci = 0; ci < s.cityCount && s.armies.length < 100; ci++) {
-      const c = s.cities[ci]!;
-      if (c.owner < 0 || c.owner >= 8) continue;
-      if (s.armies.some(a => a.x === c.x && a.y === c.y)) continue;   // the capital, done above
-      let t = bestCitySlotType(scnSlots[ci]!);
-      if (t < 0) { t = scnSlots[ci]![0]?.t ?? 0; if (t < 0 || t >= 29) t = 0; }
-      spawnCityUnits(s, w, ci, c.owner, t, dice(s, 1, 4, 0));
+    if (!garrison) {
+      const n = s.options.quickStart ? dice(s, 1, 4, 0) : 1;
+      const t = k >= 0 && k < 4 ? bestCitySlotTypeW(scnSlots[ci]!, kWeightSet[k]!) : -1;
+      if (t < 0) garrison = true;
+      else spawnCityUnits(s, w, ci, o, t, n);
+    }
+    if (garrison) {
+      // FUN_10021434: one strength-1 unit of standard type 0x0B, neutral, fortified
+      const a = newArmy();
+      a.x = c.x; a.y = c.y;
+      a.owner = NEUTRAL; a.originOwner = NEUTRAL;
+      a.sprite = w.units[SCOUTS]?.id ?? SCOUTS;
+      a.types[0] = SCOUTS;
+      a.baseMove[0] = typeStat(w, SCOUTS, 3) || 10;
+      a.strength[0] = typeStat(w, SCOUTS, 0) || 3;
+      recalcArmyStrength(a);
+      a.mp = a.baseMove[0]!;    // SpawnCityUnits' 20, overwritten by RefreshInitialArmyStats (min moves)
+      a.fortify = 3;            // +0x2D: garrisons are fortified
+      s.armies.push(a);
     }
   }
 }

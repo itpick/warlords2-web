@@ -86,6 +86,6 @@ export interface GameState extends RngState {
   fogExplored: Uint8Array;           // 8 x 2184 bytes (main.c:1315 FogSetBit layout)
   fogVisible: Uint8Array;            // 8 x 2184 bytes
   items: GameItem[];                 // gs+0xD12, 22 records
-  fightOrder: number[];              // SCN+0x60C, 9 rows x 29 (row 8 = defaults); lower fights first
+  fightOrder: number[];              // gs+0x60C = SCN+0x60B, 9 rows x 29 (row 8 = defaults); lower fights first
   pending: HeroOffer | null;         // a decision the engine waits for (answerHero)
 }

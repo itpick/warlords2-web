@@ -61,7 +61,7 @@ describe('newGame (Erythea, Sirians, Beginner)', () => {
   test('the same seed gives the same game; Random() was used', () => {
     const again = newGame(w, setup, TEST_SEED).state;
     expect(again).toEqual(s);
-    expect(s.rngCalls).toBeGreaterThan(80);   // ruins/items, army variance, notoriety, jitter, hero name
+    expect(s.rngCalls).toBeGreaterThan(80);   // ruins/items, slot jitter, notoriety, hero name
   });
 });
 
@@ -76,7 +76,7 @@ describe('turn-1 decisions', () => {
     expect(s.players[0]!.gold).toBe(234);
     expect(s.pending).toBe(null);
     expect(s.armies.filter(a => a.owner >= 1 && a.owner <= 7 && a.types[0] === HERO)).toHaveLength(7);
-    expect(s.rngCalls - calls).toBe(7);    // AIGiveInitialHero: one Random()%20 per AI side
+    expect(s.rngCalls - calls).toBe(7);    // AIGiveInitialHero: one Dice(1,8) name pick per AI side (FUN_1003302c)
     expect(r.events.map(e => e.type)).toEqual(['heroHired', 'cityProduction']);
     expect(r.events[1]).toEqual({ type: 'cityProduction', city: MIREA });
   });
@@ -114,5 +114,43 @@ describe('where the web follows the original over the remake', () => {
     const cav = s.armies[armiesAt(s, 86, 8)[0]!]!;
     expect(cav.upkeep[0]).toBe(Math.trunc(s.cities[MIREA]!.slotCost[1]! / 2));
     expect(s.armies.filter(a => a.owner === 0x0f).every(a => a.upkeep[0] === 0)).toBe(true);
+  });
+});
+
+describe('structure, not seed coincidence', () => {
+  const { w, setup } = erythea();
+  const HEAVY_CAV = 4, CAV_SLOT = 1;
+  const check = (seed: number) => {
+    const s = newGame(w, setup, seed).state, m = s.cities[MIREA]!;
+    const cav = s.armies[armiesAt(s, 86, 8)[0]!]!;
+    expect(m.slots[CAV_SLOT]).toBe(HEAVY_CAV);
+    // turn-1 reset of a 0-move starting unit = its base moves = the slot's jittered moves
+    expect([cav.types[0], cav.baseMove[0], cav.mp]).toEqual([HEAVY_CAV, m.slotMove[CAV_SLOT], m.slotMove[CAV_SLOT]]);
+    expect(cav.strength[0]).toBe(m.slotStrength[CAV_SLOT]);
+    // gold = SCN gold + Mirea's income - the unit's upkeep (slot cost / 2, toward zero)
+    expect(s.players[0]!.gold).toBe(200 + m.income - Math.trunc(m.slotCost[CAV_SLOT]! / 2));
+    return { s, m };
+  };
+  test('seed 1 (Heavy Cav. slot not jittered): regression pins', () => {
+    const { s, m } = check(TEST_SEED);
+    expect(m.income).toBe(38);
+    expect(s.rngCalls).toBe(1123);
+    expect([m.slotStrength, m.slotTurns, m.slotMove, m.slotCost]).toEqual([[3, 4, 2, 0], [2, 3, 4, 0], [8, 16, 14, 0], [6, 8, 16, 0]]);
+  });
+  test('seed 14: the Heavy Cav. slot is jittered (cost 6, moves 20) and the unit and the gold follow it', () => {
+    const { s, m } = check(14);
+    expect([m.slotCost[CAV_SLOT], m.slotMove[CAV_SLOT]]).toEqual([6, 20]);
+    expect(s.players[0]!.gold).toBe(235);
+    expect(s.armies[armiesAt(s, 86, 8)[0]!]!.mp).toBe(20);
+  });
+  test('Quick Start: one pass from the last city to the first (PPC FUN_1002cbbc), each with its Dice(1,4) count', () => {
+    const q = { ...setup, options: { ...setup.options, quickStart: true } };
+    const s = newGame(w, q, TEST_SEED).state;
+    const cityOf = (a: { x: number; y: number }) => s.cities.findIndex((c, i) => i < s.cityCount && c.x === a.x && c.y === a.y);
+    const idx = s.armies.filter(a => a.types[0] !== 0x1c).map(cityOf);
+    expect(idx[0]).toBe(s.cityCount - 1);                                  // the last city first
+    expect(idx.every((v, i) => i === 0 || v < idx[i - 1]!)).toBe(true);     // strictly descending
+    expect(s.armies.slice(0, 6).map(a => a.types.filter(t => t !== 0xff).length)).toEqual([4, 2, 3, 4, 1, 4]);
+    expect(s.rngCalls).toBe(1277);
   });
 });
