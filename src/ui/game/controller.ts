@@ -74,6 +74,8 @@ export class GameController {
   /** Records whose moves the engine has made but the screen has not played yet (Move All's later
    *  groups): drawn on their start tile until their turn comes. */
   held = new Map<number, Point>();
+  /** The current save slot's name (null until Save As / Open); the map window title. */
+  saveName: string | null = null;
   /** Pre-command snapshot while a battle or treaty is shown late. `map` is the killed-over
    *  picture (null once the result lines are up); `info` keeps the pre-battle MP until the
    *  battle window closes. `selection` is the stack as it was, drawn on `map`. */

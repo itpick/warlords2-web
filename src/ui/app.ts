@@ -22,6 +22,8 @@ import { SetupScreen } from './setup';
 import { PlaceholderScreen } from './placeholder';
 import { WindowManager } from './wm';
 import { NO_MODS, type KeyEv, type Mods, type MouseEv } from './events';
+import { Files, type PickOpen } from './files';
+import { MemorySaveStore, type SaveStore } from './saves';
 
 export const SCREEN_W = 1024, SCREEN_H = 768;
 /** main.c:35132: at the picker Edit..History (menus 3-8) are disabled; File, Game stay enabled. */
@@ -52,7 +54,7 @@ export function gameSeed(n: number): number {
   return n % 2147483647 === 0 ? 1 : n;
 }
 
-export type AppOptions = { seed?: number };
+export type AppOptions = { seed?: number; store?: SaveStore; pickOpen?: PickOpen };
 
 export class App {
   readonly port: Port;
@@ -78,6 +80,12 @@ export class App {
   onCursor: (id: number) => void = () => {};
   /** A game flow failed (main.ts shows it like a boot error). */
   onError: (err: unknown) => void = err => { console.error(err); };
+  /** The save store (in-memory for tests; IndexedDB in the browser, Task 14). */
+  readonly store: SaveStore;
+  /** The current save slot's name, or null until the first Save As / Open. */
+  saveName: string | null = null;
+  /** File menu flows against `store`. */
+  readonly files: Files;
   setCursor(id: number): void { this.onCursor(id); }
 
   constructor(private readonly a: Assets, private readonly opts: AppOptions = {}) {
@@ -86,13 +94,34 @@ export class App {
     for (const id of MENU_IDS_DISABLED_MODAL) this.menuBar.setEnabled(id, false);
     this.wm.onInvalidate = () => this.onInvalidate();
     this.menus = new MenuTracker(this.menuBar, c => this.commandEnabled(c));
+    this.store = opts.store ?? new MemorySaveStore();
+    this.files = new Files({
+      store: this.store,
+      a,
+      wm: this.wm,
+      getCtl: () => this.game?.ctl ?? null,
+      getFlow: () => this.game?.flow ?? null,
+      getName: () => this.saveName,
+      setName: n => {
+        this.saveName = n;
+        if (this.game) this.game.ctl.saveName = n;
+      },
+      pickOpen: opts.pickOpen ?? (async () => null),
+    });
   }
 
   /** Whether menu command `cmd` is enabled: during a game the phase rules (ui/game/menus.ts);
    *  before one, none. */
   commandEnabled(cmd: number): boolean { return this.game ? gameCommandEnabled(this.game.ctl, cmd) : false; }
-  /** A chosen menu command (mouse or Command key): the game's flow dispatches it. */
-  command(cmd: number): void { this.game?.flow.command(cmd); }
+  /** A chosen menu command (mouse or Command key): file commands go to Files, the rest to the flow. */
+  command(cmd: number): void {
+    if (!this.game) return;
+    if (cmd === 20 || cmd === 30 || cmd === 32 || cmd === 34 || cmd === 1907) {
+      this.files.command(cmd);
+      return;
+    }
+    this.game.flow.command(cmd);
+  }
 
   /** The current screen: 'game' while a game runs (its banner and windows are modals over it),
    *  else the top modal window's name (the last one between two windows). */
@@ -110,6 +139,7 @@ export class App {
     const world = loadWorld(this.a, info.file);
     const seed = gameSeed(this.opts.seed ?? macSeed());
     this.seed = seed;
+    this.saveName = null;
     const start = newGame(world, st, seed);
     const ctl = new GameController(this.a, world, start.state);
     ctl.onChange = () => this.onInvalidate();

@@ -52,8 +52,8 @@ export class AskWindow implements Win {
       p.frameRect(this.field.r);
       this.field.draw(p, true);
     }
-    drawT3DButton(p, NO, 'No');
-    drawT3DButton(p, YES, 'Yes');
+    drawT3DButton(p, NO, this.field ? 'Cancel' : 'No');
+    drawT3DButton(p, YES, this.field ? 'OK' : 'Yes');
     p.origin = { x: 0, y: 0 }; p.clip = null;
   }
 

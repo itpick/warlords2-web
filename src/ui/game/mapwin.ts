@@ -1,4 +1,4 @@
-// The map document window "untitled": the map view, the turn strip (TTurnView), the scroll
+// The map document window (save name, or "untitled"): the map view, the turn strip (TTurnView), the scroll
 // bars and the grow box. drawMapView transliterates main.c DrawMapInWindow in its draw order:
 // terrain, roads, port anchors, sites then cities, army sprites, stack flags, the path preview,
 // the selection halo with the selected sprite. Left out: the defend indicator, city labels,
@@ -252,7 +252,7 @@ export class MapWindow implements Win {
   key(e: KeyEv): boolean { return this.input.key(e); }
   frame(): Rect { return docFrame(MAP_CONTENT); }
   draw(p: Port, active: boolean): void {
-    drawDocWindow(p, MAP_CONTENT, 'untitled', active);
+    drawDocWindow(p, MAP_CONTENT, this.ctl.saveName ?? 'untitled', active);
     drawMapView(p, this.ctl);
     drawTurnStrip(p, this.ctl);
     // scroll units are pixels (TScroller): the view origin against the map less the view

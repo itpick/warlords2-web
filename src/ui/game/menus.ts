@@ -14,7 +14,9 @@ import { hasDestination, pathStepsRemain } from '../../engine/stack';
 import type { GameController } from './controller';
 
 export const CMD = {
-  moveGroup: 1402, moveAll: 1403, cancelPath: 1404, nextGroup: 1405, leaveGroup: 1406, deselect: 1408, endTurn: 1900,
+  open: 20, save: 30, saveAs: 32, revert: 34,
+  moveGroup: 1402, moveAll: 1403, cancelPath: 1404, nextGroup: 1405, leaveGroup: 1406, deselect: 1408,
+  endTurn: 1900, saveAndEndTurn: 1907,
 } as const;
 
 const FILE = 2, EDIT = 3, ORDERS = 4, REPORTS = 5, HEROES = 6, VIEW = 7, HISTORY = 8, GAME = 9;
@@ -50,6 +52,13 @@ export function menuTitles(ctl: GameController): Record<number, boolean> {
 
 /** Whether menu command `cmd` (menus.json command number) is enabled now. */
 export function commandEnabled(ctl: GameController, cmd: number): boolean {
+  // File menu: Open / Save / Save As when the File title is on and no battle/dialog is up;
+  // Revert also needs a current save slot. Save and End Turn is the own turn with nothing waiting.
+  const fileOn = !!menuTitles(ctl)[FILE] && ctl.phase !== 'battle' && ctl.phase !== 'dialog';
+  if (cmd === CMD.open || cmd === CMD.save || cmd === CMD.saveAs) return fileOn;
+  if (cmd === CMD.revert) return fileOn && ctl.saveName !== null;
+  if (cmd === CMD.saveAndEndTurn)
+    return ownTurn(ctl) && ctl.anim === null && !ctl.state.pending && !ctl.state.decision;
   if (!ownTurn(ctl) || ctl.anim !== null) return false;
   const lead = selectedLead(ctl);
   switch (cmd) {

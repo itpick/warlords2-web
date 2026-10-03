@@ -372,6 +372,63 @@ export class GameFlow {
     await this.modal(n, n.closed);
   }
 
+  /** After Open / Revert / import: clear the freeze, then either play or resume a saved
+   *  pending / decision dialog without rolling. */
+  async resumeFromSave(): Promise<void> {
+    const c = this.ctl;
+    c.display = null;
+    c.preview = null;
+    c.warAt = null;
+    if (c.state.pending) {
+      const offer = c.state.pending;
+      c.phase = 'hero';
+      c.onChange();
+      const h = new HeroWindow(this.a, c, offer);
+      const ans = await this.modal(h, h.done);
+      await this.play(c.send({ type: 'answerHero', hire: ans.hire, name: ans.name, female: ans.female }));
+      return;
+    }
+    if (c.state.decision?.kind === 'victory') {
+      c.phase = 'dialog';
+      c.onChange();
+      const d = c.state.decision;
+      const vw = new VictoryWindow(this.a, d, c.state.cities[d.city]?.name ?? '');
+      const choice = await this.modal(vw, vw.closed);
+      this.running++;
+      try {
+        await this.afterVictory(c.send({ type: 'answerVictory', choice }));
+      } finally {
+        this.running--;
+        if (this.running === 0) {
+          c.phase = c.state.over ? 'over' : 'play';
+          c.controlsLive = true;
+          c.shortcutsLive = true;
+          c.onChange();
+        }
+      }
+      return;
+    }
+    if (c.state.decision?.kind === 'treaty') {
+      this.running++;
+      try {
+        await this.askTreaty();
+      } finally {
+        this.running--;
+        if (this.running === 0) {
+          c.phase = c.state.over ? 'over' : 'play';
+          c.controlsLive = true;
+          c.shortcutsLive = true;
+          c.onChange();
+        }
+      }
+      return;
+    }
+    c.phase = c.state.over ? 'over' : 'play';
+    c.controlsLive = true;
+    c.shortcutsLive = true;
+    c.onChange();
+  }
+
   /** Runs a flow started by an event handler; a failure goes to onError. */
   spawn(p: Promise<void>): void { p.catch(err => this.onError(err)); }
 
