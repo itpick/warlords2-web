@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickTypeToBuy, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -923,3 +923,27 @@ test('buying a flyer takes the first affordable non-ally flyer and does not roll
   expect(played.rngCalls - s.rngCalls).toBe(29);
   expect(played.cities[owned]!.slots).toEqual(s.cities[owned]!.slots);
 });
+
+test('picking a type to buy rolls the score and does not spend', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  t.rng = 1;
+  t.rngCalls = 0;
+  const gold = t.players[1]!.gold;
+  const slots = t.cities.map(c => c.slots.slice());
+  expect(aiPickTypeToBuy(t, w, false)).toBe(7);   // Wolfriders, budget 800, seed 1
+  expect(t.rngCalls).toBe(5);
+  t.rng = 1;
+  t.rngCalls = 0;
+  expect(aiPickTypeToBuy(t, w, true)).toBe(18);   // Elephants, budget 1500, seed 1
+  expect(t.rngCalls).toBe(8);
+  expect(t.players[1]!.gold).toBe(gold);
+  expect(t.ai[1]!.lastBoughtType).toBe(-1);
+  expect(t.ai[1]!.boughtCount).toBe(0);
+  expect(t.cities.map(c => c.slots)).toEqual(slots);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.ai[1]!.lastBoughtType).toBe(-1);
+});
+

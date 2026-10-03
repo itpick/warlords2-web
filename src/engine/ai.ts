@@ -4,10 +4,11 @@
 // NotorietyOnStanceDrop, the ally-flag copy, the hero census, AIMayAllyHuman,
 // the dry production scorers (AIChooseProduction, AICityGoodSlot,
 // AIWeakestSlot, AICityProducing), AISetProduction, and the production
-// switch (AIStepProduction's per-city loop only), and AIBuyFlyerSlot.
-// No stack moves. AINeighbourEnsure (24f7a29) is not ported. No feeder
-// pass, no AIRolesNoNeutral. The switch does not buy a flyer yet.
-// aiTurn does not set production.
+// switch (AIStepProduction's per-city loop only), and AIBuyFlyerSlot
+// for roles 2 and 13 when cflags bit 1 is clear. AIPickTypeToBuy rolls
+// a type and does not spend. No stack moves. AINeighbourEnsure (24f7a29)
+// is not ported. No feeder pass, no AIRolesNoNeutral. aiTurn does not
+// set production and does not pick a type to buy.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -568,6 +569,60 @@ function sortCitySlotsByPrice(c: { slots: number[]; slotStrength: number[]; slot
       c.slotMove[k] = move[k]!;
       c.slotCost[k] = cost[k]!;
     }
+  }
+}
+
+
+/** main.c AIPickTypeToBuy (FUN_10020f94). Budget 1500 and strength floor 5
+ *  when big, else 800 and 4. Types 0..28. Stat 13 non-zero, type 5, type
+ *  0x1C, a negative price, and a price above the budget are skipped. Type 5
+ *  is the Navy index, not a naval test. Score is the signed short of
+ *  strength minus turns; bonuses apply only at the strength floor, and a
+ *  price at or below budget-200 replaces the score with that difference
+ *  plus 1. A score above 1 adds Dice(1, score*2). A higher score replaces;
+ *  an equal score replaces when Dice(1, 2, -1) is not 0. A miss raises the
+ *  budget by 500 and lowers the floor, not below 1, at most five passes.
+ *  Writes nothing. Not called from aiTurn or from aiStepProduction. */
+export function aiPickTypeToBuy(s: GameState, w: World, big: boolean): number {
+  let budget = big ? 1500 : 800;
+  let minStr = big ? 5 : 4;
+  let tries = 0;
+  const s16 = (n: number) => (n << 16) >> 16;
+  for (;;) {
+    let best = -1;
+    let bestScore = 0;
+    for (let t = 0; t < 29; t++) {
+      const st = w.units[t]?.stats;
+      if (!st) continue;
+      const price = st[S.PRICE]!;
+      const str = st[S.STRENGTH]!;
+      const turns = st[S.TURNS]!;
+      const mv = st[S.MOVE]!;
+      if (st[S.ALLY]! !== 0 || t === 0x1c || t === 5 || price < 0 || price > budget) continue;
+      let sc = s16(str - turns);
+      if (str >= minStr) {
+        if (price <= budget - 200) sc = s16(str - turns + 1);
+        if (price <= budget - 400) sc = s16(sc + 1);
+        if (mv > 11) sc = s16(sc + 1);
+        if (mv > 15) sc = s16(sc + 1);
+        if (st[S.FLY]) sc = s16(sc + 1);
+        if (st[S.FOREST] || st[S.HILLS]) sc = s16(sc + 1);
+        if (st[10] || st[11] || st[12]) sc = s16(sc + 1);
+        if (st[S.STACK]) sc = s16(sc + 1);
+        if (st[S.SITE]) sc = s16(sc + 1);
+        if (st[S.PENALTY]) sc = s16(sc + 2);
+      }
+      if (sc > 1) sc = s16(sc + dice(s, 1, s16(sc * 2), 0));
+      if (bestScore < sc || (sc === bestScore && dice(s, 1, 2, -1) !== 0)) {
+        best = t;
+        bestScore = sc;
+      }
+    }
+    if (best !== -1 || tries > 3) return best;
+    tries++;
+    budget += 500;
+    minStr--;
+    if (minStr < 1) minStr = 1;
   }
 }
 
