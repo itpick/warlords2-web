@@ -2,9 +2,9 @@
 // So far: AIInitBlock, AIOrdSync, AIStep0 without the neighbour table,
 // AIStepRoles without the neighbour rewrite, the orphan-city claim, AITurnTotals,
 // NotorietyOnStanceDrop, the ally-flag copy, the hero census, AIMayAllyHuman,
-// and the dry production scorers (AIChooseProduction, AICityGoodSlot,
-// AIWeakestSlot, AICityProducing). No stack moves. AINeighbourEnsure (24f7a29)
-// is not ported. Production is not set from here.
+// the dry production scorers (AIChooseProduction, AICityGoodSlot,
+// AIWeakestSlot, AICityProducing), and AISetProduction. No stack moves.
+// AINeighbourEnsure (24f7a29) is not ported. aiTurn does not set production.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -422,6 +422,23 @@ export function aiCityGoodSlot(s: GameState, w: World, p: number, ci: number): b
   const own = s.ai[p]?.ownCities ?? 0;
   if (own >= 9 && str <= 3) return false;
   if (own >= 5 && str <= 2) return false;
+  return true;
+}
+
+/** main.c AISetProduction (FUN_1001e674) without the vector word. Refuses when
+ *  gold is below the slot cost plus 30 and the turn is past 5 (a turn below 2
+ *  counts as 1). Otherwise production becomes t and progress the slot's full
+ *  turn count, so the city is not yet producing. Gold stays. No vector field:
+ *  AIVectorTo would clear ext+0x3e here, and step 18 is still out. No dice.
+ *  Not called from aiTurn. */
+export function aiSetProduction(s: GameState, w: World, p: number, ci: number, t: number): boolean {
+  const c = s.cities[ci];
+  if (!c) return false;
+  const turn = s.turn < 2 ? 1 : s.turn;
+  const cost = citySlotStat(s, w, ci, t, 2);
+  if (s.players[p]!.gold < cost + 30 && turn > 5) return false;
+  c.production = t;
+  c.progress = citySlotStat(s, w, ci, t, 1);
   return true;
 }
 

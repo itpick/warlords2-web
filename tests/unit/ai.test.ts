@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiHeroCensus, aiMayAllyHuman, aiStep0, aiStep7, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
+import { aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiStep0, aiStep7, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -621,6 +621,52 @@ test('dry production scoring picks by mode weights and does not set production',
   expect(aiCityGoodSlot(t, w, 1, owned)).toBe(false);  // ownCities >= 5 and s <= 2
   c.slotStrength[0] = 6;
   expect(aiCityGoodSlot(t, w, 1, owned)).toBe(true);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.cities[owned]!.production).toBe(s.cities[owned]!.production);
+});
+
+test('setting production restarts the countdown and refuses a poor treasury after turn 5', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  const owned = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 1 && c.sType < 2);
+  expect(owned).toBeGreaterThanOrEqual(0);
+  const c = t.cities[owned]!;
+  const land = w.units.findIndex((_u, i) => i !== 0x1c && (w.units[i]!.stats[0]! & 0xff) >= 1);
+  expect(land).toBeGreaterThanOrEqual(0);
+  c.slots = [land, -1, -1, -1];
+  c.slotStrength = [4, 0, 0, 0];
+  c.slotTurns = [7, 0, 0, 0];
+  c.slotMove = [10, 0, 0, 0];
+  c.slotCost = [4, 0, 0, 0];
+  c.production = -1;
+  c.progress = 0;
+  const calls = t.rngCalls;
+  t.turn = 1;
+  t.players[1]!.gold = 0;                         // turn 1 is not past 5
+  expect(aiSetProduction(t, w, 1, owned, land)).toBe(true);
+  expect(c.production).toBe(land);
+  expect(c.progress).toBe(7);
+  expect(aiCityProducing(t, w, owned)).toBe(false);
+  expect(t.players[1]!.gold).toBe(0);
+  t.turn = 5;                                     // past 5 is strict
+  c.production = -1; c.progress = 3;
+  expect(aiSetProduction(t, w, 1, owned, land)).toBe(true);
+  expect(c.production).toBe(land);
+  t.turn = 6;
+  t.players[1]!.gold = 33;                        // cost 4 + 30 = 34
+  c.production = -1; c.progress = 3;
+  expect(aiSetProduction(t, w, 1, owned, land)).toBe(false);
+  expect(c.production).toBe(-1);
+  expect(c.progress).toBe(3);
+  t.players[1]!.gold = 34;
+  expect(aiSetProduction(t, w, 1, owned, land)).toBe(true);
+  expect(c.production).toBe(land);
+  expect(c.progress).toBe(7);
+  expect(t.players[1]!.gold).toBe(34);
+  expect(c.slots).toEqual([land, -1, -1, -1]);
+  expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
   expect(played.cities[owned]!.production).toBe(s.cities[owned]!.production);
