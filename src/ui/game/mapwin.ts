@@ -1,0 +1,232 @@
+// The map document window "untitled": the map view, the turn strip (TTurnView), the scroll
+// bars and the grow box. drawMapView transliterates main.c DrawMapInWindow in its draw order:
+// terrain, roads, port anchors, sites then cities, army sprites, stack flags, the path preview,
+// the selection halo with the selected sprite. Left out: the defend indicator, city labels,
+// vectoring dots and signposts (remake-only), and the Hidden Map fog (milestone 5); without
+// Hidden Map every tile is known, so nothing on the map is hidden either.
+import type { Port } from '../../gfx/port';
+import { rect, type Rect } from '../../gfx/bitmap';
+import { docFrame, drawDocWindow, drawGrowBox, drawScrollBar } from '../../gfx/chrome';
+import { PATH_RING, PATH_RING_CROSSED } from '../../gfx/art';
+import { drawArmyGhost, drawArmySprite, drawKeyed, drawPortAnchor, drawSmallShield, armySheet } from '../../gfx/sprites';
+import { MAP_H, MAP_W, TILE, T, roadTile, terrainType, tileIndex } from '../../data/scenario';
+import { HERO } from '../../data/units';
+import { EMPTY } from '../../engine/armies';
+import { ARMY_EMBARKED_BIT, unitNaval } from '../../engine/move';
+import type { Army } from '../../engine/state';
+import type { Win } from '../wm';
+import type { GameController } from './controller';
+import { GROW, HBAR, MAP_CONTENT, MAP_VIEW_H, MAP_VIEW_W, SCROLLBAR, TURN_VIEW_W, VBAR } from './layout';
+
+const TERRAIN_TILES_PER_SHEET = 96, TERRAIN_COLS = 16;   // PICT 30022 / 30023: 16 x 6 tiles of 40x40
+const ROADS_PER_ROW = 13, ROAD_STRIDE = 48;               // PICT 30021 (PPC_0001.c:2992)
+const PENNANT_TOP = [29, 38, 47, 56];                     // main.c kPennantTop
+const SHIELD_SLOT_W = 16, SHIELD_ICON_W = 11;             // main.c SHIELD_SLOT_W / SHIELD_ICON_W
+const TURN_TEXT_X = 3;                                    // main.c TURN_TEXT_X
+const POLE_DARK = 14, POLE_LIGHT = 13;                    // stack flag pole, pltt 1000 indices
+
+/** The records on the map (main.c skips +0x16 == 0xFF and off-map coordinates). */
+const onMap = (a: Army) => a.types[0] !== EMPTY && a.x >= 0 && a.y >= 0 && a.x < MAP_W && a.y < MAP_H;
+
+/** The map, clipped to the 776x710 view, in screen coordinates via the port origin. */
+export function drawMapView(p: Port, ctl: GameController): void {
+  const s = ctl.state, w = ctl.w, sc = w.scenario, v = ctl.view;
+  p.origin = { x: MAP_CONTENT.left, y: MAP_CONTENT.top };
+  p.clip = rect(0, 0, MAP_VIEW_W, MAP_VIEW_H);
+  p.foreIndex(0xff); p.backIndex(0);   // the GWorld starts black on white (main.c:8470)
+  const vx = Math.trunc(v.x / TILE), vy = Math.trunc(v.y / TILE);
+  const tilesWide = Math.trunc(MAP_VIEW_W / TILE) + 2, tilesHigh = Math.trunc(MAP_VIEW_H / TILE) + 2;
+  const at = (tx: number, ty: number) => ({ x: tx * TILE - v.x, y: ty * TILE - v.y });
+  const visible = (sx: number, sy: number) => sx >= -TILE && sx < MAP_VIEW_W && sy >= -TILE && sy < MAP_VIEW_H;
+  const c2i = (c: [number, number, number]) => p.clut.color2Index(c);
+
+  // --- terrain (main.c:8512): PICT 30022 tiles 0-95, 30023 tiles 96-191, srcCopy
+  for (let ty = vy; ty < vy + tilesHigh && ty < MAP_H; ty++)
+    for (let tx = vx; tx < vx + tilesWide && tx < MAP_W; tx++) {
+      const idx = tileIndex(sc, tx, ty), local = idx % TERRAIN_TILES_PER_SHEET;
+      const sx = (local % TERRAIN_COLS) * TILE, sy = Math.trunc(local / TERRAIN_COLS) * TILE;
+      const d = at(tx, ty);
+      p.copyBits(p.pictures(idx < TERRAIN_TILES_PER_SHEET ? 30022 : 30023), rect(sx, sy, sx + TILE, sy + TILE),
+        rect(d.x, d.y, d.x + TILE, d.y + TILE), 'copy', c2i);
+    }
+
+  // --- roads (main.c:8580): RD & 0x1F, 1..17, PICT 30021 13 per row on a 48-px stride, mode 36
+  for (let ty = vy; ty < vy + tilesHigh && ty < MAP_H; ty++)
+    for (let tx = vx; tx < vx + tilesWide && tx < MAP_W; tx++) {
+      const rd = roadTile(sc, tx, ty);
+      if (rd === 0 || rd > 17) continue;
+      const t = rd - 1, sx = (t % ROADS_PER_ROW) * ROAD_STRIDE, sy = Math.trunc(t / ROADS_PER_ROW) * TILE;
+      const d = at(tx, ty);
+      drawKeyed(p, 30021, rect(sx, sy, sx + TILE, sy + TILE), rect(d.x, d.y, d.x + TILE, d.y + TILE));
+    }
+
+  // --- port anchors (main.c:8633, PPC FUN_1000419c): MAP byte 1 bit 0x80
+  for (let ty = vy; ty < vy + tilesHigh && ty < MAP_H; ty++)
+    for (let tx = vx; tx < vx + tilesWide && tx < MAP_W; tx++) {
+      if (!(s.tileFlags[ty * MAP_W + tx]! & 0x80)) continue;
+      const d = at(tx, ty);
+      drawPortAnchor(p, d.x, d.y);
+    }
+
+  // --- sites (pass 0) then cities (pass 1) (main.c:8652)
+  const n = Math.min(s.cities.length, 139);
+  for (let pass = 0; pass < 2; pass++)
+    for (let i = 0; i < n; i++) {
+      const c = s.cities[i]!;
+      if ((pass === 0) !== (c.sType >= 2)) continue;
+      const d = at(c.x, c.y);
+      if (!visible(d.x, d.y)) continue;
+      if (c.sType >= 2) {
+        if (c.sType > 6) continue;
+        // the site's tile as FUN_10039ec8 set it: 11 temple, 12 ruin, 10 hidden site, 9 unknown (plain land)
+        let ti = tileIndex(sc, c.x, c.y);
+        if (ti < 9 || ti > 12) ti = c.sType === 2 ? 11 : 12;
+        if (ti === 9) continue;
+        const sx = (ti % 16) * TILE, sy = Math.trunc(ti / 16) * TILE;
+        p.copyBits(p.pictures(30022), rect(sx, sy, sx + TILE, sy + TILE), rect(d.x, d.y, d.x + TILE, d.y + TILE), 'copy', c2i);
+      } else {
+        // 80x80 from PICT 30023, 7 per row: 0 neutral, 1-8 sides 0-7
+        const k = c.owner >= 0 && c.owner < 8 ? c.owner + 1 : 0;
+        const sx = (k % 7) * 80, sy = Math.trunc(k / 7) * 80;
+        p.copyBits(p.pictures(30023), rect(sx, sy, sx + 80, sy + 80), rect(d.x, d.y, d.x + 80, d.y + 80), 'copy', c2i);
+      }
+    }
+
+  // --- army sprites (main.c:8908): one per tile; the selection on its own tile, else a hero,
+  // else the lowest record
+  const armies = s.armies.slice(0, 100), lead = ctl.selection?.lead ?? -1;
+  const sel = lead >= 0 ? armies[lead] : undefined;
+  armies.forEach((a, i) => {
+    if (!onMap(a)) return;
+    if (sel && sel.x === a.x && sel.y === a.y) {
+      if (i !== lead) return;
+    } else {
+      const iHero = a.types[0] === HERO;
+      const hidden = armies.some((b, j) => {
+        if (j === i || b.types[0] === EMPTY || b.x !== a.x || b.y !== a.y) return false;
+        const jHero = b.types[0] === HERO;
+        return (jHero && !iHero) || (jHero === iHero && j < i);
+      });
+      if (hidden) return;
+    }
+    // a naval record off the water is not drawn (water, shore, sea)
+    if (a.types.some(t => t !== EMPTY && unitNaval(w, t))) {
+      const tt = terrainType(sc, a.x, a.y);
+      if (tt !== T.WATER && tt !== T.SEA && tt !== T.SHORE) return;
+    }
+    const d = at(a.x, a.y);
+    if (!visible(d.x, d.y)) return;
+    // an embarked land stack is the boat (sprite 5) unless it stands on an anchor tile
+    const spr = (a.status & ARMY_EMBARKED_BIT) && !(s.tileFlags[a.y * MAP_W + a.x]! & 0x80) ? 5 : a.sprite;
+    drawArmySprite(p, ctl.a, a.owner, spr, d.x + 8, d.y + 7);
+  });
+
+  // --- stack flags (main.c:9059, PPC FUN_10005d2c): the first record of each tile; a 40-px pole
+  // and the owner's pennant, its length the units there (1..4), 5..8 adding a full one 8 px lower
+  armies.forEach((a, i) => {
+    if (!onMap(a)) return;
+    if (armies.some((b, j) => j < i && b.types[0] !== EMPTY && b.x === a.x && b.y === a.y)) return;
+    let units = 0;
+    for (const b of armies) if (b.types[0] !== EMPTY && b.x === a.x && b.y === a.y) units += b.types.filter(t => t !== EMPTY).length;
+    if (units < 1) return;
+    const d = at(a.x, a.y);
+    if (!visible(d.x, d.y)) return;
+    // pltt 1000 entries 14 (dark brown) and 13 (light) as the original draws them (PPC FUN_10005d2c;
+    // main.c's RGB 0x9090/0x5050 is entry 14 seen through the display gamma)
+    p.foreIndex(POLE_DARK);
+    p.moveTo(d.x + 2, d.y); p.lineTo(d.x + 2, d.y + 39);
+    p.moveTo(d.x + 4, d.y); p.lineTo(d.x + 4, d.y + 39);
+    p.foreIndex(POLE_LIGHT);
+    p.moveTo(d.x + 3, d.y); p.lineTo(d.x + 3, d.y + 39);
+    p.rgbForeColor(0, 0, 0);
+    const sheet = armySheet(a.owner);
+    let k = units;
+    if (k > 4) {
+      drawKeyed(p, sheet, rect(464, PENNANT_TOP[0]!, 512, PENNANT_TOP[0]! + 8), rect(d.x, d.y + 8, d.x + 48, d.y + 16));
+      k -= 4;
+    }
+    if (k > 4) k = 4;
+    const top = PENNANT_TOP[k - 1]!;
+    drawKeyed(p, sheet, rect(464, top, 512, top + 8), rect(d.x, d.y, d.x + 48, d.y + 8));
+  });
+
+  // --- path preview (main.c:9260): a ring per step at (+17,+13), crossed past the moves left;
+  // the last step shows the army's ghost
+  const pv = ctl.preview;
+  if (sel && pv && pv.steps.length > 0 && ctl.ai === null) {
+    p.rgbForeColor(0, 0, 0);
+    pv.steps.forEach((st, k) => {
+      const d = at(st.x, st.y);
+      if (k === pv.steps.length - 1) { drawArmyGhost(p, sel.owner, sel.sprite, d.x + 8, d.y + 7); return; }
+      const art = (pv.cum[k] ?? 0) <= sel.mp ? PATH_RING : PATH_RING_CROSSED;
+      art.forEach((row, j) => { for (let q = 0; q < 14; q++) if (row[q] === '#') p.paintRect(rect(d.x + 17 + q, d.y + 13 + j, d.x + 18 + q, d.y + 14 + j)); });
+    });
+  }
+
+  // --- selection halo (main.c:9322, PPC FUN_10082430/FUN_10082260): PICT 1002 frame at (+8,+7)
+  // and the selected sprite over it (the boat whenever the stack is embarked, PPC FUN_10004400)
+  if (sel && onMap(sel)) {
+    const d = at(sel.x, sel.y);
+    if (visible(d.x, d.y)) {
+      const f = ctl.haloFrame & 3;
+      p.rgbForeColor(0, 0, 0);
+      drawKeyed(p, 1002, rect(f * 32, 0, f * 32 + 31, 30), rect(d.x + 8, d.y + 7, d.x + 39, d.y + 37));
+      drawArmySprite(p, ctl.a, sel.owner, sel.status & ARMY_EMBARKED_BIT ? 5 : sel.sprite, d.x + 8, d.y + 7);
+    }
+    // a pending order's destination without a preview: the ghost alone (main.c:9380)
+    if (sel.orders !== 0 && !(pv && pv.steps.length > 0) && (sel.dest.x !== sel.x || sel.dest.y !== sel.y)) {
+      const g = at(sel.dest.x, sel.dest.y);
+      if (visible(g.x, g.y)) drawArmyGhost(p, sel.owner, sel.sprite, g.x + 8, g.y + 7);
+    }
+  }
+  p.foreIndex(0xff);
+  p.origin = { x: 0, y: 0 }; p.clip = null;
+}
+
+/** main.c:9749 TTurnView: a white strip with a black top line, "Turn N" in Chicago 12 and the
+ *  living sides' shields in turn order (gs+0x164), right-aligned in 8 slots of 16 px from x 67;
+ *  the current side's slot in a black box 3 px wider each side. */
+export function drawTurnStrip(p: Port, ctl: GameController): void {
+  const s = ctl.state;
+  const W = MAP_CONTENT.right - MAP_CONTENT.left, H = MAP_CONTENT.bottom - MAP_CONTENT.top;
+  p.origin = { x: MAP_CONTENT.left, y: MAP_CONTENT.top };
+  p.clip = rect(0, 0, W, H);
+  const top = H - SCROLLBAR;
+  p.rgbForeColor(0xffff, 0xffff, 0xffff);
+  p.paintRect(rect(0, top + 1, TURN_VIEW_W, H));
+  p.rgbForeColor(0, 0, 0);
+  p.moveTo(0, top); p.lineTo(TURN_VIEW_W - 1, top);
+  p.textFont('Chicago'); p.textSize(12); p.textFace(0);
+  p.moveTo(TURN_TEXT_X, top + 11);
+  p.drawString(`Turn ${s.turn}`);   // GetCachedString(STR_MISC, 12, "Turn "): STR# 4300 has no 12th string
+  let slot = 8 - s.players.filter(pl => pl.alive).length;
+  for (let k = 0; k < 8; k++) {
+    const f = s.order[k] ?? -1;
+    if (f < 0 || f >= 8 || !s.players[f]!.alive) continue;
+    if (slot > 7) break;
+    const sx = 67 + slot * SHIELD_SLOT_W;
+    if (f === s.current) { p.rgbForeColor(0, 0, 0); p.paintRect(rect(sx - 3, top + 1, sx + SHIELD_ICON_W + 3, H)); }
+    drawSmallShield(p, ctl.a, f, sx, top + 2);
+    slot++;
+  }
+  p.rgbForeColor(0, 0, 0);
+  p.origin = { x: 0, y: 0 }; p.clip = null;
+}
+
+export class MapWindow implements Win {
+  readonly name = 'map';
+  readonly layer = 'document' as const;
+  constructor(readonly ctl: GameController) {}
+  frame(): Rect { return docFrame(MAP_CONTENT); }
+  draw(p: Port, active: boolean): void {
+    drawDocWindow(p, MAP_CONTENT, 'untitled', active);
+    drawMapView(p, this.ctl);
+    drawTurnStrip(p, this.ctl);
+    // scroll units are pixels (TScroller): the view origin against the map less the view
+    const v = this.ctl.view;
+    drawScrollBar(p, VBAR, true, active ? { value: v.y, max: MAP_H * TILE - MAP_VIEW_H, page: MAP_VIEW_H } : null);
+    drawScrollBar(p, HBAR, false, active ? { value: v.x, max: MAP_W * TILE - MAP_VIEW_W, page: MAP_VIEW_W } : null);
+    // drawGrowBox paints 17x17 from the bars' lines over the frame's inner line and bevel
+    drawGrowBox(p, GROW, active);
+  }
+}

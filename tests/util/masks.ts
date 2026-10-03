@@ -30,3 +30,9 @@ export const MAC_OS_MASKS: Rect[] = [
 export function inGameMasks(cursorAt?: [number, number]): Rect[] {
   return cursorAt ? [...MAC_OS_MASKS, ...arrowCursorMask(cursorAt[0], cursorAt[1])] : [...MAC_OS_MASKS];
 }
+
+/** Any of the game's 16x16 crsr cursors (1000-1012) whose hotspot is at (x, y): every hotspot
+ *  lies inside the image, so the image lies inside this 24x24 box. */
+export function cursorBox(x: number, y: number): Rect {
+  return rect(x - 8, y - 8, x + 16, y + 16);
+}

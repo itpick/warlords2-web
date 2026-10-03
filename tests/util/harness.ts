@@ -60,6 +60,20 @@ function savePng(path: string, b: Bitmap) {
   writeFileSync(path, PNG.sync.write(p));
 }
 
+/** Writes golden / ours / diff crops of r (same coordinates in both) to tests/out/<name>-*.png;
+ *  the diff shows differing pixels red on the darkened golden. */
+export function writeDump(name: string, oursFull: Bitmap, goldenFull: Bitmap, r: Rect): void {
+  mkdirSync('tests/out', { recursive: true });
+  const ours = crop(oursFull, r), gold = crop(goldenFull, r);
+  const d = { width: ours.width, height: ours.height, rgba: new Uint8ClampedArray(ours.rgba.length) };
+  for (let i = 0; i < d.rgba.length; i += 4) {
+    const bad = [0, 1, 2].some(k => Math.abs(ours.rgba[i + k]! - gold.rgba[i + k]!) > 2);
+    d.rgba[i] = bad ? 255 : gold.rgba[i]! >> 2; d.rgba[i + 1] = bad ? 0 : gold.rgba[i + 1]! >> 2;
+    d.rgba[i + 2] = bad ? 0 : gold.rgba[i + 2]! >> 2; d.rgba[i + 3] = 255;
+  }
+  savePng(`tests/out/${name}-golden.png`, gold); savePng(`tests/out/${name}-ours.png`, ours); savePng(`tests/out/${name}-diff.png`, d);
+}
+
 export function setupHarness(kind: Kind): Harness {
   const spec = SPEC[kind], win = spec.win(), assets = testAssets();
   const w = win.right - win.left, h = win.bottom - win.top;
@@ -76,17 +90,7 @@ export function setupHarness(kind: Kind): Harness {
     menus: assets.menus, menuIdsDisabledAtPicker: MENU_IDS_DISABLED_AT_PICKER,
     str: (id, index, fallback) => assets.strings[String(id)]?.[index - 1] || fallback,
     diff: (r, masks = []) => diffFraction(present(), golden, r, [cursor, ...masks]),
-    dump: (name, r) => {
-      mkdirSync('tests/out', { recursive: true });
-      const ours = crop(present(), r), gold = crop(golden, r);
-      const d = { width: ours.width, height: ours.height, rgba: new Uint8ClampedArray(ours.rgba.length) };
-      for (let i = 0; i < d.rgba.length; i += 4) {
-        const bad = [0, 1, 2].some(k => Math.abs(ours.rgba[i + k]! - gold.rgba[i + k]!) > 2);
-        d.rgba[i] = bad ? 255 : gold.rgba[i]! >> 2; d.rgba[i + 1] = bad ? 0 : gold.rgba[i + 1]! >> 2;
-        d.rgba[i + 2] = bad ? 0 : gold.rgba[i + 2]! >> 2; d.rgba[i + 3] = 255;
-      }
-      savePng(`tests/out/${name}-golden.png`, gold); savePng(`tests/out/${name}-ours.png`, ours); savePng(`tests/out/${name}-diff.png`, d);
-    },
+    dump: (name, r) => writeDump(name, present(), golden, r),
   };
 }
 
