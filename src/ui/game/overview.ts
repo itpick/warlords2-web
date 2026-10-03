@@ -12,16 +12,11 @@ import type { Port } from '../../gfx/port';
 import { rect, type Rect } from '../../gfx/bitmap';
 import { drawFloatWindow, floatFrame } from '../../gfx/chrome';
 import { drawKeyed } from '../../gfx/sprites';
-import { dice, type RngState } from '../../engine/rng';
 import type { Win } from '../wm';
 import type { GameController } from './controller';
 import { MAP_VIEW_H, MAP_VIEW_W, OVERVIEW } from './layout';
 
 export const OV_W = MAP_W * 2, OV_H = MAP_H * 2;   // 224 x 312
-/** The QuickDraw randSeed when the reference run rolled its hill pool (main.c BuildOverviewBase
- *  comment). The original rolls the pool from the live randSeed, so the speckle varies between
- *  its runs; the replica uses the reference run's pool, which the C remake validated on Erythea. */
-export const HILL_POOL_SEED = 0x2aa0d649;
 const WATER = 5, PLACEHOLDER = 15, WHITE = 0;          // pltt 1000 indices
 const HILL_FIRST = 80, HILL_LAST = 95;                 // hill/mountain tile indices
 
@@ -36,18 +31,17 @@ export function isHillTile(w: World, x: number, y: number): boolean {
  *  (DAT 30020): road tiles `[1120 + q*20 + rd-1]`, others `[q*256 + idx]`; values < 16 remap
  *  through the little-endian short at `[1024 + col*2]`; non-road water (5) keeps the gradient;
  *  15 (an explicit magenta placeholder in pltt 1000) shows as device entry 0, white. Hill and
- *  mountain tiles take 256 x Dice(1,3,1) pool values in order; the 4th read can land one past the
- *  pool (0, white). */
-export function buildOverviewBase(a: Assets, w: World): Uint8Array {
+ *  mountain tiles take the values of `hillPool` (GameState.hillPool: the engine rolls it, this
+ *  never touches the RNG) in order; the 4th read can land one past the pool (0, white). */
+export function buildOverviewBase(a: Assets, w: World, hillPool: readonly number[]): Uint8Array {
   const out = new Uint8Array(OV_W * OV_H);
   const clut = new Clut(a.pal), ocean = a.pict(1012);
   for (let y = 0; y < OV_H; y++) for (let x = 0; x < OV_W; x++) {
     const o = (y * ocean.width + x) * 4;
     out[y * OV_W + x] = clut.color2Index([ocean.rgba[o]!, ocean.rgba[o + 1]!, ocean.rgba[o + 2]!]);
   }
-  const rs: RngState = { rng: HILL_POOL_SEED, rngCalls: 0 };
-  const pool = new Uint8Array(257);
-  for (let i = 0; i < 256; i++) pool[i] = dice(rs, 1, 3, 1);
+  const pool = new Uint8Array(257);   // pool[256] stays 0
+  pool.set(hillPool.slice(0, 256));
   const mc = w.mapColor, sc = w.scenario;
   let c = 0;
   for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
@@ -70,13 +64,20 @@ export function buildOverviewBase(a: Assets, w: World): Uint8Array {
   return out;
 }
 
-const baseCache = new WeakMap<World, Uint8Array>();
-/** The base for a world, built once (it never changes in M2; razing is milestone 3). */
-function overviewBase(a: Assets, w: World): Uint8Array {
-  let b = baseCache.get(w);
-  if (!b) { b = buildOverviewBase(a, w); baseCache.set(w, b); }
-  return b;
+const baseCache = new WeakMap<World, { pool: number[]; base: Uint8Array }>();
+/** The base for a world and pool, built once (it never changes in M2; razing is milestone 3).
+ *  The state is a new object after every command, so the pool is compared by value. */
+function overviewBase(a: Assets, w: World, hillPool: readonly number[]): Uint8Array {
+  const c = baseCache.get(w);
+  if (c && c.pool.length === hillPool.length && c.pool.every((v, i) => v === hillPool[i])) return c.base;
+  const base = buildOverviewBase(a, w, hillPool);
+  baseCache.set(w, { pool: [...hillPool], base });
+  return base;
 }
+
+const intersect = (a: Rect, b: Rect | null): Rect => b
+  ? rect(Math.max(a.left, b.left), Math.max(a.top, b.top), Math.min(a.right, b.right), Math.min(a.bottom, b.bottom))
+  : a;
 
 export type OverviewMode = 'window' | 'dialog' | 'cityPane';
 
@@ -86,10 +87,10 @@ export type OverviewMode = 'window' | 'dialog' | 'cityPane';
  *  - cityPane (flags 0: city Production/Vectoring): the 10x10 selection shield on each of the
  *    current side's cities (main.c ShowCityWindow after DrawOverviewTo). */
 export function drawOverview(p: Port, ctl: GameController, left: number, top: number, mode: OverviewMode): void {
-  const s = ctl.state, base = overviewBase(ctl.a, ctl.w);
+  const s = ctl.state, base = overviewBase(ctl.a, ctl.w, s.hillPool);
   for (let y = 0; y < OV_H; y++) for (let x = 0; x < OV_W; x++) p.setCPixel(left + x, top + y, base[y * OV_W + x]!);
   const onMap = (x: number, y: number) => x >= 0 && x < MAP_W && y >= 0 && y < MAP_H;
-  const white = p.clut.color2Index([255, 255, 255]);
+  const white = p.clut.color2Index([255, 255, 255]), savedFore = p.foreColorIndex();
 
   if (mode === 'cityPane') {
     // main.c DrawMinimapSelectionShield: PICT 30010 (96,94)-(106,104), mode 36, at (2x-2, 2y-1)
@@ -99,6 +100,7 @@ export function drawOverview(p: Port, ctl: GameController, left: number, top: nu
       const dx = left + c.x * 2 - 2, dy = top + c.y * 2 - 1;
       drawKeyed(p, 30010, rect(96, 94, 106, 104), rect(dx, dy, dx + 10, dy + 10));
     }
+    p.foreIndex(savedFore);
     return;
   }
 
@@ -120,7 +122,7 @@ export function drawOverview(p: Port, ctl: GameController, left: number, top: nu
     // the viewport: a 2-px white frame of (px/20, py/20, (px+W+19)/20+1, (py+H+19)/20+1) inset -2
     // (the window's port clips it to the content)
     const v = ctl.view, savedClip = p.clip;
-    p.clip = rect(left, top, left + OV_W, top + OV_H);
+    p.clip = intersect(rect(left, top, left + OV_W, top + OV_H), savedClip);
     const vr = rect(left + Math.trunc(v.x / 20) - 2, top + Math.trunc(v.y / 20) - 2,
       left + Math.trunc((v.x + MAP_VIEW_W + 19) / 20) + 1 + 2, top + Math.trunc((v.y + MAP_VIEW_H + 19) / 20) + 1 + 2);
     p.foreIndex(white);
@@ -129,7 +131,7 @@ export function drawOverview(p: Port, ctl: GameController, left: number, top: nu
     p.penSize(1, 1);
     p.clip = savedClip;
   }
-  p.foreIndex(0xff);
+  p.foreIndex(savedFore);
 }
 
 /** The overview floater (main.c:35700 sOverviewWindow, "Stategy Map"). */

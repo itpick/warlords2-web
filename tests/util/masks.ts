@@ -4,6 +4,10 @@
 // Mac OS parts and the mouse cursor (M2 preflight P6); never game content.
 import { rect, type Rect } from '../../src/gfx/bitmap';
 import { arrowCursorMask } from './harness';
+import type { World } from '../../src/data/world';
+import { MAP_H, MAP_W } from '../../src/data/scenario';
+import { isHillTile } from '../../src/ui/game/overview';
+import { OVERVIEW } from '../../src/ui/game/layout';
 
 export const MAC_OS_MASKS: Rect[] = [
   // Apple menu: the apple icon ink spans x 17-26 of the bar.
@@ -35,4 +39,22 @@ export function inGameMasks(cursorAt?: [number, number]): Rect[] {
  *  lies inside the image, so the image lies inside this 24x24 box. */
 export function cursorBox(x: number, y: number): Rect {
   return rect(x - 8, y - 8, x + 16, y + 16);
+}
+
+/** The overview's hill and mountain pixels (2x2 per tile, at OVERVIEW): random content. Their
+ *  values come from the 256 x Dice(1,3,1) pool the original rolls from the live randSeed when it
+ *  loads the scenario (PPC FUN_10063af8), so they differ between its runs and ours (M2 Task 12,
+ *  allowed by the brief and recorded in the ledger). One rect per run of hill tiles in a row. */
+export function hillMask(w: World, left = OVERVIEW.left, top = OVERVIEW.top): Rect[] {
+  const out: Rect[] = [];
+  for (let y = 0; y < MAP_H; y++) {
+    let x = 0;
+    while (x < MAP_W) {
+      if (!isHillTile(w, x, y)) { x++; continue; }
+      const x0 = x;
+      while (x < MAP_W && isHillTile(w, x, y)) x++;
+      out.push(rect(left + 2 * x0, top + 2 * y, left + 2 * x, top + 2 * y + 2));
+    }
+  }
+  return out;
 }

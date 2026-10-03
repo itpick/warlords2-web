@@ -1,28 +1,49 @@
 import { expect, test } from 'vitest';
 import { turn1 } from '../util/game';
 import { gameScreen } from '../util/gamescreen';
-import { cursorBox } from '../util/masks';
-import { buildOverviewBase, drawOverview } from '../../src/ui/game/overview';
+import { cursorBox, hillMask } from '../util/masks';
+import { buildOverviewBase, drawOverview, isHillTile } from '../../src/ui/game/overview';
 import { OVERVIEW } from '../../src/ui/game/layout';
 import { testAssets } from '../util/harness';
 import { floatFrame } from '../../src/gfx/chrome';
 import { rect } from '../../src/gfx/bitmap';
 
 test('the base is 224x312 (2 px per tile of the 112x156 map)', () => {
-  const { w } = turn1();
-  expect(buildOverviewBase(testAssets(), w).length).toBe(224 * 312);
+  const { w, s } = turn1();
+  expect(buildOverviewBase(testAssets(), w, s.hillPool).length).toBe(224 * 312);
 });
 
+test('the base is a pure function of the pool: only hill pixels follow it; drawing rolls nothing', () => {
+  const { w, s } = turn1();
+  const a = testAssets();
+  const one = buildOverviewBase(a, w, s.hillPool), again = buildOverviewBase(a, w, [...s.hillPool]);
+  expect(again).toEqual(one);
+  const other = buildOverviewBase(a, w, s.hillPool.map(v => (v === 4 ? 2 : v + 1)));
+  let hillDiffs = 0;
+  for (let y = 0; y < 312; y++) for (let x = 0; x < 224; x++) {
+    if (one[y * 224 + x] === other[y * 224 + x]) continue;
+    expect(isHillTile(w, x >> 1, y >> 1)).toBe(true);
+    hillDiffs++;
+  }
+  expect(hillDiffs).toBeGreaterThan(1000);
+  const g = gameScreen(w, s, 'map_t1_full.png');
+  const before = { rng: g.ctl.state.rng, calls: g.ctl.state.rngCalls };
+  g.draw();
+  expect({ rng: g.ctl.state.rng, calls: g.ctl.state.rngCalls }).toEqual(before);
+});
+
+// The hill and mountain pixels are masked (hillMask): the original rolled its pool from its own
+// randSeed at scenario load; outside them the floater matches the shot exactly (0 pixels).
 test('overview window on turn 1 matches the original (map_t1_full.png)', () => {
   const { w, s } = turn1();
   const g = gameScreen(w, s, 'map_t1_full.png');
-  expect(g.diff(OVERVIEW, [cursorBox(718, 455)])).toBeLessThanOrEqual(0.005);
+  expect(g.diff(OVERVIEW, [cursorBox(718, 455), ...hillMask(w)])).toBeLessThanOrEqual(0.005);
 });
 
 test('the whole floater: frame, title bar and content (map_t1_full.png)', () => {
   const { w, s } = turn1();
   const g = gameScreen(w, s, 'map_t1_full.png');
-  expect(g.diff(floatFrame(OVERVIEW))).toBeLessThanOrEqual(0.005);
+  expect(g.diff(floatFrame(OVERVIEW), hillMask(w))).toBeLessThanOrEqual(0.005);
   // the viewport frame is clipped to the content: the title bar's bottom rows stay (x 948-992)
   expect(g.diff(rect(948, 32, 993, 34))).toBe(0);
 });
@@ -53,7 +74,7 @@ test('dialog mode has no viewport frame; cityPane marks only the current side\'s
   drawOverview(p, g.ctl, L, T, 'cityPane');
   expect(snap(box(own))).not.toEqual(ownDlg);
   expect(snap(box(other))).not.toEqual(otherDlg);   // the side's shield is gone (base only)...
-  const base = buildOverviewBase(testAssets(), w);
+  const base = buildOverviewBase(testAssets(), w, s.hillPool);
   const ob = box(other); let same = true;
   for (let y = ob.top; y < ob.bottom; y++) for (let x = ob.left; x < ob.right; x++)
     if (p.getPixel(x, y) !== base[(y - T) * 224 + x - L]) same = false;

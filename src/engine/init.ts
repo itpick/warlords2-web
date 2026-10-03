@@ -68,7 +68,7 @@ export function newGame(w: World, setup: SetupState, seed: number): Applied {
     tileFlags: new Uint8Array(MAP_W * MAP_H), roadFlags: new Uint8Array(MAP_W * MAP_H),
     fogExplored: new Uint8Array(8 * FOG_BYTES_PER_PLAYER), fogVisible: new Uint8Array(8 * FOG_BYTES_PER_PLAYER),
     items: [], fightOrder: [], pending: null,
-    diplomacy: new Uint8Array(64), pathCache: [],
+    diplomacy: new Uint8Array(64), pathCache: [], hillPool: [],
   };
   // main.c:8240 (68k CODE_117 FUN_00000ad2): every pair at Peace with Diplomacy on, else at War;
   // bits 2-3 the state, bits 0-1 its copy
@@ -91,6 +91,16 @@ export function newGame(w: World, setup: SetupState, seed: number): Applied {
     };
     s.players.push(pl);
   }
+
+  // --- The overview's hill pool (PPC FUN_10063af8: 256 x Dice(1,3,1) before its tile loop).
+  // The original builds the overview base when the setup window loads the scenario (PPC_0003
+  // view 0xBD0 -> FUN_1005887c -> FUN_10057448 -> FUN_1002869c -> FUN_100641d0 ->
+  // FUN_10063af8), i.e. before Begin Game (FUN_1005a6ac -> FUN_1003e13c(0,1) -> FUN_1003c838
+  // turn order, FUN_1003d4dc, FUN_1003c368), so these are the game's first rolls here.
+  // FUN_1002869c builds it only when the game document has no PICT 10001 yet (the original's
+  // run behind map_t1_full.png rolled it). Not ported between the two: FUN_10092c5c(1)'s
+  // Dice(1,30,10) helmet blink counter (FUN_1005a6ac, voice advisor; milestone 3).
+  for (let i = 0; i < 256; i++) s.hillPool.push(dice(s, 1, 3, 1));
 
   // --- Turn order (PPC FUN_1003c838, before the rest of FUN_1003c368): 0..7, and with Random
   // Turns 20 swaps of two Dice(1,8,-1) picks (main.c uses Random()%8: X-1)

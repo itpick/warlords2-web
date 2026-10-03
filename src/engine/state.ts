@@ -103,4 +103,8 @@ export interface GameState extends RngState {
   diplomacy: Uint8Array;
   /** The 20-slot path cache (main.c sPathCache); cleared only at start-up, save and load. */
   pathCache: PathCacheEntry[];
+  /** The overview's hill/mountain pixel pool: 256 x Dice(1,3,1) values 2..4 (PPC FUN_10063af8's
+   *  local table), rolled from the game stream when the scenario loads, before Begin Game
+   *  (newGame). Kept so the overview replays and survives save/load. */
+  hillPool: number[];
 }
