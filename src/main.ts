@@ -135,9 +135,32 @@ async function boot() {
       get seed() { return app.seed; },
       get rng() { return app.game?.ctl.state.rng ?? null; },
       get rngCalls() { return app.game?.ctl.state.rngCalls ?? null; },
+      get saveName() { return app.saveName; },
+      /** The current side's living hero tile and MP (null if none). */
+      get hero() {
+        const s = app.game?.ctl.state;
+        if (!s) return null;
+        const a = s.armies.find(x => x.owner === s.current && x.x >= 0 && (x.types[0] === 0x1c || x.types[0] === 0x1d));
+        return a ? { x: a.x, y: a.y, mp: a.mp } : null;
+      },
       speed: speed(),
       get selected() { return app.selectedScenarioName(); },
       selectScenario(name: string) { app.selectScenario(name); frame(); },
+      command(cmd: number) { app.command(cmd); frame(); },
+      /** Select the current side's hero if needed, then step `dir` (0..7). */
+      stepHero(dir: number) {
+        const ctl = app.game?.ctl;
+        if (!ctl) return;
+        const s = ctl.state;
+        let lead = ctl.selection?.lead;
+        if (lead === undefined || !s.armies[lead] || s.armies[lead]!.x < 0) {
+          lead = s.armies.findIndex(a => a.owner === s.current && a.x >= 0 && (a.types[0] === 0x1c || a.types[0] === 0x1d));
+          if (lead < 0) return;
+          ctl.select(lead);
+        }
+        ctl.runMove({ type: 'step', armies: ctl.selectedArmies(), dir }, true);
+        frame();
+      },
       exportSave() { return app.files.exportText(); },
       importSave(text: string) { return app.files.importText(text).then(() => frame()); },
       openSaveFile() { fileIn.click(); },
