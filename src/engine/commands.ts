@@ -3,6 +3,9 @@
 import type { World } from '../data/world';
 import type { GameState, Point, HeroOffer } from './state';
 import { handlers } from './registry';
+// the modules whose handlers register themselves with handle()
+import './heroes';
+import './production';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }

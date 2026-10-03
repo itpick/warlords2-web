@@ -15,8 +15,11 @@ export interface Army {
   types: number[];                   // +0x16..0x19, 0xFF = empty (always length 4)
   baseMove: number[];                // +0x1A[4]
   strength: number[];                // +0x1E[4]
-  defBonus: number[];                // +0x22[4]
+  /** The unit's upkeep, a signed byte (the original's unit +0xB): PPC FUN_1004a5f0 sets it to the
+   *  producing city's slot cost / 2 (toward zero); heroes, allies and neutrals get 0. */
+  upkeep: number[];                  // +0x22[4]
   xp: number[];                      // +0x26[4]
+  power: number;                     // +0x2A short: sum of strength * 2 (main.c RecalcArmyStrength)
   status: number;                    // +0x2C byte; 0x10 = embarked
   fortify: number;                   // +0x2D
   mp: number;                        // +0x2E

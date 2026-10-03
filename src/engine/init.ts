@@ -1,0 +1,551 @@
+// A new game: the state the original shows when the turn-1 banner appears.
+//
+// The order follows the original's Begin Game (PPC FUN_1003c838 turn order, FUN_1003d4dc,
+// FUN_1003c368: FUN_1003956c ruins and items, FUN_1003c068 owners / Quick Start / FUN_1003b9f8
+// slot stats, FUN_1002cbbc starting units, the notoriety dice), with the C remake's GameInit
+// (main.c GameInit), ShowGameSetup's Begin Game write, FinalizeCitySlots and
+// RefreshInitialArmyStats as the transliterated code. The C remake runs GameInit when the picker
+// loads the scenario, before Game Setup; the original initialises after Begin Game, so the
+// setup's options and sides apply here before any Random() call.
+import type { World } from '../data/world';
+import { scnCities, scnSides, scnSites, scnStandardNames, tileByte1, MAP_H, MAP_W, T } from '../data/scenario';
+import { NAVY, S, SCOUTS } from '../data/units';
+import type { Level, SetupState } from './setup';
+import type { Applied, GameEvent } from './commands';
+import type { City, GameItem, GameState, Player } from './state';
+import { dice } from './rng';
+import { EMPTY, NEUTRAL, capitalOf, newArmy, recalcArmyStrength } from './armies';
+import { FOG_BYTES_PER_PLAYER, fogUpdatePlayer } from './fog';
+import { ITEM_ST_NONE, ITEM_ST_RUIN, pickHeroName } from './heroes';
+import { citySlotStat, slotUpkeep, typeStat } from './production';
+import { processStartOfTurn, techFlag } from './turnstart';
+
+// main.c SITE_* (site+0x0C kind)
+export const SITE_EMPTY = 0, SITE_TEMPLE = 1, SITE_ITEM = 2, SITE_SAGE = 3, SITE_GOLD = 4, SITE_ALLIES = 5;
+const ITEM_TYPE_COMMAND = 2, ITEM_TYPE_FLYING = 5, ITEM_TYPE_MOVEMENT = 6, ITEM_TYPE_FLAT_PLUS = 8;
+const GAME_ITEM_COUNT = 22;
+const FIGHT_ORDER_OFS = 0x60b;       // gs+0x60C = SCN+0x60B (the 1-byte SCN/gs shift): 9 rows x 29
+
+/** One SCN slot with the SCN's own stats (main.c sScnSlotStats: turns, strength, moves), used only
+ *  by the starting-unit choice. */
+type ScnSlot = { t: number; turns: number; str: number; move: number };
+
+/** FUN_1000a884: the Euclidean distance, truncated. */
+function dist(x1: number, y1: number, x2: number, y2: number): number {
+  const dx = x1 - x2, dy = y1 - y2;
+  return Math.trunc(Math.sqrt(dx * dx + dy * dy));
+}
+
+// main.c IsSpecialItemTV (FUN_1003956c): movement, flying, command > 1, standard
+function isSpecialItem(type: number, value: number): boolean {
+  return type === ITEM_TYPE_MOVEMENT || type === ITEM_TYPE_FLYING || (type === ITEM_TYPE_COMMAND && value > 1) || type === ITEM_TYPE_FLAT_PLUS;
+}
+
+/** gs+0xC0 level word (PPC FUN_1005a6ac): Knight 0, Lord 1, Warlord 2; a human side carries 2. */
+function levelWord(l: Level): number {
+  return l === 'lord' ? 1 : l === 'warlord' || l === 'human' ? 2 : 0;
+}
+
+function newCity(x: number, y: number, name: string): City {
+  return {
+    x, y, name, owner: NEUTRAL, defence: 0, income: 0, sType: 0,
+    slots: [-1, -1, -1, -1], slotTurns: [0, 0, 0, 0], slotStrength: [0, 0, 0, 0], slotMove: [0, 0, 0, 0], slotCost: [0, 0, 0, 0],
+    production: -1, progress: -1, flags: 0, site: {},
+  };
+}
+
+/** Builds the new game and runs the first turn up to the free hero offer. Events: the turn-1
+ *  banner and the hero offer, which waits in `state.pending` for answerHero. */
+export function newGame(w: World, setup: SetupState, seed: number): Applied {
+  const scn = w.scenario.scn;
+  const sides = scnSides(scn);
+  const s: GameState = {
+    rng: seed, rngCalls: 0, scenario: w.scenario.file, turn: 1, current: setup.selectedSide,
+    order: [0, 1, 2, 3, 4, 5, 6, 7], orderIndex: 0, options: { ...setup.options }, greatest: setup.greatest,
+    players: [], cities: [], cityCount: 0, armies: [],
+    tileFlags: new Uint8Array(MAP_W * MAP_H), roadFlags: new Uint8Array(MAP_W * MAP_H),
+    fogExplored: new Uint8Array(8 * FOG_BYTES_PER_PLAYER), fogVisible: new Uint8Array(8 * FOG_BYTES_PER_PLAYER),
+    items: [], fightOrder: [], pending: null,
+  };
+
+  // --- Sides: GameInit's alive flags (a real name; capital Y inside the map) and gold, with
+  // ShowGameSetup's Begin Game write (human/computer, level words, Off sides dead).
+  for (let p = 0; p < 8; p++) {
+    const sd = sides[p]!, lv = setup.sides[p]?.level ?? 'off';
+    const alive = sd.used && lv !== 'off' && sd.capY > 0 && sd.capY < MAP_H;     // gs+0x138
+    const cap = { x: sd.capX, y: sd.capY };                                     // pstat[3], pstat[5]
+    const pl: Player = {
+      name: sd.name, alive,
+      human: alive && lv === 'human',                                           // gs+0xD0 == 0
+      level: alive ? levelWord(lv) : 0,                                         // gs+0xC0
+      gold: alive ? sd.gold : 0,                                                // gs+0x186 (SCN+0x185 LE)
+      capital: { ...cap }, home: { ...cap },                                    // pstat+4/6, +0x0E/0x10
+      notoriety: 0, heroGender: 0, nextRef: { ...cap },
+    };
+    s.players.push(pl);
+  }
+
+  // --- Turn order (PPC FUN_1003c838, before the rest of FUN_1003c368): 0..7, and with Random
+  // Turns 20 swaps of two Dice(1,8,-1) picks (main.c uses Random()%8: X-1)
+  if (s.options.randomTurns) {
+    for (let k = 0; k < 20; k++) {
+      const a = dice(s, 1, 8, -1), b = dice(s, 1, 8, -1);
+      const t = s.order[b]!; s.order[b] = s.order[a]!; s.order[a] = t;
+    }
+  }
+  s.orderIndex = 0;                                                             // gs+0x174
+
+  // --- Fight order (gs+0x60C): the SCN's 9 rows of 29 (row 8 = the defaults). main.c writes
+  // 0..28 into every row; the original keeps the scenario's table.
+  for (let i = 0; i < 9 * 29; i++) s.fightOrder.push(scn[FIGHT_ORDER_OFS + i]!);
+
+  // --- Cities (main.c GameInit "Rebuild city records"; owners as FUN_1003c068 sets them: a living
+  // side's capital is its own, every other city neutral)
+  const scnC = scnCities(scn);
+  const scnSlots: ScnSlot[][] = [];
+  s.cityCount = scnC.length;
+  for (let i = 0; i < scnC.length; i++) {
+    const c = scnC[i]!, city = newCity(c.x, c.y, c.name);
+    for (let j = 0; j < 8; j++) {
+      const pl = s.players[j]!;
+      if (pl.alive && c.x === pl.capital.x && c.y === pl.capital.y) { city.owner = j; break; }
+    }
+    city.defence = c.defence;                                                   // +6 (SCN +0x14)
+    city.income = c.income;                                                     // +8 (SCN +0x2A)
+    // PPC FUN_1003b9f8: type 5 (Navy) leaves every city's slots, and one pass closes the gaps
+    // (an original Erythea save: Mirea 01 04 05 0a -> 01 04 0a ff)
+    const sl = c.slots.map(t => (t === NAVY ? -1 : t));
+    for (let k = 0; k < 4; k++) {
+      if (sl[k] !== -1) continue;
+      for (let j = k; j < 3; j++) sl[j] = sl[j + 1]!;
+      sl[3] = -1;
+    }
+    city.slots = sl;                                                            // ext+0x06
+    // main.c sScnSlotStats: the SCN's turns/strength/moves travel with their slot (packed)
+    const packed: ScnSlot[] = [];
+    for (let k = 0; k < 4; k++) {
+      const t = c.slots[k]!;
+      if (t < 0 || t === NAVY) continue;
+      packed.push({ t, turns: c.turns[k]!, str: c.strength[k]!, move: c.move[k]! });
+    }
+    scnSlots.push(packed);
+    // 68k CODE_072 / PPC FUN_10048c90: defence from the filled slot count
+    city.defence = sl.filter(t => t >= 0).length >= 3 ? 2 : 1;
+    // ports: a Water (2) or Sea (9) tile among the 8 neighbours (ext+0x5A 0x08)
+    for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const) {
+      const nx = c.x + dx, ny = c.y + dy;
+      if (nx < 0 || nx >= MAP_W || ny < 0 || ny >= MAP_H) continue;
+      const tt = scn[0x710 + w.scenario.map[ny * 0xe0 + nx * 2]!]!;
+      if (tt === T.WATER || tt === T.SEA) { city.flags |= 0x08; break; }
+    }
+    s.cities.push(city);
+  }
+
+  // --- Sites (main.c GameInit "Load ruins/temples": SCN type -> sType {0,2,3,4,3,5,3})
+  const gsTypeMap = [0, 2, 3, 4, 3, 5, 3];
+  for (const r of scnSites(scn)) {
+    if (s.cities.length >= 139) break;
+    if (r.x <= 0 || r.y <= 0 || r.x >= MAP_W || r.y >= MAP_H) continue;
+    const site = newCity(r.x, r.y, r.name);
+    site.owner = 0xff;                                                          // no owner
+    site.sType = r.type >= 1 && r.type <= 6 ? gsTypeMap[r.type]! : 4;
+    site.progress = 0;                                                          // ext+0x58 (non-city)
+    s.cities.push(site);
+  }
+
+  // --- Capitals (main.c GameInit: the first city each side owns; a side without one is out)
+  for (let p = 0; p < 8; p++) {
+    const pl = s.players[p]!;
+    const ci = s.cities.findIndex((c, i) => i < s.cityCount && c.owner === p && c.sType === 0);
+    if (ci >= 0) {
+      const c = s.cities[ci]!;
+      pl.capital = { x: c.x, y: c.y }; pl.home = { x: c.x, y: c.y }; pl.nextRef = { x: c.x, y: c.y };
+    } else if (pl.alive) {
+      pl.alive = false; pl.human = false; pl.level = 0; pl.gold = 0;   // FUN_1003c368: no capital -> out
+    }
+  }
+
+  ruinsAndItems(s, w);
+  if (s.options.quickStart) quickStart(s);
+  finalizeCitySlots(s, w);
+  startingArmies(s, w, scnSlots);
+  mapFlags(s, w);
+
+  // --- Notoriety (PPC FUN_1003c368): Dice(1,8), +400 for a human side under "I am the Greatest"
+  // (main.c RollDie(8): X-1). TODO(AI): the original's AI setup FUN_1001db60 (inside FUN_10025f2c,
+  // before this) claims the neutral cities round-robin with a Dice(1,10,-1) per city; neither the
+  // remake nor the web ports it yet, so every later roll differs from the original's.
+  for (let p = 0; p < 8; p++) {
+    const pl = s.players[p]!;
+    pl.notoriety = dice(s, 1, 8, 0) + (s.greatest && pl.human ? 400 : 0);     // gs+0x1122
+  }
+
+  // --- Fog (main.c GameInit): every living side's sight around its armies
+  for (let p = 0; p < 8; p++) if (s.players[p]!.alive) fogUpdatePlayer(s, p);
+
+  // --- The first turn (main.c:36936-36970): the start player's turn start, its slot in the
+  // order taken, the banner, then the free hero offer (PPC FUN_10032a24: turn 1, free, at the
+  // capital; the name FUN_1003302c)
+  const start = s.current;
+  processStartOfTurn(s, w, start);
+  const k = s.order.indexOf(start);
+  if (k >= 0) s.orderIndex = k + 1;
+  const events: GameEvent[] = [{ type: 'turnBegins', player: start, turn: 1 }];
+  const { name, female } = pickHeroName(s, w, start);
+  s.pending = { player: start, city: capitalOf(s, start), name, female, cost: 0, initial: true };
+  events.push({ type: 'heroOffer', offer: s.pending });
+  return { state: s, events };
+}
+
+/** main.c SiteFarFromCapitals (FUN_1003956c's test): no living side's capital within distance 15. */
+function siteFar(s: GameState, site: City): boolean {
+  for (const pl of s.players) {
+    if (!pl.alive) continue;
+    if (dist(pl.home.x, pl.home.y, site.x, site.y) < 15) return false;
+  }
+  return true;
+}
+
+/** Ruins, temples and items: PPC FUN_1003956c with FUN_10038fb8 (hidden sites) and FUN_10039180
+ *  (item picks), as main.c GameInit ports it. Items come from World.items in the ITM order. */
+function ruinsAndItems(s: GameState, w: World): void {
+  const sites: number[] = [], used: boolean[] = [];
+  for (let i = 0; i < s.cities.length && i < 139; i++) {
+    const c = s.cities[i]!;
+    if (c.sType < 2) continue;
+    c.site = {
+      kind: c.sType === 2 ? SITE_TEMPLE : SITE_EMPTY,  // +0x0C
+      allyRank: 0,                                      // +0x0E
+      item: 0xff,                                       // +0x10
+      known: 0xff,                                      // +0x12
+      guardian: 0,                                      // +0x1A
+      hard: 0,                                          // +0x1C (hidden)
+      searchable: 0,                                    // +0x1D
+      visited: c.sType === 2 ? 0xff : 0,                // +0x1E
+    };
+    used.push(c.sType === 2);
+    sites.push(i);
+  }
+  const n = sites.length;
+  const p = Math.trunc(n * 2 / 10);
+  const site = (k: number): City => s.cities[sites[k]!]!;
+
+  // FUN_10038fb8: sites*3/10 random non-temple sites are hidden
+  const nHidden = Math.trunc(n * 3 / 10);
+  for (let k = 0; k < nHidden; k++) {
+    let c: City, guard = 0;
+    do { c = site(dice(s, 1, n, -1)); } while ((c.sType === 2 || c.site.hard) && ++guard < 10000);
+    c.site.hard = 1;
+    if (s.options.quests) c.site.known = 0;
+  }
+
+  // FUN_10039180(p): records 0-7 the Standards, 8-21 unique picks (special ones for 8..8+p-1)
+  const names = scnStandardNames(w.scenario.scn);
+  const pick: number[] = [];
+  s.items = [];
+  for (let r = 0; r < GAME_ITEM_COUNT; r++) {
+    const it: GameItem = { name: '', type: 0, value: 0, status: ITEM_ST_NONE, carrier: -1, x: 0, y: 0 };
+    if (r < 8) { it.name = names[r]!; it.type = ITEM_TYPE_FLAT_PLUS; it.value = 0; }
+    s.items.push(it);
+    pick.push(-1);
+  }
+  for (let r = 8; r < GAME_ITEM_COUNT; r++) {
+    let c = 0, ok = false, guard = 0;
+    while (!ok && ++guard < 20000) {
+      c = dice(s, 1, w.items.length, -1);
+      ok = !pick.slice(0, r).includes(c);
+      if (!ok) continue;
+      const sp = isSpecialItem(w.items[c]!.type, w.items[c]!.value);
+      ok = r < p + 8 ? sp : !sp;
+    }
+    pick[r] = c;
+    const it = s.items[r]!;
+    it.name = w.items[c]!.name; it.type = w.items[c]!.type; it.value = w.items[c]!.value;
+  }
+
+  // item placement: k = min(2d3+1, p); N = min(22, sites/3 + 1d5-3 + 8)
+  let k = dice(s, 2, 3, 1);
+  if (k > p) k = p;
+  let nItems = Math.trunc(n / 3) + dice(s, 1, 5, -3) + 8;
+  if (nItems > GAME_ITEM_COUNT) nItems = GAME_ITEM_COUNT;
+  for (let r = 8; r < nItems && n > 0; r++) {
+    const it = s.items[r]!;
+    const special = isSpecialItem(it.type, it.value) ? 1 : 0;
+    if (!(r < k + 8 || r >= p + 8)) continue;                   // status 0: out of the game
+    let tries = 0, si = 0, found = false;
+    do {
+      tries++;
+      si = dice(s, 1, n, -1);
+      if ((site(si).site.hard ? 1 : 0) === special) {
+        if (!used[si]) { used[si] = true; found = true; }
+        if (tries > 100) break;                                  // stays status 0
+      }
+    } while (!found);
+    if (tries < 101) {
+      const c = site(si);
+      it.status = ITEM_ST_RUIN;                                  // +0x16
+      it.carrier = sites[si]!;                                   // +0x18: the site
+      it.x = c.x; it.y = c.y;                                    // +0x1A, +0x1C
+      c.site.kind = SITE_ITEM;
+      c.site.item = r;
+    }
+  }
+
+  // fixed rewards for the other sites
+  const kFar = [SITE_SAGE, SITE_GOLD, SITE_ALLIES, SITE_SAGE, SITE_GOLD];
+  const kNear = [SITE_SAGE, SITE_GOLD, SITE_ALLIES];
+  const kHard = [SITE_ALLIES, SITE_ALLIES, SITE_GOLD];
+  for (let q = 0; q < n; q++) {
+    if (used[q]) continue;
+    const c = site(q);
+    if (!c.site.hard) c.site.kind = siteFar(s, c) ? kFar[dice(s, 1, 5, -1)]! : kNear[dice(s, 1, 3, -1)]!;
+    else c.site.kind = kHard[dice(s, 1, 3, -1)]!;
+    used[q] = true;
+  }
+
+  // guardians and ally ranks (FUN_10038d8c's lists, resolved at search time)
+  for (let q = 0; q < n; q++) {
+    const c = site(q);
+    if (c.sType === 2) continue;                                 // temple: none
+    if (c.site.kind === SITE_ALLIES) {
+      if (!c.site.hard) {
+        if (siteFar(s, c)) c.site.allyRank = 3 + dice(s, 1, 3, 0);
+        else { dice(s, 1, 2, -1); c.site.allyRank = 0xff; }
+      } else c.site.allyRank = dice(s, 1, 4, -1);
+    } else c.site.guardian = dice(s, 1, 9, 0);
+    c.site.searchable = 1;
+  }
+}
+
+/** main.c AssignCityOwner (PPC FUN_1004f438): the owner, its tiles' owner nibble, no production. */
+function assignCityOwner(s: GameState, ci: number, owner: number): void {
+  const c = s.cities[ci]!;
+  c.owner = owner;
+  for (let dy = 0; dy < 2; dy++)
+    for (let dx = 0; dx < 2; dx++) {
+      const tx = c.x + dx, ty = c.y + dy;
+      if (tx >= 0 && tx < MAP_W && ty >= 0 && ty < MAP_H) s.tileFlags[ty * MAP_W + tx] = (s.tileFlags[ty * MAP_W + tx]! & 0xf0) | (owner & 0x0f);
+    }
+  c.production = -1; c.progress = 0;                             // ext+0x02, ext+0x58
+  // (vectoring is not modelled in M2: ext+0x3E and the vectors aimed at the city)
+}
+
+/** Quick Start (main.c GameInit; PPC FUN_1003c068): every neutral city is handed out round-robin,
+ *  each side taking the neutral city nearest (FUN_1002bf64: truncated distance, first index on a
+ *  tie) to its capital or, Dice(1,10,-1) < 5, to the city it took last. */
+function quickStart(s: GameState): void {
+  const from = s.players.map(pl => ({ ...pl.capital }));
+  if (!s.players.some(pl => pl.alive)) return;
+  let p = 0, guard = 0;
+  while (!s.players[p]!.alive) p = (p + 1) % 8;
+  for (;;) {
+    let best = -1, bestD = 1000;
+    for (let ci = 0; ci < s.cityCount; ci++) {
+      const c = s.cities[ci]!;
+      if (c.owner !== NEUTRAL) continue;
+      const d = dist(from[p]!.x, from[p]!.y, c.x, c.y);
+      if (d < bestD) { bestD = d; best = ci; }
+    }
+    if (best < 0 || ++guard > 200) break;
+    assignCityOwner(s, best, p);
+    if (dice(s, 1, 10, -1) < 5) from[p] = { ...s.players[p]!.capital };
+    else from[p] = { x: s.cities[best]!.x, y: s.cities[best]!.y };
+    do { p = (p + 1) % 8; } while (!s.players[p]!.alive);
+  }
+}
+
+/** main.c FinalizeCitySlots + InitCitySlotStatsBase + JitterCitySlotStats (PPC FUN_1003b9f8): each
+ *  filled slot takes its type's strength, turns, cost and moves (FUN_10049628), the slots are
+ *  sorted stably by |stat 4| (FUN_100496c8), and every filled slot is jittered with Dice(1,100). */
+function finalizeCitySlots(s: GameState, w: World): void {
+  const st = (t: number, k: number) => w.units[t]!.stats[k]!;
+  for (let ci = 0; ci < s.cityCount; ci++) {
+    const c = s.cities[ci]!;
+    // InitCitySlotStatsBase / SetCitySlotBase: (unsigned char)UnitStatLE
+    for (let k = 0; k < 4; k++) {
+      const t = c.slots[k]!;
+      if (t < 0) { c.slotStrength[k] = c.slotTurns[k] = c.slotCost[k] = c.slotMove[k] = 0; continue; }
+      c.slotStrength[k] = st(t, S.STRENGTH) & 0xff;               // ext+0x44
+      c.slotTurns[k] = st(t, S.TURNS) & 0xff;                     // ext+0x40
+      c.slotCost[k] = (st(t, S.COST) << 24) >> 24;                // ext+0x4C (signed byte)
+      c.slotMove[k] = st(t, S.MOVE) & 0xff;                       // ext+0x48
+    }
+    // FUN_100496c8: stable insertion sort of the filled slots by |stat 4|; the stats travel along
+    let n = 0;
+    while (n < 4 && c.slots[n]! >= 0) n++;
+    const order = Array.from({ length: n }, (_, k) => k);
+    for (let k = 1; k < n; k++) {
+      const key = order[k]!, kc = Math.abs(st(c.slots[key]!, S.PRICE));
+      let j = k - 1;
+      while (j >= 0 && Math.abs(st(c.slots[order[j]!]!, S.PRICE)) > kc) { order[j + 1] = order[j]!; j--; }
+      order[j + 1] = key;
+    }
+    const perm = <T>(a: T[]): T[] => [...order.map(k => a[k]!), ...a.slice(n)];
+    c.slots = perm(c.slots); c.slotStrength = perm(c.slotStrength); c.slotTurns = perm(c.slotTurns);
+    c.slotCost = perm(c.slotCost); c.slotMove = perm(c.slotMove);
+  }
+  // JitterCitySlotStats (FUN_1003b9f8's last pass; R = Dice(1,100))
+  const d100 = () => dice(s, 1, 100, 0);
+  for (let ci = 0; ci < s.cityCount; ci++) {
+    const c = s.cities[ci]!;
+    for (let k = 0; k < 4; k++) {
+      if (c.slots[k]! < 0) break;
+      let v: number;
+      if (d100() < 10) {
+        v = c.slotStrength[k]!;
+        if (d100() < 60) { v++; if (v > 9) v = 9; } else { v--; if (v < 2) v = 1; }
+        c.slotStrength[k] = v;
+      }
+      if (d100() < 20) {
+        const r = d100();
+        v = c.slotMove[k]!;
+        if (r < 10) v += 4;
+        else if (r < 60) v += 2;
+        else if (r < 95) { v -= 2; if (v < 3) v = 2; }
+        else { v -= 4; if (v < 3) v = 2; }
+        c.slotMove[k] = v;
+      }
+      if (c.slotMove[k]! < 6) c.slotMove[k] = 6;
+      if (d100() < 10) {
+        const cost = c.slotCost[k]!;
+        c.slotCost[k] = (((d100() < 60) ? cost - Math.trunc(cost / 4) : cost + Math.trunc(cost / 4)) << 24) >> 24;
+      }
+      if (d100() < 10) {
+        v = c.slotTurns[k]!;
+        if (d100() < 60) { v--; if (v < 2) v = 1; } else v++;
+        c.slotTurns[k] = v;
+      }
+    }
+  }
+}
+
+/** main.c BestCitySlotType (68k CODE_117 FUN_00000db4, weight set 3) over the SCN's own slot
+ *  stats: 10*min(str,9) + 5*(10 - min(turns,10)) + move/2, +1 turn below strength 3, slots 3..0,
+ *  strict '>'. -1: none. */
+function bestCitySlotType(slots: ScnSlot[]): number {
+  let best = 0, type = -1;
+  for (let k = 3; k >= 0; k--) {
+    const sl = slots[k];
+    if (!sl || sl.t >= 29) continue;
+    let { turns, str } = sl;
+    if (str > 9) str = 9;
+    if (str < 3) turns++;
+    if (turns > 10) turns = 10;
+    const score = str * 10 + 5 * (10 - turns) + Math.trunc(sl.move / 2);
+    if (score > best) { best = score; type = sl.t; }
+  }
+  return type;
+}
+
+/** One record of `count` units of `type` on the city's anchor tile, with the stats the original's
+ *  FUN_1004a5f0 gives (main.c SpawnCityUnits + RefreshInitialArmyStats + StartingUnitsFromSlots):
+ *  the slot's strength (+2, cap 9, with the current side's flag gs+0xf0) and moves, the slot upkeep.
+ *  A side's units start with 0 current moves (FUN_1002cae8); neutral ones with their moves,
+ *  fortified (+0x2D = 3). */
+function spawnCityUnits(s: GameState, w: World, ci: number, owner: number, type: number, count: number): void {
+  if (s.armies.length >= 100) return;
+  const c = s.cities[ci]!, a = newArmy();
+  count = Math.max(1, Math.min(4, count));
+  a.x = c.x; a.y = c.y;
+  a.owner = owner; a.originOwner = owner;                        // +0x15, +0x2F
+  a.sprite = w.units[type]?.id ?? type;                          // +0x14
+  let str = citySlotStat(s, w, ci, type, 0);
+  if (techFlag(w, s.current)) { str += 2; if (str > 9) str = 9; }
+  const mv = citySlotStat(s, w, ci, type, 3);
+  for (let k = 0; k < count; k++) {
+    a.types[k] = type;
+    a.baseMove[k] = mv;
+    a.strength[k] = str;
+    a.upkeep[k] = slotUpkeep(s, w, ci, type);
+  }
+  recalcArmyStrength(a);
+  if (owner === NEUTRAL) { a.mp = typeStat(w, type, 3); a.fortify = 3; }   // RefreshInitialArmyStats: min type moves
+  else a.mp = 0;
+  s.armies.push(a);
+}
+
+/** main.c GameInit's garrisons and starting armies (68k FUN_00000be0 / PPC FUN_1002cbbc), with
+ *  the stats RefreshInitialArmyStats and StartingUnitsFromSlots give them once the slots are
+ *  final. Records: the neutral garrisons in city order, then one per living side's capital,
+ *  then (Quick Start) the handed-out cities. */
+function startingArmies(s: GameState, w: World, scnSlots: ScnSlot[][]): void {
+  const neutral = s.options.neutral;                             // gs+0x11A
+  for (let i = 0; i < s.cityCount && s.armies.length < 100; i++) {
+    const c = s.cities[i]!;
+    if (c.owner >= 0 && c.owner < 8) continue;
+    if (s.armies.some(a => a.x === c.x && a.y === c.y)) continue;
+    if (neutral >= 1) {
+      // PPC FUN_1002cbbc: mode = min(Dice(1,4, n-2), 3) picks FUN_1001e794's weights, then
+      // gs+0x128 ? Dice(1,4) : 1 units. (main.c skips the mode roll and always scores with
+      // weight set 3; the original's chooser is the AI's, not ported yet.)
+      dice(s, 1, 4, neutral - 2);
+      const count = s.options.quickStart ? dice(s, 1, 4, 0) : 1;
+      const t = bestCitySlotType(scnSlots[i]!);
+      if (t >= 0) { spawnCityUnits(s, w, i, NEUTRAL, t, count); continue; }
+    }
+    // Average: one strength-1 unit of standard type 0x0B, fortified (FUN_1002cbbc)
+    const a = newArmy();
+    a.x = c.x; a.y = c.y;
+    a.owner = NEUTRAL; a.originOwner = NEUTRAL;
+    a.sprite = w.units[SCOUTS]?.id ?? SCOUTS;
+    a.types[0] = SCOUTS;
+    a.baseMove[0] = typeStat(w, SCOUTS, 3) || 10;
+    a.strength[0] = typeStat(w, SCOUTS, 0) || 3;
+    recalcArmyStrength(a);
+    a.mp = a.baseMove[0]!;      // GameInit's 20, overwritten by RefreshInitialArmyStats (min moves)
+    a.fortify = 3;              // +0x2D: garrisons are fortified
+    s.armies.push(a);
+  }
+
+  // one starting unit per living side, at its capital (Dice(1,4) of them with Quick Start)
+  for (let p = 0; p < 8 && s.armies.length < 100; p++) {
+    const pl = s.players[p]!;
+    if (!pl.alive) continue;
+    const ci = s.cities.findIndex((c, i) => i < s.cityCount && i < 99 && c.x === pl.home.x && c.y === pl.home.y && c.owner === p);
+    if (ci < 0) continue;
+    let t = bestCitySlotType(scnSlots[ci]!);
+    if (t < 0) t = scnSlots[ci]![0]?.t ?? 0;
+    spawnCityUnits(s, w, ci, p, t, s.options.quickStart ? dice(s, 1, 4, 0) : 1);
+  }
+
+  if (s.options.quickStart) {
+    for (let ci = 0; ci < s.cityCount && s.armies.length < 100; ci++) {
+      const c = s.cities[ci]!;
+      if (c.owner < 0 || c.owner >= 8) continue;
+      if (s.armies.some(a => a.x === c.x && a.y === c.y)) continue;   // the capital, done above
+      let t = bestCitySlotType(scnSlots[ci]!);
+      if (t < 0) { t = scnSlots[ci]![0]?.t ?? 0; if (t < 0 || t >= 29) t = 0; }
+      spawnCityUnits(s, w, ci, c.owner, t, dice(s, 1, 4, 0));
+    }
+  }
+}
+
+/** main.c GameInit's map passes: the MAP owner byte and RD byte with the army (0x10), tower
+ *  (0x20) and city-defended (RD 0x40) bits cleared; every city and site's tiles stamped with its
+ *  owner nibble; every army's tile with its owner and 0x10. (FUN_1003956c also clears byte+1 0x40
+ *  on each site tile.) */
+function mapFlags(s: GameState, w: World): void {
+  for (let y = 0; y < MAP_H; y++)
+    for (let x = 0; x < MAP_W; x++) {
+      s.tileFlags[y * MAP_W + x] = tileByte1(w.scenario, x, y) & 0xcf;
+      s.roadFlags[y * MAP_W + x] = w.scenario.roads[y * MAP_W + x]! & 0xbf;
+    }
+  for (const c of s.cities) {
+    const nib = c.owner >= 0 && c.owner < 8 ? c.owner : 0x0f;
+    const n = c.sType < 2 ? 2 : 1;
+    for (let dy = 0; dy < n; dy++)
+      for (let dx = 0; dx < n; dx++) {
+        const tx = c.x + dx, ty = c.y + dy;
+        if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) continue;
+        const o = ty * MAP_W + tx;
+        s.tileFlags[o] = (s.tileFlags[o]! & 0xf0) | nib;
+        if (c.sType >= 2) s.tileFlags[o] = s.tileFlags[o]! & ~0x40;
+      }
+  }
+  for (const a of s.armies) {
+    if (a.types[0] === EMPTY) continue;
+    if (a.x < 0 || a.y < 0 || a.x >= MAP_W || a.y >= MAP_H) continue;
+    const o = a.y * MAP_W + a.x;
+    s.tileFlags[o] = (s.tileFlags[o]! & 0xe0) | 0x10 | (a.owner < 8 ? a.owner : 0x0f);
+  }
+}
