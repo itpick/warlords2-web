@@ -10,6 +10,7 @@ const emptyState = (): GameState => ({
   options: newSetup({ sides: [] }, 0).options, greatest: false, players: [], cities: [], cityCount: 0, armies: [],
   tileFlags: new Uint8Array(112 * 156), roadFlags: new Uint8Array(112 * 156),
   fogExplored: new Uint8Array(8 * 2184), fogVisible: new Uint8Array(8 * 2184), items: [], fightOrder: [], pending: null, diplomacy: new Uint8Array(64), pathCache: [], hillPool: [], over: null,
+  tiles: new Uint8Array(112 * 156), decision: null, lastAttTypes: [0, 0, 0, 0, 0, 0, 0, 0],
 });
 
 // The probe replaces whatever 'nextGroup' handler a later task registers; put it back afterwards.

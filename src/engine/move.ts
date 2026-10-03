@@ -6,7 +6,8 @@
 // (boatsDeferred), a naval stack does not move (boatsDeferred), and the attack an adjacent click
 // or step key starts is reported (attackDeferred) instead of fought. A path never attacks.
 import type { World } from '../data/world';
-import { MAP_W, MAP_H, T, terrainType, tileIndex } from '../data/scenario';
+import { MAP_W, MAP_H, T } from '../data/scenario';
+import { terrainAt, tileAt } from './terrain';
 import { HERO, S } from '../data/units';
 import type { GameState, PathCacheEntry, Point } from './state';
 import type { GameEvent } from './commands';
@@ -90,18 +91,18 @@ function moversMinMP(s: GameState, m: PathMode): number {
   return mp === 999 ? 0 : mp;
 }
 
-function terr(w: World, x: number, y: number): number {
-  return terrainType(w.scenario, x, y);   // main.c GetTerrainType (types > 11 read as plains)
+function terr(s: Pick<GameState, 'tiles'>, w: World, x: number, y: number): number {
+  return terrainAt(s, w, x, y);   // main.c GetTerrainType (types > 11 read as plains)
 }
 
 /** main.c CityIsCoastal (PPC FUN_10042a24): a bridge/water/shore tile in the ring around the 2x2. */
-function cityIsCoastal(w: World, cx: number, cy: number): boolean {
+function cityIsCoastal(s: GameState, w: World, cx: number, cy: number): boolean {
   for (let dy = -1; dy <= 2; dy++)
     for (let dx = -1; dx <= 2; dx++) {
       if (dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1) continue;
       const x = cx + dx, y = cy + dy;
       if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue;
-      const t = terr(w, x, y);
+      const t = terr(s, w, x, y);
       if (t === T.BRIDGE || t === T.WATER || t === T.SHORE) return true;
     }
   return false;
@@ -129,7 +130,7 @@ export function buildFlagGrid(s: GameState, w: World, m: PathMode): Uint8Array {
   const human = me >= 0 && me < 8 && s.players[me]!.human;
   for (let y = 0; y < MAP_H; y++)
     for (let x = 0; x < MAP_W; x++) {
-      let type = w.scenario.scn[0x710 + tileIndex(w.scenario, x, y)]!;
+      let type = w.scenario.scn[0x710 + tileAt(s, x, y)]!;
       const road = (w.scenario.roads[y * 112 + x]! & 0x1f) !== 0;
       if (type > 11) type = 7;
       let c = road ? 1 : TERRAIN_COST[type]!;
@@ -143,7 +144,7 @@ export function buildFlagGrid(s: GameState, w: World, m: PathMode): Uint8Array {
     const ct = s.cities[ci]!;
     if (ct.sType >= 2) continue;                                   // ruin / temple
     const owner = ct.owner, neutral = owner < 0 || owner > 7;
-    const coastal = cityIsCoastal(w, ct.x, ct.y);
+    const coastal = cityIsCoastal(s, w, ct.x, ct.y);
     for (let dy = 0; dy <= 1; dy++)
       for (let dx = 0; dx <= 1; dx++) {
         const x = ct.x + dx, y = ct.y + dy;
@@ -213,10 +214,10 @@ function relaxCost(sr: Search, fc: number, fn: number, nbrIsSrc: boolean): numbe
 }
 
 /** main.c PathSetPenalty (FUN_10042ee4): 30 near (< 10 tiles), 10 far, 20 to water/shore. */
-function setPenalty(sr: Search, w: World, src: Point, dst: Point): void {
+function setPenalty(sr: Search, s: GameState, w: World, src: Point, dst: Point): void {
   sr.penalty = 0;
   if (sr.m.mode === PMODE_GROUND) {
-    const ddx = dst.x - src.x, ddy = dst.y - src.y, dt = terr(w, dst.x, dst.y);
+    const ddx = dst.x - src.x, ddy = dst.y - src.y, dt = terr(s, w, dst.x, dst.y);
     sr.penalty = ddx * ddx + ddy * ddy < 100 ? 30 : 10;
     if (dt === T.WATER || dt === T.SHORE) sr.penalty = 20;
   }
@@ -402,7 +403,7 @@ function wavefront(s: GameState, w: World, m: PathMode, src: Point, dst: Point):
   if (dist > 14) for (let k = 1; k < PATH_CACHE_N; k++) if ((hit = cacheHit(s, k, m, src, dst))) return hit;
   const ddx = dst.x - src.x, ddy = dst.y - src.y;
   if (ddx >= -1 && ddx <= 1 && ddy >= -1 && ddy <= 1) {
-    const ts = terr(w, src.x, src.y), td = terr(w, dst.x, dst.y);
+    const ts = terr(s, w, src.x, src.y), td = terr(s, w, dst.x, dst.y);
     let ok = true;
     if (m.mode !== PMODE_FLYING) {
       const wet = (t: number) => (t === T.WATER || t === T.SHORE ? 1 : 0);
@@ -412,7 +413,7 @@ function wavefront(s: GameState, w: World, m: PathMode, src: Point, dst: Point):
     if (ok) return [dirFromDelta(ddx, ddy)];
   }
   const sr: Search = { g, m, cost: new Int16Array(MAP_W * MAP_H), radius: 0, penalty: 0 };
-  setPenalty(sr, w, src, dst);
+  setPenalty(sr, s, w, src, dst);
   if (!pathSearch(s, sr, src, dst, 0) && !pathSearch(s, sr, src, dst, 1)) return null;
   const dirs = pathTrace(sr, src, dst, PATH_MAX_STEPS - 1);
   cacheStore(s, m, dirs, dist, src, dst);
@@ -447,7 +448,7 @@ export function previewPath(s: GameState, w: World, movers: number[], dst: Point
   const m = pathBuildStack(s, w, movers);
   if (m.movers.length === 0) return null;
   const sr: Search = { g: buildFlagGrid(s, w, m), m, cost: new Int16Array(MAP_W * MAP_H), radius: 0, penalty: 0 };
-  setPenalty(sr, w, src, dst);
+  setPenalty(sr, s, w, src, dst);
   if (!pathSearch(s, sr, src, dst, 0) && !pathSearch(s, sr, src, dst, 1)) return null;
   const dirs = pathTrace(sr, src, dst, PATH_MAX_STEPS - 1);
   const steps = dirsToSteps(src, dirs), cum: number[] = [], trans = { v: 0 };
@@ -487,7 +488,7 @@ function roadAt(w: World, x: number, y: number): boolean {
  *  temple or an unsearched ruin, or with a city, a foreign army or a road in the 3x3 around it. */
 function oneMPUseful(s: GameState, w: World, m: PathMode, mp: number, x: number, y: number): boolean {
   if (mp !== 1) return false;
-  if (terr(w, x, y) === T.RUIN) {
+  if (terr(s, w, x, y) === T.RUIN) {
     const n = Math.min(s.cities.length, 139);
     for (let ci = 0; ci < n; ci++) {
       const st = s.cities[ci]!;
@@ -500,7 +501,7 @@ function oneMPUseful(s: GameState, w: World, m: PathMode, mp: number, x: number,
   for (let ix = x - 1; ix <= x + 1; ix++)
     for (let iy = y - 1; iy <= y + 1; iy++) {
       if (ix < 0 || iy < 0 || ix >= 112 || iy >= 156) continue;
-      if (terr(w, ix, iy) === T.CITY) return true;
+      if (terr(s, w, ix, iy) === T.CITY) return true;
       const n = Math.min(s.armies.length, 100);
       for (let i = 0; i < n; i++) {
         const a = s.armies[i]!;
@@ -662,7 +663,7 @@ export function isAdjacentAttackTarget(s: GameState, armyIdx: number, tx: number
 function directAttack(s: GameState, w: World, movers: number[], to: Point, ev: GameEvent[]): void {
   const m = pathBuildStack(s, w, movers);
   if (m.movers.length === 0) return;
-  const type = terr(w, to.x, to.y);
+  const type = terr(s, w, to.x, to.y);
   if (m.mode !== PMODE_FLYING && TERRAIN_COST[type]! < 1 && !roadAt(w, to.x, to.y)) {
     ev.push({ type: 'moveRefused', reason: 'noPath' });                // FUN_10093928 beep
     return;

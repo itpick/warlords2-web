@@ -180,6 +180,7 @@ export function addAlliesToStack(s: GameState, w: World, armyIdx: number, type: 
     dst.strength[ds] = hp;                                // +0x1E+k
     dst.upkeep[ds] = 0;                                   // +0x22+k
     dst.xp[ds] = 0;                                       // +0x26+k
+    dst.medals[ds] = 0;
     if (ds === 0) { dst.sprite = w.units[type]?.id ?? type; dst.mp = mv; }   // FUN_10053838: cur = moves
     recalcArmyStrength(dst);
     const o = y * MAP_W + x;

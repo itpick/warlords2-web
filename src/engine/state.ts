@@ -28,6 +28,7 @@ export interface Army {
   heroLevel: number;                 // +0x31
   orders: number;                    // +0x32 (1 = has a stored destination)
   dest: Point;                       // +0x34/+0x36, -1/-1 = none
+  medals: number[];                  // +0x38/+0x39 nibbles per slot (main.c GetMedals), 0..4
   items: number[];                   // +0x3A[4]
   visited: boolean;                  // sArmyVisited / the original's unit flag 0x200 (Next Group)
   /** +0x11: the group tag (main.c StackCommitGroups writes 1..8, 0 = no group); records on a tile
@@ -50,6 +51,7 @@ export interface City {
   slotStrength: number[];            // ext+0x44[4]
   slotMove: number[];                // ext+0x48[4]
   slotCost: number[];                // ext+0x4C[4]
+  attackedBy: number;                // ext+0x50 (the original's city+0x30): bit p = side p attacked it (FUN_1002d93c)
   production: number;                // ext+0x02 unit type, -1 idle
   progress: number;                  // ext+0x58 turns left
   flags: number;                     // ext+0x5A: 0x08 port, 0x10 tower, 0x20 temple
@@ -77,6 +79,11 @@ export interface PathCacheEntry { state: number; mode: number; flags: number; sx
 
 export type HeroOffer = { player: number; city: number; name: string; female: boolean; cost: number; initial: boolean };
 
+/** What the engine waits for besides the hero offer (answerTreaty / answerVictory). */
+export type Decision =
+  | { kind: 'treaty'; armies: number[]; to: Point; owner: number }
+  | { kind: 'victory'; city: number; who: string; lines: [number, number]; enabled: boolean[]; def: number };
+
 export interface GameItem { name: string; type: number; value: number; status: number; carrier: number; x: number; y: number }
 
 export interface GameState extends RngState {
@@ -92,12 +99,15 @@ export interface GameState extends RngState {
   cityCount: number;                 // number of real cities (Erythea 80)
   armies: Army[];                    // <= 100 records
   tileFlags: Uint8Array;             // MAP byte 1 per tile (owner nibble, 0x10 army, 0x20, 0x80 anchor)
+  tiles: Uint8Array;                 // MAP byte 0 per tile (112 wide): Raze changes it
   roadFlags: Uint8Array;             // RD byte per tile (bits 5-7; bits 0-4 never change)
   fogExplored: Uint8Array;           // 8 x 2184 bytes (main.c:1315 FogSetBit layout)
   fogVisible: Uint8Array;            // 8 x 2184 bytes
   items: GameItem[];                 // gs+0xD12, 22 records
   fightOrder: number[];              // gs+0x60C = SCN+0x60B, 9 rows x 29 (row 8 = defaults); lower fights first
+  lastAttTypes: number[];            // 0x40850028: the last battle's attackers' types in fight order (8)
   pending: HeroOffer | null;         // a decision the engine waits for (answerHero)
+  decision: Decision | null;         // the treaty question / the Victory choice
   /** gs+0x1582: 8x8 diplomacy bytes (bits 0-1 the effective state: 0 Peace, 1 Hostile, 2 War;
    *  bits 2-3 the proposed one). main.c:8240: all Peace with Diplomacy on, else all War. */
   diplomacy: Uint8Array;

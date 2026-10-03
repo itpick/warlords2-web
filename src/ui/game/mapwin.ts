@@ -9,7 +9,8 @@ import { rect, type Rect } from '../../gfx/bitmap';
 import { docFrame, drawDocWindow, drawGrowBox, drawScrollBar } from '../../gfx/chrome';
 import { PATH_RING, PATH_RING_CROSSED } from '../../gfx/art';
 import { drawArmyGhost, drawArmySprite, drawKeyed, drawPortAnchor, drawSmallShield, armySheet } from '../../gfx/sprites';
-import { MAP_H, MAP_W, TILE, T, roadTile, terrainType, tileIndex } from '../../data/scenario';
+import { MAP_H, MAP_W, TILE, T, roadTile } from '../../data/scenario';
+import { terrainAt, tileAt } from '../../engine/terrain';
 import { HERO } from '../../data/units';
 import { EMPTY } from '../../engine/armies';
 import { ARMY_EMBARKED_BIT, unitNaval } from '../../engine/move';
@@ -57,7 +58,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
   // --- terrain (main.c:8512): PICT 30022 tiles 0-95, 30023 tiles 96-191, srcCopy
   for (let ty = vy; ty < vy + tilesHigh && ty < MAP_H; ty++)
     for (let tx = vx; tx < vx + tilesWide && tx < MAP_W; tx++) {
-      const idx = tileIndex(sc, tx, ty), local = idx % TERRAIN_TILES_PER_SHEET;
+      const idx = tileAt(s, tx, ty), local = idx % TERRAIN_TILES_PER_SHEET;
       const sx = (local % TERRAIN_COLS) * TILE, sy = Math.trunc(local / TERRAIN_COLS) * TILE;
       const d = at(tx, ty);
       p.copyBits(p.pictures(idx < TERRAIN_TILES_PER_SHEET ? 30022 : 30023), rect(sx, sy, sx + TILE, sy + TILE),
@@ -123,7 +124,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
     }
     // a naval record off the water is not drawn (water, shore, sea)
     if (a.types.some(t => t !== EMPTY && unitNaval(w, t))) {
-      const tt = terrainType(sc, a.x, a.y);
+      const tt = terrainAt(s, w, a.x, a.y);
       if (tt !== T.WATER && tt !== T.SEA && tt !== T.SHORE) return;
     }
     const d = at(a.x, a.y);

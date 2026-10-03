@@ -6,7 +6,8 @@
 // Hidden Map every tile is known anyway).
 import type { Assets } from '../../data/assets';
 import type { World } from '../../data/world';
-import { MAP_H, MAP_W, tileIndex } from '../../data/scenario';
+import { MAP_H, MAP_W } from '../../data/scenario';
+import { scenarioTiles } from '../../engine/terrain';
 import { Clut } from '../../gfx/clut';
 import type { Port } from '../../gfx/port';
 import { rect, type Rect } from '../../gfx/bitmap';
@@ -22,8 +23,8 @@ const WATER = 5, PLACEHOLDER = 15, WHITE = 0;          // pltt 1000 indices
 const HILL_FIRST = 80, HILL_LAST = 95;                 // hill/mountain tile indices
 
 /** True for tiles whose overview pixels come from the hill pool (no road, tile index 80..95). */
-export function isHillTile(w: World, x: number, y: number): boolean {
-  const idx = tileIndex(w.scenario, x, y);
+export function isHillTile(w: World, x: number, y: number, tiles: Uint8Array = scenarioTiles(w.scenario)): boolean {
+  const idx = tiles[y * MAP_W + x]!;
   return (w.scenario.roads[y * MAP_W + x]! & 0x1f) === 0 && idx >= HILL_FIRST && idx <= HILL_LAST;
 }
 
@@ -34,7 +35,7 @@ export function isHillTile(w: World, x: number, y: number): boolean {
  *  15 (an explicit magenta placeholder in pltt 1000) shows as device entry 0, white. Hill and
  *  mountain tiles take the values of `hillPool` (GameState.hillPool: the engine rolls it, this
  *  never touches the RNG) in order; the 4th read can land one past the pool (0, white). */
-export function buildOverviewBase(a: Assets, w: World, hillPool: readonly number[]): Uint8Array {
+export function buildOverviewBase(a: Assets, w: World, hillPool: readonly number[], tiles: Uint8Array = scenarioTiles(w.scenario)): Uint8Array {
   const out = new Uint8Array(OV_W * OV_H);
   const clut = new Clut(a.pal), ocean = a.pict(1012);
   for (let y = 0; y < OV_H; y++) for (let x = 0; x < OV_W; x++) {
@@ -47,7 +48,7 @@ export function buildOverviewBase(a: Assets, w: World, hillPool: readonly number
   let c = 0;
   for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
     const rd = sc.roads[y * MAP_W + x]! & 0x1f;
-    const idx = rd ? rd - 1 : tileIndex(sc, x, y);
+    const idx = rd ? rd - 1 : tiles[y * MAP_W + x]!;
     const hill = !rd && idx >= HILL_FIRST && idx <= HILL_LAST;
     for (let q = 0; q < 4; q++) {
       let col: number;
@@ -65,14 +66,17 @@ export function buildOverviewBase(a: Assets, w: World, hillPool: readonly number
   return out;
 }
 
-const baseCache = new WeakMap<World, { pool: number[]; base: Uint8Array }>();
-/** The base for a world and pool, built once (it never changes in M2; razing is milestone 3).
- *  The state is a new object after every command, so the pool is compared by value. */
-function overviewBase(a: Assets, w: World, hillPool: readonly number[]): Uint8Array {
+const baseCache = new WeakMap<World, { pool: number[]; tiles: Uint8Array; base: Uint8Array }>();
+/** The base for a world and pool, built once (it never changes in M2; a razed city rebuilds it
+ *  (PPC FUN_10064498 repaints only the changed tiles; ruin tiles are not hill tiles, so the pool
+ *  is read the same way and the rebuild equals the repaint)).
+ *  The state is a new object after every command, so the pool and the tiles are compared by value. */
+function overviewBase(a: Assets, w: World, hillPool: readonly number[], tiles: Uint8Array): Uint8Array {
   const c = baseCache.get(w);
-  if (c && c.pool.length === hillPool.length && c.pool.every((v, i) => v === hillPool[i])) return c.base;
-  const base = buildOverviewBase(a, w, hillPool);
-  baseCache.set(w, { pool: [...hillPool], base });
+  if (c && c.pool.length === hillPool.length && c.pool.every((v, i) => v === hillPool[i])
+      && c.tiles.length === tiles.length && c.tiles.every((v, i) => v === tiles[i])) return c.base;
+  const base = buildOverviewBase(a, w, hillPool, tiles);
+  baseCache.set(w, { pool: [...hillPool], tiles: tiles.slice(), base });
   return base;
 }
 
@@ -88,7 +92,7 @@ export type OverviewMode = 'window' | 'dialog' | 'cityPane';
  *  - cityPane (flags 0: city Production/Vectoring): the 10x10 selection shield on each of the
  *    current side's cities (main.c ShowCityWindow after DrawOverviewTo). */
 export function drawOverview(p: Port, ctl: GameController, left: number, top: number, mode: OverviewMode): void {
-  const s = ctl.state, base = overviewBase(ctl.a, ctl.w, s.hillPool);
+  const s = ctl.state, base = overviewBase(ctl.a, ctl.w, s.hillPool, s.tiles);
   for (let y = 0; y < OV_H; y++) for (let x = 0; x < OV_W; x++) p.setCPixel(left + x, top + y, base[y * OV_W + x]!);
   const onMap = (x: number, y: number) => x >= 0 && x < MAP_W && y >= 0 && y < MAP_H;
   const white = p.clut.color2Index([255, 255, 255]), savedFore = p.foreColorIndex();

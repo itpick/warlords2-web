@@ -1,7 +1,8 @@
 // The map cursor: what a click on a tile would do, as the original decides it before every click
 // (PPC FUN_1003b4a4(x, y, 1); 68k CODE_046 FUN_00000436's switch dispatches on it). The view
 // shows crsr 1000 + type, set only when the id changes (PPC FUN_10083144; main.c SetCrsrId).
-import { MAP_H, MAP_W, T, terrainType } from '../../data/scenario';
+import { MAP_H, MAP_W, T } from '../../data/scenario';
+import { terrainAt } from '../../engine/terrain';
 import { EMPTY } from '../../engine/armies';
 import { fogBit } from '../../engine/fog';
 import { ARMY_EMBARKED_BIT, PMODE_FLYING, PMODE_GROUND, pathBuildStack } from '../../engine/move';
@@ -33,7 +34,7 @@ export function mapCursorType(ctl: GameController, tile: Point, mods: Mods): num
   const s = ctl.state, w = ctl.w, cur = s.current, tx = tile.x, ty = tile.y;
   if (cur < 0 || cur > 7 || !s.players[cur]!.human) return Cur.None;
   if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) return Cur.None;
-  const terr = terrainType(w.scenario, tx, ty), isCity = terr === T.CITY;
+  const terr = terrainAt(s, w, tx, ty), isCity = terr === T.CITY;
   const n = Math.min(s.armies.length, 100);
   let armyBit = false, owner = 15;
   for (let i = 0; i < n; i++) {
@@ -55,7 +56,7 @@ export function mapCursorType(ctl: GameController, tile: Point, mods: Mods): num
     let r = 0;
     while ((r + 1) * (r + 1) <= d2) r++;            // FUN_1000a884: (int)sqrt
     dist = r;
-    selTerr = terrainType(w.scenario, sel.x, sel.y);
+    selTerr = terrainAt(s, w, sel.x, sel.y);
     embarked = (sel.status & ARMY_EMBARKED_BIT) !== 0;
     mode = pathBuildStack(s, w, ctl.selectedArmies()).mode;
   }

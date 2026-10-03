@@ -7,7 +7,7 @@ import type { Port } from '../../gfx/port';
 import { rect, type Rect } from '../../gfx/bitmap';
 import { drawFloatWindow, floatFrame } from '../../gfx/chrome';
 import { drawT3DBevel, drawT3DDisabledFace } from '../../gfx/controls';
-import { terrainType } from '../../data/scenario';
+import { terrainAt } from '../../engine/terrain';
 import { HERO } from '../../data/units';
 import { hasDestination, movableArmyRemains, pathStepsRemain } from '../../engine/stack';
 import type { Win } from '../wm';
@@ -91,7 +91,7 @@ export function buttonEnabled(ctl: GameController, i: number): boolean {
       const a = s.armies[sl.army];
       if (!a || !sl.selected || a.types[0] !== HERO) continue;
       for (const c of s.cities)
-        if (c.sType >= 2 && c.x === lead.x && c.y === lead.y && terrainType(ctl.w.scenario, lead.x, lead.y) === 11) return true;
+        if (c.sType >= 2 && c.x === lead.x && c.y === lead.y && terrainAt(s, ctl.w, lead.x, lead.y) === 11) return true;
     }
     return false;
   }

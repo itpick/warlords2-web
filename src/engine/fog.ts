@@ -1,8 +1,9 @@
 // Fog of war (main.c:1402-1520): one bit per tile per player, bit y*112+x, LSB first,
 // 2184 bytes per player in s.fogExplored / s.fogVisible.
 import type { World } from '../data/world';
-import { terrainType, T } from '../data/scenario';
+import { T } from '../data/scenario';
 import type { GameState } from './state';
+import { terrainAt } from './terrain';
 
 export const FOG_MAP_W = 112, FOG_MAP_H = 156;
 export const FOG_BYTES_PER_PLAYER = (FOG_MAP_W * FOG_MAP_H + 7) >> 3;   // 2184
@@ -42,7 +43,7 @@ export function fogRevealUnit(s: GameState, w: World, p: number, cx: number, cy:
   if (!s.options.hiddenMap) return;   // PPC FUN_1000931c (PPC_0001.c:4283): returns at once when gs+0x124 == 0
   let extended = flying;
   if (!extended && cx >= 0 && cy >= 0 && cx < FOG_MAP_W && cy < FOG_MAP_H) {
-    extended = terrainType(w.scenario, cx, cy) === T.CITY;   // city tile -> 5x5
+    extended = terrainAt(s, w, cx, cy) === T.CITY;   // city tile -> 5x5
   }
   const r0 = extended ? -2 : -1, r1 = extended ? 2 : 1;
   for (let dy = r0; dy <= r1; dy++)

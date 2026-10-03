@@ -1,7 +1,7 @@
 // End Turn: the human's End Turn handler (main.c AdvanceToNextPlayer), the round boundary, every
 // next side's start of turn, the computer sides' (stubbed) turns, and the next human's turn start.
 import type { World } from '../data/world';
-import { terrainType } from '../data/scenario';
+import { terrainAt } from './terrain';
 import type { GameEvent } from './commands';
 import type { GameState } from './state';
 import { handle } from './registry';
@@ -25,7 +25,7 @@ export function processNeutralCities(s: GameState, w: World): void {
     const c = s.cities[ci]!;
     if (c.owner >= 0 && c.owner < 8) continue;            // a side's city
     if (c.sType >= 2) continue;                            // ruins, temples
-    if (terrainType(w.scenario, c.x, c.y) !== 10) continue; // razed
+    if (terrainAt(s, w, c.x, c.y) !== 10) continue; // razed
     if (!attacked(ci)) continue;                           // never attacked
   }
 }

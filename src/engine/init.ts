@@ -21,6 +21,7 @@ import { advanceToNextPlayer, beginHumanTurn } from './turn';
 import { ITEM_ST_NONE, ITEM_ST_RUIN } from './heroes';
 import { citySlotStat, slotUpkeep, typeStat } from './production';
 import { processStartOfTurn, techFlag } from './turnstart';
+import { scenarioTiles } from './terrain';
 
 // main.c SITE_* (site+0x0C kind)
 export const SITE_EMPTY = 0, SITE_TEMPLE = 1, SITE_ITEM = 2, SITE_SAGE = 3, SITE_GOLD = 4, SITE_ALLIES = 5;
@@ -52,7 +53,7 @@ function newCity(x: number, y: number, name: string): City {
   return {
     x, y, name, owner: NEUTRAL, defence: 0, income: 0, sType: 0,
     slots: [-1, -1, -1, -1], slotTurns: [0, 0, 0, 0], slotStrength: [0, 0, 0, 0], slotMove: [0, 0, 0, 0], slotCost: [0, 0, 0, 0],
-    production: -1, progress: -1, flags: 0, site: {},
+    production: -1, progress: -1, flags: 0, attackedBy: 0, site: {},
   };
 }
 
@@ -74,8 +75,9 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
     players: [], cities: [], cityCount: 0, armies: [],
     tileFlags: new Uint8Array(MAP_W * MAP_H), roadFlags: new Uint8Array(MAP_W * MAP_H),
     fogExplored: new Uint8Array(8 * FOG_BYTES_PER_PLAYER), fogVisible: new Uint8Array(8 * FOG_BYTES_PER_PLAYER),
-    items: [], fightOrder: [], pending: null,
+    items: [], fightOrder: [], lastAttTypes: [0, 0, 0, 0, 0, 0, 0, 0], pending: null, decision: null,
     diplomacy: new Uint8Array(64), pathCache: [], hillPool: [], over: null,
+    tiles: scenarioTiles(w.scenario),
   };
   // main.c:8240 (68k CODE_117 FUN_00000ad2): every pair at Peace with Diplomacy on, else at War;
   // bits 2-3 the state, bits 0-1 its copy

@@ -1,8 +1,9 @@
 // Army records and the city lookups the turn code shares (main.c gs+0x1604 records, sCityData).
 import type { World } from '../data/world';
 import { HERO } from '../data/units';
-import { MAP_H, MAP_W, terrainType } from '../data/scenario';
+import { MAP_H, MAP_W } from '../data/scenario';
 import type { Army, GameState } from './state';
+import { terrainAt } from './terrain';
 
 export const EMPTY = 0xff;           // an empty unit slot (+0x16..0x19)
 export const NEUTRAL = 0x0f;         // the neutral owner byte of an army record (+0x15)
@@ -13,7 +14,7 @@ export function newArmy(): Army {
   return {
     x: 0, y: 0, name: '', sprite: 0, owner: 0,
     types: [EMPTY, EMPTY, EMPTY, EMPTY], baseMove: [0, 0, 0, 0], strength: [0, 0, 0, 0],
-    upkeep: [0, 0, 0, 0], xp: [0, 0, 0, 0], power: 0,
+    upkeep: [0, 0, 0, 0], xp: [0, 0, 0, 0], medals: [0, 0, 0, 0], power: 0,
     status: 0, fortify: 0, mp: 0, originOwner: 0, moved: 0, heroLevel: 0, orders: 0,
     dest: { x: -1, y: -1 }, items: [0, 0, 0, 0], visited: false, group: 0, defending: false,
   };
@@ -67,7 +68,7 @@ export function removeArmy(s: GameState, w: World, i: number): void {
   const a = s.armies[i];
   if (!a) return;
   if (a.owner < 8 && a.types.includes(HERO)) {
-    const water = a.x >= 0 && a.x < MAP_W && a.y >= 0 && a.y < MAP_H && terrainType(w.scenario, a.x, a.y) === 2;
+    const water = a.x >= 0 && a.x < MAP_W && a.y >= 0 && a.y < MAP_H && terrainAt(s, w, a.x, a.y) === 2;
     for (const id of a.items) {
       const it = id > 0 ? s.items[id - 1] : undefined;
       if (!it) continue;

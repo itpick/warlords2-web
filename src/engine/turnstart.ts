@@ -1,6 +1,7 @@
 // The start of a side's turn: main.c ProcessStartOfTurn, the milestone-2 subset.
 import type { World } from '../data/world';
-import { roadTile, terrainType, MAP_H, MAP_W } from '../data/scenario';
+import { roadTile, MAP_H, MAP_W } from '../data/scenario';
+import { terrainAt } from './terrain';
 import type { GameState } from './state';
 import { EMPTY, NEUTRAL, newArmy, recalcArmyStrength } from './armies';
 import { fogUpdatePlayer } from './fog';
@@ -154,7 +155,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
             const k = a.types.indexOf(EMPTY);
             if (k < 0) continue;
             a.types[k] = t; a.baseMove[k] = citySlotStat(s, w, i, t, 3); a.strength[k] = str();
-            a.upkeep[k] = slotUpkeep(s, w, i, t); a.xp[k] = 0;
+            a.upkeep[k] = slotUpkeep(s, w, i, t); a.xp[k] = 0; a.medals[k] = 0;
             recalcArmyStrength(a);
             made = true;
             break;
@@ -207,7 +208,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     if (a.owner !== p || a.types[0] === EMPTY) continue;
     if (a.mp < a.baseMove[0]!) continue;
     if (a.x < 0 || a.x >= MAP_W || a.y < 0 || a.y >= MAP_H) continue;
-    const tt = terrainType(w.scenario, a.x, a.y);
+    const tt = terrainAt(s, w, a.x, a.y);
     const fortify = tt === 7 || tt === 4 || tt === 5 || tt === 1 || tt === 8 || tt === 9 ||
       roadTile(w.scenario, a.x, a.y) !== 0;
     const o = a.y * MAP_W + a.x;
