@@ -1,7 +1,7 @@
 // The computer side (main.c ExecuteAITurn, PPC FUN_1000c9c8 .. FUN_1000d808).
 // So far: AIInitBlock, AIOrdSync, AIStep0 without the neighbour table,
 // AIStepRoles without the neighbour rewrite, the orphan-city claim, AITurnTotals,
-// NotorietyOnStanceDrop, the ally-flag copy. No stack moves.
+// NotorietyOnStanceDrop, the ally-flag copy, the hero census. No stack moves.
 // AINeighbourEnsure (24f7a29) is not ported.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
@@ -293,6 +293,24 @@ export function notorietyOnStanceDrop(s: GameState, me: number): void {
   }
 }
 
+
+/** main.c AIHeroList (FUN_10014e44) plus the questCity clear at the start of
+ *  AIStepHeroes (FUN_100164e4). At most six of this side's records, highest
+ *  index first: owner this side, types[0] not 0xFF, x >= 0, some slot 0x1C.
+ *  No quest record on the web, so questCity stays -1. No search, garrison,
+ *  estimate or move. No dice. */
+export function aiHeroCensus(s: GameState, p: number): void {
+  const b = s.ai[p]!;
+  b.questCity = -1;
+  b.heroCount = 0;
+  for (let i = s.armies.length - 1; i >= 0 && b.heroCount < 6; i--) {
+    const a = s.armies[i]!;
+    if (a.owner !== p || a.types[0] === 0xff || a.x < 0) continue;
+    if (!a.types.some(t => t === 0x1c)) continue;
+    b.heroCount++;
+  }
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
@@ -301,6 +319,7 @@ export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void
   copyAIAllyFlag(s, p);            // before step 0; not a personality roll
   aiStep0(s, w, p);
   aiClaimOrphan(s, w, p);
+  aiHeroCensus(s, p);              // AIHeroList + questCity = -1; no search/move
   aiStep7(s, w, p);
   const b = s.ai[p]!;
   b.incomeAt = playerIncome(s, p);     // main.c AITurnTotals

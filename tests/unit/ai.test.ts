@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiClaimOrphan, aiStep0, aiStep7, aiTurn, aiTypeFlag, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
+import { aiClaimOrphan, aiHeroCensus, aiStep0, aiStep7, aiTurn, aiTypeFlag, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -505,4 +505,36 @@ test('a computer turn copies allyHumans into that side ally flag and rolls nothi
   delete doc.state.aiAllyFlag;
   const back = decodeSave(JSON.stringify(doc), w);
   expect(back.aiAllyFlag).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+});
+
+test('the hero census counts at most six of this side, highest index first, and rolls nothing', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  t.players[1]!.human = false;
+  const mine = t.armies.map((a, i) => a.owner === 1 ? i : -1).filter(i => i >= 0);
+  expect(mine).toHaveLength(1);                 // turn 1 has one stack; the rest are built here
+  const proto = t.armies[mine[0]!]!;
+  proto.types = [0xff, 0x1c, 0xff, 0xff];       // lead slot empty: not on the list
+  proto.x = 10;
+  t.ai[1]!.questCity = 4;
+  t.ai[1]!.heroCount = 9;
+  const calls = t.rngCalls;
+  const orders = t.aiOrders.map(o => ({ ...o }));
+  aiHeroCensus(t, 1);
+  expect(t.ai[1]!.heroCount).toBe(0);
+  expect(t.ai[1]!.questCity).toBe(-1);
+  expect(t.rngCalls).toBe(calls);
+  expect(t.aiOrders).toEqual(orders);
+  proto.types = [0x1c, 0xff, 0xff, 0xff];
+  aiHeroCensus(t, 1);
+  expect(t.ai[1]!.heroCount).toBe(1);
+  proto.x = -1;                                 // off the map: not on the list
+  aiHeroCensus(t, 1);
+  expect(t.ai[1]!.heroCount).toBe(0);
+  proto.x = 10;
+  for (let n = 0; n < 6; n++) t.armies.push(structuredClone(proto));
+  aiHeroCensus(t, 1);
+  expect(t.ai[1]!.heroCount).toBe(6);           // seven heroes; the lowest index is the one dropped
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
 });
