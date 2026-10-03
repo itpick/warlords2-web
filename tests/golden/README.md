@@ -77,3 +77,33 @@ for src, dst in [('screens2_35_map', 'map_s2_full'), ('screens2_49_t2_banner', '
     Image.open(S + src + '.png').convert('RGB').save('tests/golden/' + dst + '.png')
 PY
 ```
+
+## Known differences (in-game shots)
+
+What is left after the masks in `tests/e2e/replay.spec.ts` (measured with `DUMP=1`, 3 Oct 2026; the
+masked diff images `tests/out/replay-*-diff.png` mark only counted pixels in red). Each replay shot's
+limit is its measured value plus 0.05% (~390 px), so anything beyond these shows up as a failure.
+
+- **The "1-px row" at x 808-1023, y 478 (and y 348): not a difference that counts.** The unmasked diff
+  of every in-game shot shows a full row between the floaters (it was first reported as "x 820-1020,
+  y ≈ 460-479"). It is the Mac OS desktop (0x8CB7DC) showing through the 1-px gap between the control
+  window's shadow (ends row 477) and the info window's frame (row 479), and likewise row 348 between the
+  overview and the control window, plus column 1023; the replica's desktop is black there. They are
+  `MAC_OS_MASKS` (`rect(808, 478, 1024, 479)`, `rect(808, 348, 1024, 349)`, `rect(1023, 22, 1024, 623)`)
+  and contribute 0 counted pixels. If they ever count, a mask was lost.
+- **Baseline, every in-game shot: 13 px** (0.0018%; 33 px / 0.0045% in the `screens2` run): (290,5) in
+  the menu bar (221 vs 231), five pixels of the map window's title bar at (385-428, 30-32) (193 vs 218),
+  and seven corner pixels of a frame in the control window at (966-1011, 369-414). The `screens2` run
+  adds 20 px at (816-818, 5-13), the edge of its clock (masked from x 820).
+- **Row 19, x 4-806: 767 px (~0.1%) whenever the map window is inactive** (turn banners, the hero offer,
+  the city window: `sound_erythea.splash/hero/city`, `end_turn.t20s`, `t2_banner`, `t3_banner`). The
+  replica draws the inactive map window's top frame line in grey 0x77 (119) over the menu bar's black
+  bottom line; the original keeps it black (its menu bar stays in front of every window). Active map
+  window: no difference. A replica bug, not yet fixed.
+- **Inactive map window title bar: ~10 px** at (382-427, 24-32) (206-212 vs 231), in the same shots.
+- **Hero and city shots: 90 px, the "File" title at (44-63, 5-13)**: the replica draws it enabled
+  (black) while the original greys it (150) under the hero offer and the city window.
+- **City shot: ~100 px at (647-693, 442-449)**, the Vectoring tab's oranges (cicn 3303, the Color2Index
+  model's one known miss; see `city_t1_full.png` above).
+- **Shots with a selected stack: up to ~0.02% (~160 px) varies run to run**: the halo frame
+  (`sHaloFrame`, one frame per 6 ticks) depends on timing; the limits use the largest of three runs.

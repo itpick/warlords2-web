@@ -12,7 +12,7 @@ import { newGame } from '../../src/engine/init';
 import { newSetup } from '../../src/engine/setup';
 import { inGameMasks, cursorBox, hillMask } from '../util/masks';
 import { diffFraction } from '../util/pixdiff';
-import { rect } from '../../src/gfx/bitmap';
+import { rect, type Rect } from '../../src/gfx/bitmap';
 
 type Step = { click?: [number, number]; down?: [number, number]; up?: [number, number]; move?: [number, number]; wait?: number; shot?: string; up_hold?: number; rec?: string; audio?: string };
 
@@ -22,18 +22,44 @@ function replaySeed(): number {
   const idx = a.scenarios.findIndex(s => s.name === 'Erythea Campaign');
   for (let seed = 1; ; seed++) if (!newGame(w, newSetup(a.scenarios[idx]!, idx), seed).state.pending!.female) return seed;
 }
-/** shot name -> golden; shots not listed are skipped (with the reason). */
-const FULL: Record<string, string> = {
-  'sound_erythea.splash': 'banner_t1_full.png', 'sound_erythea.hero': 'hero_t1_full.png', 'sound_erythea.city': 'city_t1_full.png',
-  'sound_erythea.map': 'map_t1_full.png', 'select_army.before': 'map_t1_full.png', 'select_army.selected': 'select_t1_full.png',
-  'move_army.after4s': 'move_t1_full.png', 'step_east.e1': 'step1_t1_full.png', 'step_east.e2': 'step2_t1_full.png',
-  'step_east.e3': 'step3_t1_full.png', 'end_turn.t20s': 'banner_t2_full.png', 'hover_path.turn2': 't2_full.png',
-  'hover_path.hover': 'hover_t2_full.png', 'drag_test.armydrag_mid': 'armydrag_mid_full.png', 'drag_test.armydrag_end': 'armydrag_end_full.png',
-  'drag_test.mapdrag_mid': 'mapdrag_mid_full.png', 'drag_test.mapdrag_end': 'mapdrag_end_full.png', 'drag_test.minidrag_end': 'minidrag_end_full.png',
+/** shot name -> [golden, the most differing pixels allowed, in % of the unmasked screen]; shots not
+ *  listed are skipped (with the reason). Each limit is the shot's measured value (the largest of
+ *  three runs, DUMP=1, 3 Oct 2026) plus 0.05% absolute (~390 px), rounded up: a ratchet, far
+ *  below the 0.5% screen rule, so a regression of a few hundred pixels fails. The run-to-run
+ *  spread (up to ~0.02%) is the selected stack's halo frame, which depends on timing. What the
+ *  measured pixels are (the 13-px baseline of every in-game shot, the 767-px row 19 under the
+ *  inactive map window of the banner / hero / city shots, ...) is listed in tests/golden/README.md,
+ *  "Known differences". Never raise a limit to pass: find the regression. */
+const FULL: Record<string, [string, number]> = {
+  'sound_erythea.splash':   ['banner_t1_full.png', 0.156],      // measured 0.1058%
+  'sound_erythea.hero':     ['hero_t1_full.png', 0.178],        // measured 0.1274%
+  'sound_erythea.city':     ['city_t1_full.png', 0.189],        // measured 0.1390%
+  'sound_erythea.map':      ['map_t1_full.png', 0.052],         // measured 0.0018%
+  'select_army.before':     ['map_t1_full.png', 0.052],         // measured 0.0018%
+  'select_army.selected':   ['select_t1_full.png', 0.062],      // measured 0.0117%
+  'move_army.after4s':      ['move_t1_full.png', 0.061],        // measured 0.0105%
+  'step_east.e1':           ['step1_t1_full.png', 0.062],       // measured 0.0116%
+  'step_east.e2':           ['step2_t1_full.png', 0.062],       // measured 0.0114%
+  'step_east.e3':           ['step3_t1_full.png', 0.074],       // measured 0.0233%
+  'end_turn.t20s':          ['banner_t2_full.png', 0.156],      // measured 0.1058%
+  'hover_path.turn2':       ['t2_full.png', 0.052],             // measured 0.0018%
+  'hover_path.hover':       ['hover_t2_full.png', 0.074],       // measured 0.0235%
+  'drag_test.armydrag_mid': ['armydrag_mid_full.png', 0.073],   // measured 0.0226%
+  'drag_test.armydrag_end': ['armydrag_end_full.png', 0.062],   // measured 0.0116%
+  'drag_test.mapdrag_mid':  ['mapdrag_mid_full.png', 0.074],    // measured 0.0234%
+  'drag_test.mapdrag_end':  ['mapdrag_end_full.png', 0.067],    // measured 0.0166%
+  'drag_test.minidrag_end': ['minidrag_end_full.png', 0.067],   // measured 0.0166%
 };
 // skipped: sound_erythea.setup (M1 tests it), move_army.click1 (mid-animation), end_turn.t3s/t10s (AI-turn timing; panels.test.ts
 // covers the strip), hover_path.sel and drag_test.*_mid of the overview (no distinct state), everything from fight_turn3.t3 on (combat: M3)
-const S2: Record<string, string> = { map: 'map_s2_full.png', t2_banner: 't2_banner_s2_full.png', t2: 't2_s2_full.png', t3_banner: 'banner_t3_full.png', t3: 't3_s2_full.png', t3sel: 't3sel_s2_full.png' };
+const S2: Record<string, [string, number]> = {
+  'map':       ['map_s2_full.png', 0.055],         // measured 0.0045%
+  't2_banner': ['t2_banner_s2_full.png', 0.159],   // measured 0.1085%
+  't2':        ['t2_s2_full.png', 0.055],          // measured 0.0045%
+  't3_banner': ['banner_t3_full.png', 0.159],      // measured 0.1085%
+  't3':        ['t3_s2_full.png', 0.055],          // measured 0.0045%
+  't3sel':     ['t3sel_s2_full.png', 0.077],       // measured 0.0262%
+};
 // skipped: picker/setup/more/setup2 (M1), city_info/city_build/city_vect (M5 tabs), the f*/victory/pillage/after shots (M3)
 const STOP_AT = ['fight_turn3.t3', 'f00'];
 
@@ -46,8 +72,9 @@ async function idle(page: Page) {
   await page.waitForFunction(() => (window as any).__wl?.idle === true);
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
-/** DUMP=1: ours, the golden and the diff of a compared shot to tests/out/replay-<name>-*.png. */
-function dump(name: string, ours: ReturnType<typeof asBitmap>, gold: ReturnType<typeof asBitmap>) {
+/** DUMP=1: ours, the golden and the diff of a compared shot to tests/out/replay-<name>-*.png (red:
+ *  a counted pixel; masked pixels are not marked). */
+function dump(name: string, ours: ReturnType<typeof asBitmap>, gold: ReturnType<typeof asBitmap>, masks: Rect[]) {
   mkdirSync('tests/out', { recursive: true });
   const w = (f: string, b: ReturnType<typeof asBitmap>) => {
     const png = new PNG({ width: b.width, height: b.height });
@@ -56,7 +83,9 @@ function dump(name: string, ours: ReturnType<typeof asBitmap>, gold: ReturnType<
   };
   const d = { width: ours.width, height: ours.height, rgba: new Uint8ClampedArray(ours.rgba.length) };
   for (let i = 0; i < d.rgba.length; i += 4) {
-    const bad = [0, 1, 2].some(k => Math.abs(ours.rgba[i + k]! - gold.rgba[i + k]!) > 2);
+    const x = (i >> 2) % ours.width, y = Math.trunc((i >> 2) / ours.width);
+    const masked = masks.some(m => x >= m.left && x < m.right && y >= m.top && y < m.bottom);
+    const bad = !masked && [0, 1, 2].some(k => Math.abs(ours.rgba[i + k]! - gold.rgba[i + k]!) > 2);
     d.rgba[i] = bad ? 255 : gold.rgba[i]! >> 2; d.rgba[i + 1] = bad ? 0 : gold.rgba[i + 1]! >> 2; d.rgba[i + 2] = bad ? 0 : gold.rgba[i + 2]! >> 2; d.rgba[i + 3] = 255;
   }
   w(`tests/out/replay-${name}-ours.png`, ours); w(`tests/out/replay-${name}-golden.png`, gold); w(`tests/out/replay-${name}-diff.png`, d);
@@ -64,7 +93,7 @@ function dump(name: string, ours: ReturnType<typeof asBitmap>, gold: ReturnType<
 
 const world = loadWorld(loadAssetsFs('assets'), 'Erythea Campaign');
 
-async function replay(page: Page, script: string, shots: Record<string, string>) {
+async function replay(page: Page, script: string, shots: Record<string, [string, number]>) {
   await page.goto(`/?scale=1&seed=${replaySeed()}`);
   await page.waitForFunction(() => (window as any).__wl?.screen === 'picker');
   const box = (await page.locator('#screen').boundingBox())!;
@@ -79,7 +108,8 @@ async function replay(page: Page, script: string, shots: Record<string, string>)
     if (st.up) { mouse = st.up; await page.mouse.move(...at(st.up)); await page.mouse.up(); }
     if (st.wait !== undefined) await idle(page);
     if (st.shot && shots[st.shot]) {
-      const gold = asBitmap(PNG.sync.read(readFileSync(`tests/golden/${shots[st.shot]}`)));
+      const [golden, maxPct] = shots[st.shot]!;
+      const gold = asBitmap(PNG.sync.read(readFileSync(`tests/golden/${golden}`)));
       const masks = [...inGameMasks(), cursorBox(mouse[0], mouse[1]), ...hillMask(world)];
       if (st.shot.endsWith('hero')) {
         masks.push(rect(257 + 266 + 3, 150 + 241 + 3, 257 + 266 + 207, 150 + 241 + 19));   // the random hero name
@@ -88,8 +118,8 @@ async function replay(page: Page, script: string, shots: Record<string, string>)
       if (st.shot.endsWith('city')) masks.push(...hillMask(world, 269, 170));               // the city window's overview
       const ours = await canvas(page);
       const d = diffFraction(ours, gold, rect(0, 0, 1024, 768), masks);
-      if (process.env.DUMP) { console.log(`${script} ${st.shot}: ${(d * 100).toFixed(3)}%`); dump(`${script}-${st.shot}`, ours, gold); }
-      expect.soft(d, `${script} ${st.shot}`).toBeLessThanOrEqual(0.005);
+      if (process.env.DUMP) { console.log(`${script} ${st.shot}: ${(d * 100).toFixed(4)}%`); dump(`${script}-${st.shot}`, ours, gold, masks); }
+      expect.soft(d * 100, `${script} ${st.shot} (% differing)`).toBeLessThanOrEqual(maxPct);
     }
   }
 }
