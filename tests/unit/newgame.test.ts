@@ -7,6 +7,7 @@ import { fogBit } from '../../src/engine/fog';
 import { pickHeroName } from '../../src/engine/heroes';
 import { HERO, SCOUTS } from '../../src/data/units';
 import { dice } from '../../src/engine/rng';
+import { applySetup } from '../../src/engine/setup';
 
 const MIREA = 1;
 
@@ -182,5 +183,36 @@ describe('structure, not seed coincidence', () => {
     expect(idx.every((v, i) => i === 0 || v < idx[i - 1]!)).toBe(true);     // strictly descending
     expect(s.armies.slice(0, 6).map(a => a.types.filter(t => t !== 0xff).length)).toEqual([3, 4, 2, 4, 1, 3]);
     expect(s.rngCalls).toBe(1515);   // 256 of them the overview hill pool (was 1277 before it)
+  });
+});
+
+describe('the start side (PPC FUN_1003d4dc, main.c BeginNewGame): the first living side in the order', () => {
+  const { w, setup } = erythea();
+  test('human = side 3: sides 0-2 play their turn 1 first, then the human\'s banner and free hero', () => {
+    const q = applySetup(setup, { type: 'setupSide', side: 3 });
+    const g = newGame(w, q, TEST_SEED), s = g.state;
+    expect(g.events.map(e => e.type)).toEqual(['aiTurn', 'aiTurn', 'aiTurn', 'turnBegins', 'heroOffer']);
+    expect(g.events.slice(0, 3)).toEqual([0, 1, 2].map(player => ({ type: 'aiTurn', player })));
+    expect(g.events[3]).toEqual({ type: 'turnBegins', player: 3, turn: 1 });
+    expect(g.events[4]).toMatchObject({ type: 'heroOffer', offer: { player: 3, cost: 0, initial: true } });
+    expect([s.turn, s.current, s.orderIndex]).toEqual([1, 3, 4]);
+    // the human's turn-1 production windows follow the hire
+    const r = apply(s, { type: 'answerHero', hire: true, name: 'X', female: false }, w);
+    expect(r.events.map(e => e.type)).toEqual(['heroHired', 'cityProduction']);
+    expect(s.cities[(r.events[1] as { city: number }).city]!.owner).toBe(3);
+    // End Turn plays sides 4-7, then the round boundary and turn 2 from side 0 up to the human
+    const t = apply(r.state, { type: 'endTurn' }, w);
+    expect(t.events.filter(e => e.type === 'aiTurn').map(e => (e as { player: number }).player)).toEqual([4, 5, 6, 7, 0, 1, 2]);
+    expect([t.state.turn, t.state.current]).toEqual([2, 3]);
+  });
+  test('with Random Turns the start follows the shuffled order', () => {
+    // a seed whose shuffled order does not put the human (side 0) first
+    let seed = 1, g = newGame(w, { ...setup, options: { ...setup.options, randomTurns: true } }, seed);
+    while (g.state.order[0] === 0) g = newGame(w, { ...setup, options: { ...setup.options, randomTurns: true } }, ++seed);
+    const s = g.state, k = s.order.indexOf(0);
+    const ai = g.events.filter(e => e.type === 'aiTurn').map(e => (e as { player: number }).player);
+    expect(ai).toEqual(s.order.slice(0, k).filter(p => s.players[p]!.alive));
+    expect(g.events[ai.length]).toEqual({ type: 'turnBegins', player: 0, turn: 1 });
+    expect([s.current, s.orderIndex]).toEqual([0, k + 1]);
   });
 });

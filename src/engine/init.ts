@@ -17,7 +17,7 @@ import { dice } from './rng';
 import { EMPTY, NEUTRAL, newArmy, recalcArmyStrength } from './armies';
 import { FOG_BYTES_PER_PLAYER, fogAllKnown, fogUpdatePlayer } from './fog';
 import { newPathCache } from './move';
-import { beginHumanTurn } from './turn';
+import { advanceToNextPlayer, beginHumanTurn } from './turn';
 import { ITEM_ST_NONE, ITEM_ST_RUIN } from './heroes';
 import { citySlotStat, slotUpkeep, typeStat } from './production';
 import { processStartOfTurn, techFlag } from './turnstart';
@@ -62,7 +62,7 @@ export function newGame(w: World, setup: SetupState, seed: number): Applied {
   const scn = w.scenario.scn;
   const sides = scnSides(scn);
   const s: GameState = {
-    rng: seed, rngCalls: 0, scenario: w.scenario.file, turn: 1, current: setup.selectedSide,
+    rng: seed, rngCalls: 0, scenario: w.scenario.file, turn: 1, current: 0,
     order: [0, 1, 2, 3, 4, 5, 6, 7], orderIndex: 0, options: { ...setup.options }, greatest: setup.greatest,
     players: [], cities: [], cityCount: 0, armies: [],
     tileFlags: new Uint8Array(MAP_W * MAP_H), roadFlags: new Uint8Array(MAP_W * MAP_H),
@@ -111,6 +111,16 @@ export function newGame(w: World, setup: SetupState, seed: number): Applied {
     }
   }
   s.orderIndex = 0;                                                             // gs+0x174
+
+  // --- The first side (PPC FUN_1003d4dc, main.c BeginNewGame): the first living side in the
+  // order moves first, not necessarily the human; gs+0x110 is set here, before the rest of
+  // FUN_1003c368 (the starting units read the current side's flag gs+0xf0)
+  for (let i = 0; i < 8; i++) {
+    const p = s.order[s.orderIndex]!;
+    s.current = p;                                                              // gs+0x110
+    s.orderIndex++;                                                             // gs+0x174 (> 7: gs+0x118)
+    if (s.players[p]!.alive) break;                                             // gs+0x138
+  }
 
   // --- Fight order (gs+0x60C): the SCN's 9 rows of 29 (row 8 = the defaults). main.c writes
   // 0..28 into every row; the original keeps the scenario's table.
@@ -201,17 +211,20 @@ export function newGame(w: World, setup: SetupState, seed: number): Applied {
   if (!s.options.hiddenMap) fogAllKnown(s);
   for (let p = 0; p < 8; p++) if (s.players[p]!.alive) fogUpdatePlayer(s, p);
 
-  // --- The first turn (main.c:36936-36970): the start player's turn start, its slot in the
-  // order taken, the banner, then the free hero offer (PPC FUN_10032a24: turn 1, free, at the
-  // capital; the name FUN_1003302c)
-  const start = s.current;
-  processStartOfTurn(s, w, start);
-  const k = s.order.indexOf(start);
-  if (k >= 0) s.orderIndex = k + 1;
-  // the banner and the free initial offer (heroOfferCheck: turn 1, at the capital), as every
-  // human turn begins (turn.ts beginHumanTurn)
+  // --- The first turn (main.c, after BeginNewGame: "First turn: income, turn splash, hero
+  // hire"). A computer side first (the human is not first in the order): its slot is given back
+  // and the turn passes on from it as at any turn end (AdvanceToNextPlayer: each side before the
+  // human gets its start of turn and plays its turn 1, the M2 stub). The human first: its start of
+  // turn, its slot already taken by the loop above. Then the banner and the free hero offer
+  // (PPC FUN_10032a24: turn 1, free, at the capital; the name FUN_1003302c), as every human turn
+  // begins (turn.ts beginHumanTurn).
   const events: GameEvent[] = [];
-  beginHumanTurn(s, w, start, events);
+  const first = s.players[s.current]!;
+  if (!first.alive || !first.human) {
+    if (s.orderIndex > 0) s.orderIndex--;
+    advanceToNextPlayer(s, w, events);
+  } else processStartOfTurn(s, w, s.current);
+  beginHumanTurn(s, w, s.current, events);
   return { state: s, events };
 }
 
