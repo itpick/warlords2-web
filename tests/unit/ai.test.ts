@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -1162,6 +1162,50 @@ test('a stack is this side\'s records on the tile, newest first, at most eight u
   expect(t.armies.length).toBe(101);
   expect(aiStackAt(t, 1, 4, 5, 0, 0, 0)).toEqual({ recs: [], units: 0 });
   expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('a stack with movement left ignores orders and still stops at eight units', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  const mine = t.armies.findIndex(a => a.owner === 1);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const proto = t.armies[mine]!;
+  proto.x = 4;
+  proto.y = 5;
+  proto.types = [1, 2, 0xff, 0xff];
+  proto.mp = 3;
+  syncAIOrders(t);
+  t.aiOrders[mine]!.type = 4;          // orders are not consulted
+  t.aiOrders[mine]!.front = 7;
+  const calls = t.rngCalls;
+  expect(aiStackAtAny(t, 1, 4, 5, 0)).toEqual({ recs: [mine], units: 2 });
+  expect(aiStackAtAny(t, 1, 4, 5, 4)).toEqual({ recs: [], units: 0 });   // 3 < 4
+  expect(aiStackAtAny(t, 1, 4, 5, 3)).toEqual({ recs: [mine], units: 2 });
+  proto.mp = 0;
+  expect(aiStackAtAny(t, 1, 4, 5, 0)).toEqual({ recs: [mine], units: 2 });   // minMP 0 does not test MP
+  proto.x = -1;
+  expect(aiStackAtAny(t, 1, -1, 5, 0)).toEqual({ recs: [], units: 0 });
+  proto.x = 4;
+  proto.types = [0xff, 1, 0xff, 0xff];
+  expect(aiStackAtAny(t, 1, 4, 5, 0)).toEqual({ recs: [], units: 0 });
+  proto.types = [1, 0xff, 0xff, 0xff];
+  const before = t.armies.length;
+  const add = (units: number, mp: number) => {
+    const a = structuredClone(proto);
+    a.types = [0, 1, 2, 3].map((v, i) => i < units ? 1 : 0xff);
+    a.x = 4; a.y = 5; a.owner = 1; a.mp = mp;
+    t.armies.push(a);
+  };
+  add(3, 9); add(3, 1); add(3, 9); add(1, 9);
+  const hi = t.armies.length - 1;
+  // MP is not a reason to skip the low-MP record of 3; it still does not fit
+  expect(aiStackAtAny(t, 1, 4, 5, 0)).toEqual({ recs: [hi, hi - 1, hi - 2, mine], units: 8 });
+  expect(hi - 3).toBe(before);
+  expect(t.rngCalls).toBe(calls);
+  expect(t.aiOrders[mine]!.type).toBe(4);
+  expect(proto.x).toBe(4);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
 });

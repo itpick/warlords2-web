@@ -764,6 +764,28 @@ export function aiStackAt(s: GameState, p: number, x: number, y: number, front: 
   return { recs, units };
 }
 
+/** main.c AIStackAtAny (FUN_1001ed3c). The same gather as AIStackAt with no
+ *  order test. minMP 0 does not read MP; otherwise the record's mp low byte
+ *  must be at least that. A record that would pass eight units is skipped.
+ *  The scan stops at 100 records. Writes nothing. No dice. Not called from
+ *  aiTurn. */
+export function aiStackAtAny(s: GameState, p: number, x: number, y: number, minMP: number): { recs: number[]; units: number } {
+  const n = Math.min(s.armies.length, 100);
+  const recs: number[] = [];
+  let units = 0;
+  for (let i = n - 1; i >= 0 && recs.length < 8; i--) {
+    const a = s.armies[i]!;
+    if (!aiRecMine(s, p, i) || a.x !== x || a.y !== y) continue;
+    if (minMP !== 0 && (a.mp & 0xff) < minMP) continue;
+    const u = aiRecUnits(a);
+    if (units + u > 8) continue;
+    recs.push(i);
+    units += u;
+    if (units >= 8) break;
+  }
+  return { recs, units };
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
