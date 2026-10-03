@@ -28,7 +28,7 @@ describe('display gamma', () => {
   });
 });
 
-describe('Clut.color2Index (inverse table, 4-bit cells + hidden colours)', () => {
+describe('Clut.color2Index (inverse table: 4-bit cells, city-block fill, hidden colours)', () => {
   const game = new Clut(JSON.parse(readFileSync('assets/data/pltt1000.json', 'utf8')));
   test('PICT 3000 red 0x3F lands on the 0x37 entry, not the nearer 0x43', () => {
     expect(game.rgb(game.color2Index([63, 0, 0]))).toEqual([55, 0, 0]);
@@ -39,6 +39,16 @@ describe('Clut.color2Index (inverse table, 4-bit cells + hidden colours)', () =>
   });
   test('a colour hidden in a cell is found: (179,111,31) -> (179,111,30)', () => {
     expect(game.rgb(game.color2Index([179, 111, 31]))).toEqual([179, 111, 30]);
+  });
+  // city_t1_full / cityprod_t1_full.png (M2 Task 17): the cell's entry is the one whose own 4-bit
+  // cell is nearest in Manhattan (city-block) distance, the lowest index on a tie, not the entry
+  // nearest the cell's colour; with the hidden colours of the source's and the found entry's cells this gives
+  // 16141 of PICT 3300's 16384 pixels (the rest: the cursor and the shot's noise)
+  test('PICT 3300 (175,55,7) lands on (163,81,0), not the nearer (178,67,4)', () => {
+    expect(game.rgb(game.color2Index([175, 55, 7]))).toEqual([163, 81, 0]);
+  });
+  test('PICT 3100 (255,235,223) lands on (255,223,223), hidden behind the lower (255,223,211)', () => {
+    expect(game.rgb(game.color2Index([255, 235, 223]))).toEqual([255, 223, 223]);
   });
   test('every palette colour maps to itself', () => {
     for (let i = 0; i < 256; i++) expect(game.rgb(game.color2Index(game.rgb(i)))).toEqual(game.rgb(i));
