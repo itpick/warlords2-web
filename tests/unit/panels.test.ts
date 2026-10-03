@@ -3,7 +3,8 @@ import { turn1 } from '../util/game';
 import { gameScreen } from '../util/gamescreen';
 import { cursorBox } from '../util/masks';
 import { apply } from '../../src/engine/commands';
-import { stackLeadAt, buildStack } from '../../src/engine/stack';
+import { stackLeadAt, buildStack, movableArmyRemains } from '../../src/engine/stack';
+import { BUTTON_COMMANDS, Btn, buttonEnabled } from '../../src/ui/game/controlwin';
 import { CONTROL, INFO } from '../../src/ui/game/layout';
 
 // Both shots show the strip complete (the side's AI has finished and the turn is in its hold):
@@ -63,4 +64,35 @@ describe('AI progress strip', () => {
       expect(g.diff(INFO, [cursorBox(939, 448)])).toBeLessThanOrEqual(0.005);
     });
   }
+});
+
+// PPC FUN_1003d734 (PPC_0002.c:2990-3080): the control window's enable rules.
+describe('enable rules (PPC FUN_1003d734)', () => {
+  test('no movable army left (all defending or skipped): Next and Leave dim, Deselect lit', () => {
+    const { w, s } = turn1();
+    const t = structuredClone(s);
+    for (const a of t.armies) if (a.owner === t.current) a.fortify |= 0x40;   // Leave Group on every record
+    expect(movableArmyRemains(t, t.current)).toBe(false);
+    expect(movableArmyRemains(s, s.current)).toBe(true);
+    const lead = stackLeadAt(t, w, 86, 8, 0);
+    const g = gameScreen(w, t, 'map_t1_full.png', c => { c.controlsLive = true; c.selection = { lead, slots: buildStack(c.state, w, lead) }; });
+    expect(buttonEnabled(g.ctl, Btn.Next)).toBe(false);
+    expect(buttonEnabled(g.ctl, Btn.Leave)).toBe(false);
+    expect(buttonEnabled(g.ctl, Btn.Desel)).toBe(true);
+  });
+  test('a destination with no steps left lights Delete but not Move', () => {
+    const { w, s } = turn1();
+    const t = structuredClone(s);
+    const lead = stackLeadAt(t, w, 86, 8, 0);
+    const a = t.armies[lead]!;
+    a.dest = { x: a.x, y: a.y }; a.orders = 0;
+    const g = gameScreen(w, t, 'map_t1_full.png', c => { c.controlsLive = true; c.selection = { lead, slots: buildStack(c.state, w, lead) }; });
+    expect(buttonEnabled(g.ctl, Btn.Dele)).toBe(true);
+    expect(buttonEnabled(g.ctl, Btn.Move)).toBe(false);
+  });
+  test('Path is the centre toggle (FUN_1003fe94) and Help the help screens (FUN_100402e0), not commands', () => {
+    expect(BUTTON_COMMANDS[Btn.Path]).toEqual({ kind: 'ui', action: 'centreToggle' });
+    expect(BUTTON_COMMANDS[Btn.Help]).toEqual({ kind: 'ui', action: 'help' });
+    expect(BUTTON_COMMANDS[Btn.Dele]).toEqual({ kind: 'command', id: 0x057c });
+  });
 });

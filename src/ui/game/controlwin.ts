@@ -2,13 +2,14 @@
 // marble): the order buttons, the scroll pad, the help diamond, Diplomacy and the four shortcut
 // slots. Transliterates main.c DrawButtonArea, PanelButtonEnabled, DrawT3DIconButton,
 // PlotCIconState, DrawT3DScrollPad / DrawT3DScrollCell, DrawT3DDiamond and ButtonAreaHit.
-// Clicks are Task 14's: it sends BUTTON_COMMANDS[buttonAt(x, y)].
+// Clicks are Task 14's: it acts on BUTTON_COMMANDS[buttonAt(x, y)].
 import type { Port } from '../../gfx/port';
 import { rect, type Rect } from '../../gfx/bitmap';
 import { drawFloatWindow, floatFrame } from '../../gfx/chrome';
 import { drawT3DBevel, drawT3DDisabledFace } from '../../gfx/controls';
 import { terrainType } from '../../data/scenario';
 import { HERO } from '../../data/units';
+import { hasDestination, movableArmyRemains, pathStepsRemain } from '../../engine/stack';
 import type { Win } from '../wm';
 import type { GameController } from './controller';
 import { CONTROL } from './layout';
@@ -40,46 +41,59 @@ export const SHORTCUT_COMMANDS = [
 ];
 const CMD_SEARCH = 0x0643;
 
-/** The command each button sends (main.c HandleMouseDown, the control panel branch): Move Group
- *  0x57A, Next Group 0x57D, Leave Group 0x57E, Defend 0x57F, Deselect 0x580, Cancel Path 0x57C
- *  (both path buttons), Help null (SysBeep), Diplomacy 0x5E2 (Reports > Diplomacy, menu (5,9)),
- *  then the slots' shortcut commands. Command numbers are the menus' (menus.json). */
-export const BUTTON_COMMANDS: readonly (number | null)[] = [
-  0x057a, 0x057d, 0x057e, 0x057f, 0x0580, 0x057c, 0x057c, null, 0x05e2,
-  ...SHORTCUT_SLOTS.map(i => SHORTCUT_COMMANDS[i]!),
+/** What a button does: an engine/menu command (MacApp command number, menus.json) or a UI-only
+ *  action. */
+export type ButtonAction = { kind: 'command'; id: number } | { kind: 'ui'; action: 'centreToggle' | 'help' };
+const cmd = (id: number): ButtonAction => ({ kind: 'command', id });
+
+/** What each button does (PPC_0003.c:8458-8460 control-window dispatch; main.c HandleMouseDown):
+ *  Move Group 0x57A, Next Group 0x57D, Leave Group 0x57E, Defend 0x57F, Deselect 0x580;
+ *  'path' is NOT Cancel Path: PPC FUN_1003fe94 (PPC_0002.c:4299-4326) re-centres the map on the
+ *  selection, or on its destination when one is set and on screen, toggling between the two (no
+ *  command); 'dele' is Cancel Path 0x57C; Help opens the help screens (PPC FUN_100402e0 via
+ *  FUN_10040040); Diplomacy 0x5E2 (Reports > Diplomacy); then the slots' shortcut commands. */
+export const BUTTON_COMMANDS: readonly ButtonAction[] = [
+  cmd(0x057a), cmd(0x057d), cmd(0x057e), cmd(0x057f), cmd(0x0580),
+  { kind: 'ui', action: 'centreToggle' }, cmd(0x057c), { kind: 'ui', action: 'help' }, cmd(0x05e2),
+  ...SHORTCUT_SLOTS.map(i => cmd(SHORTCUT_COMMANDS[i]!)),
 ];
 
-/** main.c PanelButtonEnabled (measured on the original, turn 1): nothing while the controls are
- *  not live; Move and the cancel-path button only with a path pending; Search only for a
- *  selected hero standing on a ruin/temple (terrain 11); Leave/Defend/Deselect/Path with a
- *  selection; Next and Help always; Diplomacy with the Diplomacy option; the other slots always. */
+/** PPC FUN_1003d734 (PPC_0002.c:2990-3080), the control window's enable rules: Help always;
+ *  Move while steps of the selection's path remain; Next while the side has a record Next Group
+ *  could pick (FUN_10056534, engine movableArmyRemains); Leave Group needs that and a selection;
+ *  Defend, Deselect, the centre toggle ('path') and the pad's centre need a selection; the
+ *  cancel-path button ('dele') needs a selection with a destination (+0x12/+0x14 >= 0); Diplomacy
+ *  needs the Diplomacy option (gs+0x11c). The shortcut slots are not set there and keep main.c
+ *  PanelButtonEnabled's rules: Search only for a selected hero standing on a ruin/temple
+ *  (terrain 11), Disband etc. with a selection, the rest always. Nothing is live while the
+ *  controls are not (the turn banner, AI turns: measured on banner_t1_full.png / ai_t3s_full.png). */
 export function buttonEnabled(ctl: GameController, i: number): boolean {
   if (!ctl.controlsLive) return false;
   const s = ctl.state, sel = ctl.selection;
-  const hasSel = sel !== null && sel.lead >= 0;
-  let hasPath = false, heroOnSite = false;
-  if (hasSel && sel.lead < s.armies.length) {
-    const sa = s.armies[sel.lead]!;
-    hasPath = sa.orders !== 0;
-    for (const sl of sel.slots) {
+  const lead = sel && sel.lead >= 0 ? s.armies[sel.lead] : undefined;
+  const hasSel = lead !== undefined;
+  switch (i) {
+    case Btn.Help: return true;
+    case Btn.Move: return hasSel && pathStepsRemain(lead);
+    case Btn.Next: return movableArmyRemains(s, s.current);
+    case Btn.Leave: return hasSel && movableArmyRemains(s, s.current);
+    case Btn.Guard: case Btn.Desel: case Btn.Path: return hasSel;
+    case Btn.Dele: return hasSel && hasDestination(lead);
+    case Btn.Dipl: return s.options.diplomacy;
+  }
+  const command = SHORTCUT_COMMANDS[SHORTCUT_SLOTS[i - Btn.Slot0]!] ?? 0;
+  if (command === CMD_SEARCH) {
+    if (!hasSel) return false;
+    for (const sl of sel!.slots) {
       const a = s.armies[sl.army];
       if (!a || !sl.selected || a.types[0] !== HERO) continue;
       for (const c of s.cities)
-        if (c.sType >= 2 && c.x === sa.x && c.y === sa.y && terrainType(ctl.w.scenario, sa.x, sa.y) === 11) heroOnSite = true;
+        if (c.sType >= 2 && c.x === lead.x && c.y === lead.y && terrainType(ctl.w.scenario, lead.x, lead.y) === 11) return true;
     }
+    return false;
   }
-  if (i === Btn.Move || i === Btn.Dele) return hasPath;
-  if (i >= Btn.Slot0 && SHORTCUT_COMMANDS[SHORTCUT_SLOTS[i - Btn.Slot0]!] === CMD_SEARCH) return heroOnSite;
-  switch (i) {
-    case Btn.Leave: case Btn.Guard: case Btn.Desel: case Btn.Path: return hasSel;
-    case Btn.Next: case Btn.Help: return true;
-    case Btn.Dipl: return s.options.diplomacy;
-    default: {
-      const cmd = SHORTCUT_COMMANDS[SHORTCUT_SLOTS[i - Btn.Slot0]!] ?? 0;
-      if ([0x0643, 0x0584, 0x057c, 0x057f, 0x0580, 0x0641, 0x06ab].includes(cmd)) return hasSel;
-      return true;
-    }
-  }
+  if ([0x0584, 0x057c, 0x057f, 0x0580, 0x0641, 0x06ab].includes(command)) return hasSel;
+  return true;
 }
 
 /** main.c ButtonAreaHit: the button (Btn) at a window-local point, 100 + cell for the scroll

@@ -2,7 +2,7 @@
 // (main.c StackLeadAt, BuildStackArrays, StackCheckStates, SelectNextArmy).
 import type { World } from '../data/world';
 import { HERO } from '../data/units';
-import type { GameState } from './state';
+import type { Army, GameState } from './state';
 import { EMPTY } from './armies';
 
 export const MAX_STACK = 8;          // main.c MAX_STACK
@@ -166,3 +166,25 @@ export function selectNextGroup(s: GameState, w: World, p: number): number[] {
   markVisited(s, sel);
   return sel;
 }
+
+/** PPC FUN_10056534 (PPC_0002.c:14060): does side p still have a record Next Group could pick?
+ *  Any of its records on the map (x >= 0) whose status bit 1 is set (not left to Defend) and
+ *  whose skip bit 0x40 (Leave Group) is clear; visited or not, MP play no part. The control
+ *  window's Next and Leave Group buttons are dim without one (FUN_1003d734). Pure. */
+export function movableArmyRemains(s: GameState, p: number): boolean {
+  const n = Math.min(s.armies.length, 100);
+  for (let i = 0; i < n; i++) {
+    const a = s.armies[i]!;
+    if (a.owner !== p || a.x < 0 || a.types[0] === EMPTY) continue;
+    if (!a.defending && !(a.fortify & 0x40)) return true;
+  }
+  return false;
+}
+
+/** The record has a destination (the original's unit +0x12/+0x14 both >= 0; FUN_1003d734 lights
+ *  the cancel-path button 'dele' on it). */
+export const hasDestination = (a: Army): boolean => a.dest.x >= 0 && a.dest.y >= 0;
+
+/** Steps of the record's stored path remain (FUN_1003d734 lights 'move' while the path's step
+ *  index is below its length): orders pending toward a destination it is not standing on. */
+export const pathStepsRemain = (a: Army): boolean => a.orders !== 0 && hasDestination(a) && (a.x !== a.dest.x || a.y !== a.dest.y);

@@ -80,7 +80,7 @@ function drawStackPanel(p: Port, ctl: GameController, L0: number, T0: number): v
     p.clip = saved;
   }
   const recs = slots.map(sl => s.armies[sl.army]).filter(a => a !== undefined);
-  if (recs.length > 0 && recs.every(a => (a.status & EMBARKED) !== 0)) blitAbits(p, 424, 30, 32, 10, L0 + 185, T0 + 37);
+  if (recs.length > 0 && recs.every(a => (a.status & EMBARKED) !== 0)) blitAbits(p, 424, 30, 32, 10, L0 + 185, T0 + 35);   // View 1006 'fly ' (185,35) 32x10
 }
 
 /** main.c StackPanelClick's hit areas (window-local): a ring (32x42 from the slot's top-left),
