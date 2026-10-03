@@ -9,6 +9,8 @@ window-local rects (`tests/util/harness.ts`).
 | `setup_full.png` | `$DEC/.devloop/shots/3200/screens_fixorig_11_setup.png` (Game Setup, View 3024, Erythea, taken while clicking the Sirians radio: rating 25%) | `setupWindowRect()` = (334,250) 353×286, main.c:7507 | screen (367,320); arrow mask origin (370,324) |
 | `picker_full.png` | `$DEC/.devloop/shots/3200/screens_fixorig_02_picker.png` (scenario picker, View 3000) | `pickerWindowRect()` = (271,213) 482×362, main.c:6247-6251 | screen (358,411) |
 | `heroes_menu_full.png` | `$DEC/.devloop/shots/3200/fg_heroesmenu.png` (Isles of Sorcery, Heroes menu open: Inspect Heroes… ⇧⌘H and Hero Levels… ⇧⌘L enabled, Plant Flag ⇧⌘P and Search… ⇧⌘S disabled; Edit disabled in the bar) | whole screen; `menus.test.ts` compares the title highlight and pull-down (227,0)-(403,86) | arrow mask origin (254,9) (tip on the Heroes title) |
+| `map_t1_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_18_sound_erythea.map.png` (Erythea turn 1 after the city window closed: map window "untitled" active, overview/control/info floaters; Control Strip expanded over the map window's bottom-left) | whole screen; `chrome.test.ts` compares the map window frame, scroll bars, grow box and the floaters' frames, with `MAC_OS_MASKS` (`tests/util/masks.ts`) | arrow mask origin (718,455) (on the map, outside the compared frames) |
+| `banner_t1_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_09_sound_erythea.splash.png` (turn banner up: the map window inactive, the floaters still active) | whole screen; `chrome.test.ts` compares the inactive map window frame, title bar and scroll bars | on the map near (607,510) (not compared) |
 
 `setupHarness('screen')` uses `picker_full.png` uncropped (the whole screen, nothing pre-drawn), e.g. for the menu bar (rows 0-19).
 `screenHarness('setup')` (harness kind `setupScreen`) does the same with `setup_full.png`.
@@ -22,5 +24,7 @@ S='/Users/lucaspick/workspace/itpick/warlords2-decompile/.devloop/shots/3200/'
 Image.open(S+'screens_fixorig_02_picker.png').convert('RGB').save('tests/golden/picker_full.png')
 Image.open(S+'screens_fixorig_11_setup.png').convert('RGB').save('tests/golden/setup_full.png')
 Image.open(S+'fg_heroesmenu.png').convert('RGB').save('tests/golden/heroes_menu_full.png')
+Image.open(S+'full_t1_t3_18_sound_erythea.map.png').convert('RGB').save('tests/golden/map_t1_full.png')
+Image.open(S+'full_t1_t3_09_sound_erythea.splash.png').convert('RGB').save('tests/golden/banner_t1_full.png')
 PY
 ```
