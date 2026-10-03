@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -998,4 +998,89 @@ test('the city for a bought type is the longest-held weak city that lacks it', (
   expect(t.ai[1]!.lastBoughtType).toBe(-1);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('installing a bought type spends the price, sets role 5, and is not the turn', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  const owned = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 1 && c.sType < 2);
+  expect(owned).toBeGreaterThanOrEqual(0);
+  const other = t.cities.findIndex((c, i) => i !== owned && i < t.cityCount && c.sType < 2);
+  expect(other).toBeGreaterThanOrEqual(0);
+  const c = t.cities[owned]!;
+  const o = t.cities[other]!;
+  const navy = 5;
+  o.slots = [navy, -1, -1, -1];
+  o.slotStrength = [4, 0, 0, 0];
+  const quiet = () => {
+    c.slots = [-1, -1, -1, -1];
+    c.slotStrength = [0, 0, 0, 0];
+    c.slotTurns = [0, 0, 0, 0];
+    c.slotMove = [0, 0, 0, 0];
+    c.slotCost = [0, 0, 0, 0];
+    c.production = 4;
+    c.progress = 3;
+    c.defence = 5;
+    t.ai[1]!.role[owned] = 4;
+    t.ai[1]!.cflags[owned] = 1;
+    t.ai[1]!.turnsOwned[owned] = 3;
+    t.ai[1]!.lastBoughtType = -1;
+    t.ai[1]!.boughtCount = 0;
+    t.ai[1]!.ownCities = 1;
+    t.ai[1]!.heroCount = 0;
+  };
+  quiet();
+  t.players[1]!.gold = 5000;
+  const calls = t.rngCalls;
+  aiStepBuyProduction(t, w, 1);            // no hero: no roll, no buy
+  expect(t.rngCalls).toBe(calls);
+  expect(c.slots).toEqual([-1, -1, -1, -1]);
+  expect(t.ai[1]!.lastBoughtType).toBe(-1);
+  quiet();
+  t.ai[1]!.heroCount = 1;
+  t.players[1]!.gold = 399;                // signed-short gold below 400
+  t.rng = 1;
+  t.rngCalls = 0;
+  aiStepBuyProduction(t, w, 1);
+  expect(t.rngCalls).toBe(0);
+  expect(c.slots).toEqual([-1, -1, -1, -1]);
+  quiet();
+  t.ai[1]!.heroCount = 1;
+  t.players[1]!.gold = 899;                // Giants are 800; 900 does not fit
+  t.rng = 1;
+  t.rngCalls = 0;
+  aiStepBuyProduction(t, w, 1);
+  expect(t.rngCalls).toBe(6);              // budget die 6, then five score dice
+  expect(t.ai[1]!.lastBoughtType).toBe(0); // seed 1 after that die is Giants, not Wolfriders
+  expect(c.slots).toEqual([-1, -1, -1, -1]);
+  expect(t.players[1]!.gold).toBe(899);
+  expect(t.ai[1]!.boughtCount).toBe(0);
+  expect(t.ai[1]!.role[owned]).toBe(4);
+  quiet();
+  t.ai[1]!.heroCount = 1;
+  t.players[1]!.gold = 900;
+  t.rng = 1;
+  t.rngCalls = 0;
+  aiStepBuyProduction(t, w, 1);
+  expect(c.slots).toEqual([0, -1, -1, -1]);
+  expect(c.slotStrength[0]).toBe(5);
+  expect(c.slotTurns[0]).toBe(2);
+  expect(c.slotMove[0]).toBe(16);
+  expect(c.slotCost[0]).toBe(10);
+  expect(c.defence).toBe(1);
+  expect(c.progress).toBe(0);
+  expect(c.production).toBe(4);            // the countdown was cleared; the type was not selected
+  expect(t.players[1]!.gold).toBe(100);
+  expect(t.ai[1]!.role[owned]).toBe(5);
+  expect(t.ai[1]!.boughtCount).toBe(1);
+  expect(t.ai[1]!.lastBoughtType).toBe(0);
+  expect(t.ai[1]!.cflags[owned]).toBe(1);
+  expect(o.slots).toEqual([navy, -1, -1, -1]);
+  expect(o.slotStrength).toEqual([4, 0, 0, 0]);
+  expect(t.rngCalls).toBe(6);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.cities[owned]!.slots).toEqual(s.cities[owned]!.slots);
+  expect(played.ai[1]!.boughtCount).toBe(0);
 });

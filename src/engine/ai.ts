@@ -7,9 +7,11 @@
 // switch (AIStepProduction's per-city loop only), and AIBuyFlyerSlot
 // for roles 2 and 13 when cflags bit 1 is clear. AIPickTypeToBuy rolls
 // a type and does not spend. AIPickCityForType is the longest-held weak
-// own city that lacks the type. No dice. No stack moves. AINeighbourEnsure
-// (24f7a29) is not ported. No feeder pass, no AIRolesNoNeutral. aiTurn does
-// not set production, does not pick a type to buy, and does not pick a city.
+// own city that lacks the type. No dice. AIStepBuyProduction spends the
+// price, fills the weakest slot, and sets that city's role to 5. No stack
+// moves. AINeighbourEnsure (24f7a29) is not ported. No feeder pass, no
+// AIRolesNoNeutral. aiTurn does not set production, does not pick a type
+// to buy, does not pick a city, and does not install one.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -653,6 +655,60 @@ export function aiPickCityForType(s: GameState, w: World, p: number, type: numbe
     if (owned > bestOwned) { best = ci; bestOwned = owned; }
   }
   return best;
+}
+
+
+/** main.c AIStepBuyProduction (FUN_1000d1a4 / FUN_1000d0c0). No hero, or
+ *  signed-short gold below 400: return, no dice, lastBoughtType stays.
+ *  Otherwise one budget die (Dice(1, 10) > 7 is big), then AIPickTypeToBuy,
+ *  and the result is stored, including -1 and a type the next tests refuse.
+ *  Return without a slot when the type is -1, its signed-short strength is
+ *  2 or less, or its signed-short price plus 100 is greater than the
+ *  signed-short gold. boughtCount stays. Otherwise the longest-held weak
+ *  city, then its weakest slot. Either -1 returns; lastBoughtType is
+ *  already stored. The slot takes the type and that type's base stats
+ *  (strength, turns and moves the low byte, cost the signed byte of stat
+ *  2). Gold loses the signed-short price and clamps to 0..30000. Defence
+ *  is 1 below 3 filled slots, else 2. This city's slots re-sort by |stat
+ *  4|, stable, empties last. boughtCount increments, progress becomes 0,
+ *  role becomes 5. production and cflags stay. No other city. No naval
+ *  drop, no jitter, no vector field, no neighbour table. Not called from
+ *  aiTurn. */
+export function aiStepBuyProduction(s: GameState, w: World, p: number): void {
+  const b = s.ai[p];
+  const pl = s.players[p];
+  if (!b || !pl) return;
+  const s16 = (n: number) => (n << 16) >> 16;
+  const gold = s16(pl.gold);
+  if (b.heroCount === 0 || gold < 400) return;
+  const big = dice(s, 1, 10, 0) > 7;
+  const t = aiPickTypeToBuy(s, w, big);
+  b.lastBoughtType = t;
+  const u = t >= 0 ? w.units[t] : undefined;
+  const str = s16(u?.stats[S.STRENGTH] ?? 0);
+  const price = s16(u?.stats[S.PRICE] ?? 0);
+  if (t === -1 || str <= 2 || price + 100 > gold) return;
+  const ci = aiPickCityForType(s, w, p, t);
+  if (ci < 0) return;
+  const slot = aiWeakestSlot(s, w, ci);
+  if (slot < 0) return;
+  const c = s.cities[ci]!;
+  c.slots[slot] = t;
+  c.slotStrength[slot] = (u!.stats[S.STRENGTH] ?? 0) & 0xff;
+  c.slotTurns[slot] = (u!.stats[S.TURNS] ?? 0) & 0xff;
+  c.slotCost[slot] = ((u!.stats[S.COST] ?? 0) << 24) >> 24;
+  c.slotMove[slot] = (u!.stats[S.MOVE] ?? 0) & 0xff;
+  let next = gold - price;
+  if (next < 0) next = 0;
+  if (next > 30000) next = 30000;
+  pl.gold = next;
+  let filled = 0;
+  for (let k = 0; k < 4; k++) if ((c.slots[k] ?? -1) >= 0) filled++;
+  c.defence = filled < 3 ? 1 : 2;
+  sortCitySlotsByPrice(c, w);
+  b.boughtCount++;
+  c.progress = 0;
+  b.role[ci] = 5;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
