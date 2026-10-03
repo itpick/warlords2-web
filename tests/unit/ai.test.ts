@@ -730,9 +730,14 @@ test('the production switch sets an idle city, stops a full one, and does not bu
   t.ai[1]!.role[hi] = 2;
   t.ai[1]!.cflags[hi] = 0;
   aiStepProduction(t, w, 1);
-  expect(t.cities[hi]!.slots).toEqual([weak, -1, -1, -1]);
-  expect(t.cities[hi]!.production).toBe(-1);
-  expect(t.players[1]!.gold).toBe(100);
+  expect(t.cities[hi]!.slots[0]).toBe(15);     // Giant Bats, |price| 30, sorts ahead of Giants
+  expect(t.cities[hi]!.slots[1]).toBe(weak);
+  expect(t.cities[hi]!.production).toBe(15);
+  expect(t.cities[hi]!.progress).toBe(1);      // the bat slot's base turns, then mode 4
+  expect(t.ai[1]!.cflags[hi]! & 2).toBe(2);
+  expect(t.ai[1]!.role[hi]).toBe(2);
+  expect(t.players[1]!.gold).toBe(70);
+  t.players[1]!.gold = 100;
   // role 11 keeps flyers only
   arm(hi, [weak!, fly, -1, -1], [4, 4, 0, 0], [4, 5, 0, 0], [10, 16, 0, 0]);
   t.ai[1]!.role[hi] = 11;
@@ -757,6 +762,72 @@ test('the production switch sets an idle city, stops a full one, and does not bu
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
   expect(played.cities[hi]!.production).toBe(s.cities[hi]!.production);
+});
+
+test('roles 2 and 13 buy a flyer before mode 4, and role 11 does not', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  const owned = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 1 && c.sType < 2);
+  expect(owned).toBeGreaterThanOrEqual(0);
+  const land = w.units.findIndex((_u, i) => i !== 0x1c && aiTypeFlag(w, i, 0) === 0);
+  expect(land).toBeGreaterThanOrEqual(0);
+  const c = t.cities[owned]!;
+  const quiet = () => {
+    c.slots = [land, -1, -1, -1];
+    c.slotStrength = [4, 0, 0, 0];
+    c.slotTurns = [6, 0, 0, 0];
+    c.slotMove = [10, 0, 0, 0];
+    c.slotCost = [4, 0, 0, 0];
+    c.production = -1;
+    c.progress = 0;
+    t.ai[1]!.cflags[owned] = 0;
+    t.players[1]!.gold = 100;
+  };
+  t.ai[1]!.incomeAt = 20;
+  t.ai[1]!.upkeepAt = 5;
+  t.turn = 1;
+  const calls = t.rngCalls;
+  quiet();
+  t.ai[1]!.cflags[owned] = 2;                  // bit 1 already set: no second buy
+  t.ai[1]!.role[owned] = 2;
+  aiStepProduction(t, w, 1);
+  expect(c.slots).toEqual([land, -1, -1, -1]);
+  expect(c.production).toBe(-1);               // mode 4, and the slot does not fly
+  expect(t.players[1]!.gold).toBe(100);
+  quiet();
+  t.ai[1]!.role[owned] = 13;
+  aiStepProduction(t, w, 1);
+  expect(c.slots[0]).toBe(15);
+  expect(c.production).toBe(15);
+  expect(t.ai[1]!.role[owned]).toBe(13);
+  expect(t.players[1]!.gold).toBe(70);
+  quiet();
+  t.ai[1]!.role[owned] = 11;                   // mode 4, no buy
+  aiStepProduction(t, w, 1);
+  expect(c.slots).toEqual([land, -1, -1, -1]);
+  expect(c.production).toBe(-1);
+  expect(t.players[1]!.gold).toBe(100);
+  quiet();
+  t.ai[1]!.role[owned] = 2;
+  c.production = land;
+  c.progress = 1;                              // already producing: the buy is not reached
+  aiStepProduction(t, w, 1);
+  expect(c.slots).toEqual([land, -1, -1, -1]);
+  expect(t.players[1]!.gold).toBe(100);
+  expect(t.ai[1]!.cflags[owned]).toBe(0);
+  quiet();
+  t.ai[1]!.role[owned] = 2;
+  t.players[1]!.gold = 0;
+  t.ai[1]!.incomeAt = 1;
+  t.ai[1]!.upkeepAt = 5;                       // the poor return is before the buy
+  aiStepProduction(t, w, 1);
+  expect(c.slots).toEqual([land, -1, -1, -1]);
+  expect(t.players[1]!.gold).toBe(0);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.cities[owned]!.production).toBe(s.cities[owned]!.production);
 });
 
 test('buying a flyer takes the first affordable non-ally flyer and does not roll', () => {

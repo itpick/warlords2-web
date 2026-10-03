@@ -459,12 +459,13 @@ export function aiApplyProduction(s: GameState, w: World, p: number, ci: number,
 /** main.c AIStepProduction (FUN_1000d384), the per-city loop only. Real cities
  *  from cityCount-1 down to 0. Not own, or already producing: leave it. An
  *  idle own city whose gold is below 40 and whose income snapshot is below
- *  upkeep aborts the rest of the scan. Role 8 zeroes progress and does not
- *  choose. Roles 2, 13 and 11 use mode 4 and do not buy a flyer. Role 3 uses
- *  mode 2 when neutrals are not Average, else mode 1. Role 4 uses mode 2.
- *  Roles 5, 6, 7 and anything else use mode 3. A refused set does not abort.
- *  No feeder pre-pass, no AIRolesNoNeutral, no vector field, no dice, no gold
- *  spent. Not called from aiTurn. */
+ *  upkeep aborts the rest of the scan, before any buy. Role 8 zeroes progress
+ *  and does not choose. Roles 2 and 13 call aiBuyFlyerSlot when cflags bit 1
+ *  is clear, then mode 4 either way. A buy that spends the treasury does not
+ *  abort the scan. Role 11 is mode 4 with no buy. Role 3 uses mode 2 when
+ *  neutrals are not Average, else mode 1. Role 4 uses mode 2. Roles 5, 6, 7
+ *  and anything else use mode 3. A refused set does not abort. No feeder
+ *  pre-pass, no AIRolesNoNeutral, no vector field. Not called from aiTurn. */
 export function aiStepProduction(s: GameState, w: World, p: number): void {
   const b = s.ai[p]!;
   for (let ci = s.cityCount - 1; ci >= 0; ci--) {
@@ -476,6 +477,7 @@ export function aiStepProduction(s: GameState, w: World, p: number): void {
       s.cities[ci]!.progress = 0;
       continue;
     }
+    if ((role === 2 || role === 13) && ((b.cflags[ci] ?? 0) & 2) === 0) aiBuyFlyerSlot(s, w, p, ci);
     const mode = role === 2 || role === 13 || role === 11 ? 4
       : role === 3 ? (s.options.neutral !== 0 ? 2 : 1)
       : role === 4 ? 2
@@ -492,8 +494,8 @@ export function aiStepProduction(s: GameState, w: World, p: number): void {
  *  type and that type's base stats, then this city's slots are re-sorted by
  *  |price| with each slot's stats riding along. Defence is 1 below 3 filled
  *  slots, else 2. cflags bit 1 is set and progress becomes 0. No jitter, no
- *  naval drop, no vector field, no dice. Not called from aiStepProduction or
- *  from aiTurn. */
+ *  naval drop, no vector field, no dice. Called from roles 2 and 13 in
+ *  aiStepProduction when cflags bit 1 is clear. Not called from aiTurn. */
 export function aiBuyFlyerSlot(s: GameState, w: World, p: number, ci: number): void {
   const c = s.cities[ci];
   if (!c) return;
