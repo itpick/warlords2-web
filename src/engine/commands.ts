@@ -1,0 +1,46 @@
+// The one way to change the game (spec "Commands"): apply() clones the state, runs the
+// command's handler on the clone and returns it with the events the UI plays.
+import type { World } from '../data/world';
+import type { GameState, Point, HeroOffer } from './state';
+import { handlers } from './registry';
+
+export type Command =
+  | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
+  | { type: 'setProduction'; city: number; unitType: number }      // -1 = stop (STOP + Done)
+  | { type: 'select'; armies: number[] }                           // marks them visited
+  | { type: 'move'; armies: number[]; to: Point }                  // set orders and run (click / drag release)
+  | { type: 'setPath'; armies: number[]; to: Point }               // Command-click: orders only
+  | { type: 'runOrders'; armies: number[] }                        // a plain click with a pending path; Move Group
+  | { type: 'cancelPath'; armies: number[] }
+  | { type: 'step'; armies: number[]; dir: number }                // MoveSelectedArmyBy, dir 0..7 = N, NE, E, SE, S, SW, W, NW
+  | { type: 'skip'; armies: number[] }                             // S / 5: MP to 0
+  | { type: 'nextGroup' }
+  | { type: 'endTurn' };
+
+export type GameEvent =
+  | { type: 'turnBegins'; player: number; turn: number }           // banner; the UI centres on the capital first
+  | { type: 'heroOffer'; offer: HeroOffer }                        // waits for answerHero
+  | { type: 'heroHired'; army: number; allies: number }
+  | { type: 'cityProduction'; city: number }                       // turn-1 production windows, one per owned city
+  | { type: 'aiTurn'; player: number }                             // AI progress strip (stub: no moves)
+  | { type: 'moved'; armies: number[]; path: Point[] }             // committed steps, for animation
+  | { type: 'moveRefused'; reason: 'noPath' | 'noMoves' }          // noPath beeps SND_CHORD
+  | { type: 'stoppedShort'; armies: number[] }                     // moved, stopped before the target, orders kept
+  | { type: 'attackDeferred'; armies: number[]; at: Point }        // combat is milestone 3
+  | { type: 'boatsDeferred'; armies: number[]; at: Point }         // boarding/landing is milestone 3
+  | { type: 'nextGroupSelected'; armies: number[] }
+  | { type: 'nothingToSelect' };
+
+export type Applied = { state: GameState; events: GameEvent[] };
+
+/** Runs command `c` on a copy of `state`; the input is never changed. A command type with no
+ *  registered handler throws. */
+export function apply(state: GameState, c: Command, w: World): Applied {
+  const h = handlers[c.type];
+  if (!h) throw new Error(`unknown command ${(c as { type: string }).type}`);
+  const s = structuredClone(state), events: GameEvent[] = [];
+  h(s, c as never, w, events);
+  return { state: s, events };
+}
+
+export { applySetup, type SetupCommand } from './setup';

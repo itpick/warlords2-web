@@ -1,0 +1,88 @@
+// The game state: everything a game changes, as one plain value that apply() clones
+// (src/engine/commands.ts). The read-only data it runs on is the World (src/data/world.ts).
+// Field offsets are the C remake's (main.c) and the original's game state (gs+...).
+import type { RngState } from './rng';
+import type { Options } from './setup';
+
+export type Point = { x: number; y: number };
+
+/** The C remake's army record (gs+0x1604 + i*0x42, main.c:2524; field list main.c:23714 area). */
+export interface Army {
+  x: number; y: number;              // +0, +2
+  name: string;                      // +4, 16 bytes
+  sprite: number;                    // +0x14 (unit table byte 0 of types[0]; 0x1D female hero)
+  owner: number;                     // +0x15, 0..7, 0x0F neutral
+  types: number[];                   // +0x16..0x19, 0xFF = empty (always length 4)
+  baseMove: number[];                // +0x1A[4]
+  strength: number[];                // +0x1E[4]
+  defBonus: number[];                // +0x22[4]
+  xp: number[];                      // +0x26[4]
+  status: number;                    // +0x2C byte; 0x10 = embarked
+  fortify: number;                   // +0x2D
+  mp: number;                        // +0x2E
+  originOwner: number;               // +0x2F
+  moved: number;                     // +0x30
+  heroLevel: number;                 // +0x31
+  orders: number;                    // +0x32 (1 = has a stored destination)
+  dest: Point;                       // +0x34/+0x36, -1/-1 = none
+  items: number[];                   // +0x3A[4]
+  visited: boolean;                  // sArmyVisited / the original's unit flag 0x200 (Next Group)
+}
+
+/** sCityData (stride 0x20) + the ext city record (ext+0x24C + i*0x5C): cities first, then sites. */
+export interface City {
+  x: number; y: number; name: string;
+  owner: number;                     // +4: 0..7, 0x0F neutral, 0xFF for sites
+  defence: number;                   // +6
+  income: number;                    // +8
+  sType: number;                     // +0x17: 0 city, 1 capital, >=2 site (main.c site types)
+  slots: number[];                   // ext+0x06[4], -1 = empty
+  slotTurns: number[];               // ext+0x40[4]
+  slotStrength: number[];            // ext+0x44[4]
+  slotMove: number[];                // ext+0x48[4]
+  slotCost: number[];                // ext+0x4C[4]
+  production: number;                // ext+0x02 unit type, -1 idle
+  progress: number;                  // ext+0x58 turns left
+  flags: number;                     // ext+0x5A: 0x08 port, 0x10 tower, 0x20 temple
+  /** site-only fields (+0x0C kind, +0x0E ally rank, +0x10 item, +0x1A guardian, +0x1C hard,
+   *  +0x1D searchable, +0x1E visited) */
+  site: Record<string, number>;
+}
+
+export interface Player {
+  name: string;
+  alive: boolean;                    // gs+0x138
+  human: boolean;                    // gs+0xD0 (0 human)
+  level: number;                     // gs+0xC0
+  gold: number;                      // gs+0x186 + p*0x14
+  capital: Point;                    // pstat +4/+6
+  home: Point;                       // pstat +0x0E/+0x10
+  notoriety: number;                 // gs+0x1122
+  heroGender: number;                // gs+0x594 (0 male, 1 female), last hired hero
+  nextRef: Point;                    // Next Group reference (FUN_100558f8: the capital at turn start)
+}
+
+export type HeroOffer = { player: number; city: number; name: string; female: boolean; cost: number; initial: boolean };
+
+export interface GameItem { name: string; type: number; value: number; status: number; carrier: number; x: number; y: number }
+
+export interface GameState extends RngState {
+  scenario: string;                  // scenarios.json `file`
+  turn: number;                      // gs+0x136
+  current: number;                   // gs+0x110
+  order: number[];                   // gs+0x164
+  orderIndex: number;                // gs+0x174
+  options: Options;
+  greatest: boolean;                 // gs+0x116
+  players: Player[];                 // 8
+  cities: City[];                    // cities, then sites
+  cityCount: number;                 // number of real cities (Erythea 80)
+  armies: Army[];                    // <= 100 records
+  tileFlags: Uint8Array;             // MAP byte 1 per tile (owner nibble, 0x10 army, 0x20, 0x80 anchor)
+  roadFlags: Uint8Array;             // RD byte per tile (bits 5-7; bits 0-4 never change)
+  fogExplored: Uint8Array;           // 8 x 2184 bytes (main.c:1315 FogSetBit layout)
+  fogVisible: Uint8Array;            // 8 x 2184 bytes
+  items: GameItem[];                 // gs+0xD12, 22 records
+  fightOrder: number[];              // SCN+0x60C, 9 rows x 29 (row 8 = defaults); lower fights first
+  pending: HeroOffer | null;         // a decision the engine waits for (answerHero)
+}

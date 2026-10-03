@@ -28,3 +28,18 @@ test('rnd(n) uses the unsigned word of a negative next()', () => {
   expect(r.rnd(1000)).toBe((v & 0xffff) % 1000);
   expect(r.seed).toBe(r2.seed);
 });
+import { random, rnd, rollDie } from '../../src/engine/rng';
+test('random() on a state matches MacRandom and counts calls', () => {
+  const s = { rng: 1, rngCalls: 0 }, m = new MacRandom(1);
+  for (let i = 0; i < 5; i++) expect(random(s)).toBe(m.next());
+  expect(s.rngCalls).toBe(5);
+  expect(s.rng).toBe(m.seed);
+});
+test('rnd and rollDie follow main.c:345 and :895', () => {
+  const s = { rng: 1, rngCalls: 0 };
+  expect(rnd(s, 100)).toBe(7);          // 16807 % 100
+  expect(rollDie({ rng: 1, rngCalls: 0 }, 100)).toBe(8);
+  const z = { rng: 1, rngCalls: 0 };
+  expect(rollDie(z, 0)).toBe(1);
+  expect(z.rngCalls).toBe(0);           // sides < 1: no Random() call
+});

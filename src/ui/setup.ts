@@ -7,7 +7,7 @@ import {
   drawEmbossedString, drawDefaultRing, CREAM,
 } from '../gfx/controls';
 import type { Assets } from '../data/assets';
-import { setupRating, syncSetupLevels, type ComputerLevel, type SetupState } from '../engine/setup';
+import { applySetup, setupRating, type ComputerLevel, type SetupState } from '../engine/setup';
 import { MBAR_HEIGHT } from './menubar';
 import { Done, type ScreenResult } from './screen';
 import type { KeyEv, MouseEv } from './events';
@@ -42,7 +42,11 @@ export class SetupScreen implements Win {
   readonly origin: { x: number; y: number };
   /** Keys count only once the window is up (main.c:7526 ShowWindow + FlushEvents). */
 
-  constructor(private readonly a: Assets, readonly state: SetupState) {
+  /** The current choices; every click replaces it through applySetup (the engine's setup commands). */
+  state: SetupState;
+
+  constructor(private readonly a: Assets, state: SetupState) {
+    this.state = state;
     this.origin = {
       x: Math.trunc((SCREEN_W - (EASY_W + 2)) / 2),
       y: MBAR_HEIGHT + Math.trunc((SCREEN_H - MBAR_HEIGHT - (EASY_H + 2)) / 2),
@@ -137,32 +141,27 @@ export class SetupScreen implements Win {
   /** main.c:7611-7659 */
   mouseDown(e: MouseEv): void {
     if (this.finish.finished) return;
-    const st = this.state;
     const lx = e.x - this.origin.x, ly = e.y - this.origin.y;
     if (lx < 0 || ly < 0 || lx >= EASY_W || ly >= EASY_H) return;   // FindWindow: inContent only
     const inR = (r: Rect) => lx >= r.left && lx < r.right && ly >= r.top && ly < r.bottom;
     // T3DRadio views: the whole 16-tall row is the hit area
     for (let i = 0; i < this.sideCount(); i++) {
       if (inR(rect(9 + 22, 48 + 20 + 17 * i, 9 + 22 + 135, 48 + 20 + 17 * i + 16)) && !this.unused(i)) {
-        st.selectedSide = i; st.aiAssigned = true;
+        this.state = applySetup(this.state, { type: 'setupSide', side: i });
       }
     }
     for (let i = 0; i < 3; i++) {
       if (inR(rect(179 + 14, 48 + 20 + 17 * i, 179 + 14 + 140, 48 + 20 + 17 * i + 16))) {
-        st.computerLevel = LEVELS[i]!; st.aiAssigned = true;
+        this.state = applySetup(this.state, { type: 'setupLevel', level: LEVELS[i]! });
       }
     }
     if (inR(rect(179 + 14, 132 + 80, 179 + 14 + 138, 132 + 80 + 16))) {   // 'grea'
-      // FUN_1005aac8: checking it makes every side a Warlord and moves the Computer Level
-      // radio to Warlord; unchecking only clears the flag.
-      st.greatest = !st.greatest;
-      if (st.greatest) { st.computerLevel = 'warlord'; st.aiAssigned = true; }
+      this.state = applySetup(this.state, { type: 'setupGreatest' });   // FUN_1005aac8
     }
-    syncSetupLevels(st);
     if (inR(POP_R)) {
       // PopUpMenuSelect on the preset menu: menus are outside M1; the popup only draws.
     } else if (inR(GO_R)) {
-      this.finish.resolve({ kind: 'setup', state: st });
+      this.finish.resolve({ kind: 'setup', state: this.state });
     } else if (inR(MORE_R)) {
       // More Choices (View 3020) is outside M1.
     } else if (inR(EDIT_R)) {

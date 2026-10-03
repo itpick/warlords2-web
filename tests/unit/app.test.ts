@@ -5,6 +5,7 @@ import { displayLut } from '../../src/gfx/clut';
 import { testAssets } from '../util/harness';
 import { speedFor } from '../../src/ui/speed';
 import { ev, kev } from '../util/events';
+import { SetupScreen } from '../../src/ui/setup';
 
 const tick = () => new Promise(r => setTimeout(r, 0));
 
@@ -55,6 +56,28 @@ test('setup is created for the chosen scenario index', async () => {
   await tick();
   app.render();
   expect(app.drawnName).toBe('placeholder');
+});
+
+test('the scenario index and a clicked side reach app.setup (Game Setup returns a new state)', async () => {
+  const app = boot();
+  const isles = testAssets().scenarios.findIndex(s => s.name === 'Isles of Sorcery');
+  app.selectScenario('Isles of Sorcery');
+  app.key(kev('Enter'));
+  await tick();
+  app.render();
+  const s = app.wm.topModal() as SetupScreen;
+  expect(s).toBeInstanceOf(SetupScreen);
+  const before = app.setup;
+  // Isles of Sorcery: side 4 is used (newSetup defaults 'human, off, off, off, knight, ...')
+  s.mouseDown(ev(s.origin.x + 9 + 22 + 4, s.origin.y + 48 + 20 + 4 * 17 + 6));
+  app.key(kev('Enter'));
+  await tick();
+  expect(app.screenName).toBe('placeholder');
+  expect(app.setup).not.toBe(before);
+  expect(app.setup?.scenario).toBe(isles);
+  expect(app.setup?.selectedSide).toBe(4);
+  expect(app.setup?.sides[4]!.level).toBe('human');
+  expect(before?.selectedSide).toBe(0);
 });
 
 test('Use Random Map reaches the placeholder; Escape in Setup goes back to the picker', async () => {

@@ -116,3 +116,31 @@ export function syncSetupLevels(st: SetupState): void {
 export function setupRating(st: SetupState): number {
   return difficultyRating(st.options, st.aiAssigned ? st.sides.map(s => s.level) : []);
 }
+
+/** The Game Setup clicks that change the setup (View 3024's radios and 'grea' checkbox). */
+export type SetupCommand =
+  | { type: 'setupSide'; side: number }
+  | { type: 'setupLevel'; level: ComputerLevel }
+  | { type: 'setupGreatest' };
+
+/** main.c:7611-7659 (RunEasyGameSetup's mouse-down branches) as pure transitions: each sets
+ *  aiAssigned and re-syncs the levels. The input is never changed. */
+export function applySetup(st: SetupState, c: SetupCommand): SetupState {
+  const n = structuredClone(st);
+  switch (c.type) {
+    case 'setupSide':
+      n.selectedSide = c.side; n.aiAssigned = true;
+      break;
+    case 'setupLevel':
+      n.computerLevel = c.level; n.aiAssigned = true;
+      break;
+    case 'setupGreatest':
+      // FUN_1005aac8: checking it makes every side a Warlord and moves the Computer Level
+      // radio to Warlord; unchecking only clears the flag.
+      n.greatest = !n.greatest;
+      if (n.greatest) { n.computerLevel = 'warlord'; n.aiAssigned = true; }
+      break;
+  }
+  syncSetupLevels(n);
+  return n;
+}

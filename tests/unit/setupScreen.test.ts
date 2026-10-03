@@ -55,8 +55,8 @@ test('clicking Warlord updates the rating to 79%', () => {
   const s = new SetupScreen(h.assets, st);
   const w = h.setupWindowRect();
   s.mouseDown(ev(w.left + 179 + 14 + 6, w.top + 48 + 54 + 6));     // 'com2' radio
-  expect(st.computerLevel).toBe('warlord');
-  expect(st.sides.filter(x => x.level === 'warlord')).toHaveLength(7);
+  expect(s.state.computerLevel).toBe('warlord');
+  expect(s.state.sides.filter(x => x.level === 'warlord')).toHaveLength(7);
   h.drawScreen(s);
   expect(h.textAt(w.left + 10, w.top + 220, 162, 19)).toContain('79');
 });
@@ -82,8 +82,8 @@ test('an unused side cannot be selected', () => {
   const s = new SetupScreen(h.assets, st);
   const w = h.setupWindowRect();
   s.mouseDown(ev(w.left + 9 + 22 + 4, w.top + 48 + 20 + unused * 17 + 6));
-  expect(st.selectedSide).not.toBe(unused);
-  expect(st.sides[unused]!.level).toBe('off');
+  expect(s.state.selectedSide).not.toBe(unused);
+  expect(s.state.sides[unused]!.level).toBe('off');
 });
 
 test('selecting a side makes it the human and the old one a computer', () => {
@@ -92,9 +92,9 @@ test('selecting a side makes it the human and the old one a computer', () => {
   const s = new SetupScreen(h.assets, st);
   const w = h.setupWindowRect();
   s.mouseDown(ev(w.left + 9 + 22 + 4, w.top + 48 + 20 + 3 * 17 + 6));
-  expect(st.selectedSide).toBe(3);
-  expect(st.sides[3]!.level).toBe('human');
-  expect(st.sides[0]!.level).toBe('knight');
+  expect(s.state.selectedSide).toBe(3);
+  expect(s.state.sides[3]!.level).toBe('human');
+  expect(s.state.sides[0]!.level).toBe('knight');
 });
 
 test('I am the Greatest sets the Computer Level to Warlord; unchecking only clears the flag', () => {
@@ -104,12 +104,12 @@ test('I am the Greatest sets the Computer Level to Warlord; unchecking only clea
   const w = h.setupWindowRect();
   const grea = [w.left + 179 + 14 + 6, w.top + 132 + 80 + 6] as const;
   s.mouseDown(ev(...grea));
-  expect(st.greatest).toBe(true);
-  expect(st.computerLevel).toBe('warlord');
-  expect(st.sides.filter(x => x.level === 'warlord')).toHaveLength(7);
+  expect(s.state.greatest).toBe(true);
+  expect(s.state.computerLevel).toBe('warlord');
+  expect(s.state.sides.filter(x => x.level === 'warlord')).toHaveLength(7);
   s.mouseDown(ev(...grea));
-  expect(st.greatest).toBe(false);
-  expect(st.computerLevel).toBe('warlord');
+  expect(s.state.greatest).toBe(false);
+  expect(s.state.computerLevel).toBe('warlord');
 });
 
 test('Begin Game and Return resolve the setup; Escape cancels', async () => {

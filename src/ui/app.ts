@@ -88,8 +88,10 @@ export class App {
       this.setup = st;
       const setup = new SetupScreen(this.a, st);
       const r2 = await this.wm.run(setup, setup.done);
-      if (r2.kind === 'cancel') continue;   // Escape in Game Setup: back to the picker
-      this.wm.add(new PlaceholderScreen(this.a, st));
+      if (r2.kind !== 'setup') continue;   // Escape in Game Setup: back to the picker
+      // Game Setup returns a new state (its clicks go through applySetup); st is the defaults.
+      this.setup = r2.state;
+      this.wm.add(new PlaceholderScreen(this.a, r2.state));
       return;
     }
   }
