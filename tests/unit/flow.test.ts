@@ -217,3 +217,20 @@ test('a failing flow reaches App.onError (main.ts: showError)', async () => {
   await tick();
   expect(errs).toHaveLength(1);
 });
+
+test('a failing Move Group (0x57A) reaches App.onError, thrown or rejected', async () => {
+  const app = await toPlay();
+  const errs: unknown[] = [];
+  app.onError = e => errs.push(e);
+  const ctl = app.game!.ctl;
+  ctl.command(0x057d); await settle(app);                       // Next Group: a stack selected
+  expect(ctl.selectedArmies().length).toBeGreaterThan(0);
+  const send = ctl.send.bind(ctl);
+  ctl.send = () => { throw new Error('engine'); };
+  expect(() => ctl.command(0x057a)).not.toThrow();
+  ctl.send = send;
+  ctl.playMoveEvents = () => Promise.reject(new Error('anim'));
+  ctl.command(0x057a);
+  await tick();
+  expect(errs.map(e => (e as Error).message)).toEqual(['engine', 'anim']);
+});

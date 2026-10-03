@@ -40,6 +40,7 @@ export class GameFlow {
   constructor(private readonly a: Assets, private readonly wm: WindowManager, readonly ctl: GameController) {
     ctl.onEndTurn = () => this.spawn(this.endTurn());
     ctl.onUi = u => this.ui(u);
+    ctl.onError = err => this.onError(err);
   }
 
   /** Nothing runs on its own: no step animation, no AI hold or other wait; a window waiting for

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { App } from '../../src/ui/app';
+import { App, gameSeed, macSeed } from '../../src/ui/app';
 import { present } from '../../src/gfx/present';
 import { displayLut } from '../../src/gfx/clut';
 import { testAssets } from '../util/harness';
@@ -111,4 +111,20 @@ test('speed: dev is fast unless ?speed=original; production is always original',
   expect(speedFor(true, '?scale=1&speed=original')).toBe('original');
   expect(speedFor(false, '')).toBe('original');
   expect(speedFor(false, '?speed=fast')).toBe('original');
+});
+
+test('seed 0 (and 2^31-1) is the Park-Miller fixed point: mapped to 1, every other seed kept', () => {
+  expect([gameSeed(0), gameSeed(0x7fffffff), gameSeed(1), gameSeed(12345)]).toEqual([1, 1, 1, 12345]);
+  expect(gameSeed(macSeed(-2082844800 * 1000))).toBe(1);       // the clock at 1904-01-01 gives 0
+});
+
+test('a pinned seed 0 starts the game on seed 1', async () => {
+  const app = new App(testAssets(), { seed: 0 });
+  void app.run();
+  app.render(); await tick();
+  app.selectScenario('Erythea Campaign');
+  app.key(kev('Enter')); await tick(); app.render();
+  app.key(kev('Enter')); await tick();
+  expect(app.seed).toBe(1);
+  expect(app.game!.ctl.state.rng).not.toBe(0);
 });

@@ -791,7 +791,7 @@ handle('step', (s, c, w, ev) => {
  *  group (MP unchanged), then Next Group (FUN_10055f30); with nothing selected, Next Group only.
  *  (The S / 5 key is not this: FUN_100418d8('5') -> FUN_1003fe04 centres the view on the stack;
  *  main.c's "S = skip, MP 0" is the remake's own.) */
-handle('skip', (s, c, w, ev) => {
+handle('leaveGroup', (s, c, w, ev) => {
   if (c.armies.length > 0 && !own(s, c.armies)) return;
   for (const i of c.armies) if (s.armies[i]) s.armies[i]!.fortify |= 0x40;
   nextGroup(s, w, ev);

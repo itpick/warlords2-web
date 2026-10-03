@@ -1492,7 +1492,7 @@ UI code mutates engine state. Later tasks fill in the handlers; an unhandled com
     | { type: 'runOrders'; armies: number[] }                        // a plain click with a pending path; Move Group
     | { type: 'cancelPath'; armies: number[] }
     | { type: 'step'; armies: number[]; dir: number }                // MoveSelectedArmyBy, dir 0..7 = N, NE, E, SE, S, SW, W, NW
-    | { type: 'skip'; armies: number[] }                             // S / 5: MP to 0
+    | { type: 'leaveGroup'; armies: number[] }                       // Leave Group 0x57E: the turn's skip bit, MP kept
     | { type: 'nextGroup' }
     | { type: 'endTurn' };
   export type GameEvent =

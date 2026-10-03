@@ -102,10 +102,12 @@ describe('Next Group and Leave Group', () => {
     expect(nextGroupLead(t, w, 0)).toBe(cav);
   });
   test('Leave Group (0x57E) sets the turn\'s skip bit, keeps MP, then Next Group picks the Heavy Cav.', () => {
-    const r = apply(s, { type: 'skip', armies: [hero] }, w);
+    const r = apply(s, { type: 'leaveGroup', armies: [hero] }, w);
     expect(r.state.armies[hero]!.mp).toBe(14);
     expect(r.state.armies[hero]!.fortify & 0x40).toBe(0x40);
     expect(r.events).toEqual([{ type: 'nextGroupSelected', armies: [cav] }]);
+    // the old name is gone
+    expect(() => apply(s, { type: 'skip', armies: [hero] } as never, w)).toThrow(/unknown command skip/);
   });
   test('pass 2 clears only the current side\'s visited flags', () => {
     const t = structuredClone(s);

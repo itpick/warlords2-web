@@ -45,6 +45,13 @@ export function macSeed(ms = Date.now()): number {
   return (Math.trunc(ms / 1000) + 2082844800) & 0x7fffffff;
 }
 
+/** Random() (Park-Miller, mod 2^31-1) never leaves a seed of 0 (or 2^31-1, the same residue):
+ *  every roll would be 0 and the new game's placement loops would never end. Such a seed, pinned
+ *  or from the clock, becomes 1; every other seed is kept. */
+export function gameSeed(n: number): number {
+  return n % 2147483647 === 0 ? 1 : n;
+}
+
 export type AppOptions = { seed?: number };
 
 export class App {
@@ -101,7 +108,7 @@ export class App {
   private startGame(st: SetupState): void {
     const info = this.a.scenarios[st.scenario]!;
     const world = loadWorld(this.a, info.file);
-    const seed = this.opts.seed ?? macSeed();
+    const seed = gameSeed(this.opts.seed ?? macSeed());
     this.seed = seed;
     const start = newGame(world, st, seed);
     const ctl = new GameController(this.a, world, start.state);

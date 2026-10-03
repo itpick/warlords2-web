@@ -162,10 +162,10 @@ export class MapInput {
     if (a.x === tile.x && a.y === tile.y) return;
     if (isAdjacentAttackTarget(s, lead, tile.x, tile.y)) {
       c.send({ type: 'setPath', armies, to: tile });
-      void c.playMoveEvents(c.send({ type: 'runOrders', armies }));
+      c.runMove({ type: 'runOrders', armies });
       return;
     }
-    void c.playMoveEvents(c.send({ type: 'move', armies, to: tile }));
+    c.runMove({ type: 'move', armies, to: tile });
   }
 
   /** A click (no drag) on `tile`: 68k CODE_023 TrackMouse's pending-orders branch, then the
@@ -182,14 +182,14 @@ export class MapInput {
       if (sel.x === tile.x && sel.y === tile.y) {
         c.send({ type: 'cancelPath', armies });
         c.preview = null;
-      } else void c.playMoveEvents(c.send({ type: 'runOrders', armies }));
+      } else c.runMove({ type: 'runOrders', armies });
       return;
     }
 
     switch (mapCursorType(c, tile, e.mods)) {
       case Cur.Boat: case Cur.Move:                       // 0x57A: the path and the move
       case Cur.Attack: case Cur.AttackTreaty:             // FUN_1002da54 (combat M3: attackDeferred)
-        if (armies.length) void c.playMoveEvents(c.send({ type: 'move', armies, to: tile }));
+        if (armies.length) c.runMove({ type: 'move', armies, to: tile });
         return;
       case Cur.City: {                                    // the city window
         const ci = cityAt(s, tile.x, tile.y);
@@ -257,7 +257,7 @@ export class MapInput {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const dir = STEP_KEYS[k];
     if (dir !== undefined) {
-      void c.playMoveEvents(c.send({ type: 'step', armies: c.selectedArmies(), dir }), true);
+      c.runMove({ type: 'step', armies: c.selectedArmies(), dir }, true);
       return true;
     }
     if (k === 's' || k === '5' || k === ' ') {

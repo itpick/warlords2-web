@@ -77,6 +77,9 @@ export class GameController {
   onUi: (u: UiRequest) => void = () => {};
   /** Return / Enter and the End Turn slot (Task 18 wires it). */
   onEndTurn: () => void = () => {};
+  /** A move command that failed (an engine throw or a failed animation): GameFlow routes it to
+   *  its onError (main.ts showError). */
+  onError: (err: unknown) => void = err => { console.error(err); };
 
   constructor(readonly a: Assets, readonly w: World, state: GameState) {
     this.state = state;
@@ -176,6 +179,16 @@ export class GameController {
    *  animates (main.c PathAnimateStep: RevealTile, redraw, 3 ticks); the stack stays selected
    *  unless it stopped short of the target (deselected, orders kept), or `keep` (a step key:
    *  PPC FUN_100a0b08 never deselects); noPath beeps (FUN_10017cb4), the selection stays. */
+  /** Sends a move-type command and plays its events without awaiting them (a click, a key, the
+   *  Move button); a throw from the engine or a rejected animation goes to onError. */
+  runMove(c: Command, keep = false): void {
+    try {
+      this.playMoveEvents(this.send(c), keep).catch(err => this.onError(err));
+    } catch (err) {
+      this.onError(err);
+    }
+  }
+
   playMoveEvents(events: GameEvent[], keep = false): Promise<void> {
     let deselect = false;
     const path: Point[] = [];
@@ -218,10 +231,10 @@ export class GameController {
   command(id: number): void {
     const armies = this.selectedArmies();
     switch (id) {
-      case 0x057a: if (armies.length) void this.playMoveEvents(this.send({ type: 'runOrders', armies })); return;
+      case 0x057a: if (armies.length) this.runMove({ type: 'runOrders', armies }); return;
       case 0x057c: if (armies.length) { this.send({ type: 'cancelPath', armies }); this.preview = null; } return;
       case 0x057d: this.nextGroupEvents(this.send({ type: 'nextGroup' })); return;
-      case 0x057e: this.nextGroupEvents(this.send({ type: 'skip', armies })); return;
+      case 0x057e: this.nextGroupEvents(this.send({ type: 'leaveGroup', armies })); return;
       case 0x0580: this.deselect(); return;
       case 0x076c: this.onEndTurn(); return;
       default: this.onUi({ kind: 'command', id });
