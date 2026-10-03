@@ -1,8 +1,10 @@
 // The computer side (main.c ExecuteAITurn, PPC FUN_1000c9c8 .. FUN_1000d808).
-// So far: AIInitBlock, AIOrdSync, AIStep0 without the neighbour table, AITurnTotals.
+// So far: AIInitBlock, AIOrdSync, AIStep0 without the neighbour table,
+// AIStepRoles without the neighbour rewrite, AITurnTotals.
 // No stack moves. AINeighbourEnsure (24f7a29) is not ported.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
+import { fogBit } from './fog';
 import { dice } from './rng';
 import type { AIBlock, AIFront, AIOrder, GameState } from './state';
 import { terrainAt } from './terrain';
@@ -138,6 +140,11 @@ export function aiTypeFlag(w: World, t: number, k: number): number {
  *  The self diplomacy byte loses bits 0-3. Own cities (sType < 2, terrain 10)
  *  rewrite roles 13 and 11, then the quick-start hidden-map roles, and clear cflags bit 2.
  *  No dice. No neighbour table. */
+function realCity(s: GameState, w: World, ci: number): boolean {
+  const c = s.cities[ci];
+  return ci >= 0 && ci < s.cityCount && !!c && c.sType < 2 && terrainAt(s, w, c.x, c.y) === 10;
+}
+
 export function aiStep0(s: GameState, w: World, p: number): void {
   const self = p * 8 + p;
   s.diplomacy[self] = s.diplomacy[self]! & 0xf0;
@@ -158,12 +165,77 @@ export function aiStep0(s: GameState, w: World, p: number): void {
   }
 }
 
+
+/** main.c AIStepRoles (FUN_1001f9e4) without AINeutralNeighbours.
+ *  The flyer bit (FUN_1001f758), the hidden-map explored bit (FUN_1001f958),
+ *  the city tally, and role 8 to 11. Role 1 is not rewritten. rolesPassCount
+ *  is not incremented. No dice. No neighbour table. */
+export function aiStep7(s: GameState, w: World, p: number): void {
+  const b = s.ai[p]!;
+  const n = Math.min(s.cityCount, AI_CITIES);
+  // FUN_1001f758: bit 1 is a slot type that flies. Other bits stay.
+  for (let ci = n - 1; ci >= 0; ci--) {
+    if (!realCity(s, w, ci)) continue;
+    b.cflags[ci] = b.cflags[ci]! & ~2;
+    const slots = s.cities[ci]!.slots;
+    let fly = false;
+    for (let i = 3; i >= 0; i--) {
+      const t = slots[i]!;
+      if (t >= 0 && aiTypeFlag(w, t, 0) !== 0) fly = true;
+    }
+    if (fly) b.cflags[ci] = b.cflags[ci]! | 2;
+  }
+  // FUN_1001f958: a city counts as explored once any tile of its 4x4 has been seen.
+  if (s.options.hiddenMap) {
+    for (let ci = n - 1; ci >= 0; ci--) {
+      if ((b.cflags[ci]! & 1) === 0) continue;
+      const c = s.cities[ci]!;
+      let seen = false;
+      for (let dx = -1; dx <= 2; dx++)
+        for (let dy = -1; dy <= 2; dy++)
+          if (fogBit(s.fogExplored, p, c.x + dx, c.y + dy)) seen = true;
+      if (seen) b.cflags[ci] = b.cflags[ci]! & ~1;
+    }
+  }
+  b.ownCities = 0;
+  b.enemyCities = 0;
+  b.neutralCities = 0;
+  b.enemyUnexplored = 0;
+  for (let ci = n - 1; ci >= 0; ci--) {
+    if (!realCity(s, w, ci)) {
+      b.role[ci] = 0;
+      b.turnsOwned[ci] = 0;
+      continue;
+    }
+    const c = s.cities[ci]!;
+    if (c.owner === p) {
+      b.ownCities++;
+      b.turnsOwned[ci] = (b.turnsOwned[ci]! + 1) & 0xff;
+      if (b.role[ci] === 0) b.role[ci] = 1;
+    } else {
+      if (b.cflags[ci]! & 1) b.enemyUnexplored++;
+      b.role[ci] = 0;
+      b.turnsOwned[ci] = 0;
+      // AICityOwner maps an owner outside 0..7 to 0x0F, which is a neutral.
+      if (c.owner < 0 || c.owner > 7) b.neutralCities++;
+      else b.enemyCities++;
+    }
+  }
+  if (b.ownCities !== 0) {
+    for (let ci = n - 1; ci >= 0; ci--) {
+      if (b.role[ci] === 8 && b.enemyUnexplored !== 0 && b.releasedOther < 5 && (b.cflags[ci]! & 2) !== 0)
+        b.role[ci] = 11;
+    }
+  }
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
   ensureAIOrig(s, w);
   syncAIOrders(s);
   aiStep0(s, w, p);
+  aiStep7(s, w, p);
   const b = s.ai[p]!;
   b.incomeAt = playerIncome(s, p);     // main.c AITurnTotals
   b.upkeepAt = playerUpkeep(s, p);

@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiStep0, aiTypeFlag, blankAIOrig, ensureAIOrig, initAIBlock } from '../../src/engine/ai';
+import { aiStep0, aiStep7, aiTypeFlag, blankAIOrig, ensureAIOrig, initAIBlock } from '../../src/engine/ai';
+import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
+import type { World } from '../../src/data/world';
 import { aiDist } from '../../src/engine/move';
 import { S } from '../../src/data/units';
 import { removeArmy } from '../../src/engine/armies';
@@ -111,11 +113,29 @@ describe('the first computer turns initialise the block once', () => {
     const r = apply(s, { type: 'endTurn' }, w);
     expect(r.state.rngCalls - s.rngCalls).toBe(29);
     expect(r.state.players[0]!.gold).toBe(268);
+    const ownedReal = (st: GameState, side: number) => {
+      let n = 0;
+      for (let ci = 0; ci < st.cityCount; ci++) {
+        const c = st.cities[ci]!;
+        if (c.sType < 2 && terrainAt(st, w, c.x, c.y) === 10 && c.owner === side) n++;
+      }
+      return n;
+    };
     for (let p = 1; p < 8; p++) {
       expect(r.state.ai[p]!.inited).toBe(true);
       expect(r.state.ai[p]!.pPersonality).toBe(30);
       expect(r.state.ai[p]!.frontCount).toBe(1);
       expect(r.state.diplomacy[p * 8 + p]).toBe(0);   // beginner War 0x0A, low nibble cleared
+      expect(r.state.ai[p]!.rolesPassCount).toBe(0);
+      const nOwn = ownedReal(r.state, p);
+      expect(r.state.ai[p]!.ownCities).toBe(nOwn);
+      for (let ci = 0; ci < r.state.cityCount; ci++) {
+        const c = r.state.cities[ci]!;
+        if (c.sType < 2 && terrainAt(r.state, w, c.x, c.y) === 10 && c.owner === p) {
+          expect(r.state.ai[p]!.role[ci]).toBe(1);
+          expect(r.state.ai[p]!.turnsOwned[ci]).toBe(1);
+        }
+      }
     }
     expect(r.state.diplomacy[0]).toBe(0x0A);          // the human's self byte is not this step
     expect(r.state.ai[0]!.inited).toBe(false);
@@ -123,7 +143,15 @@ describe('the first computer turns initialise the block once', () => {
     expect(r.state.aiOrders.every(o => o.type === 0 && o.home === 0xff && o.destX === -1 && o.destY === -1)).toBe(true);
     placed.forEach((xy, i) => expect([r.state.armies[i]!.x, r.state.armies[i]!.y, r.state.armies[i]!.owner]).toEqual(xy));
     const again = apply(r.state, { type: 'endTurn' }, w);
-    for (let p = 1; p < 8; p++) expect(biases(again.state, p)).toEqual(biases(r.state, p));
+    for (let p = 1; p < 8; p++) {
+      expect(biases(again.state, p)).toEqual(biases(r.state, p));
+      expect(again.state.ai[p]!.rolesPassCount).toBe(0);
+      for (let ci = 0; ci < again.state.cityCount; ci++) {
+        const c = again.state.cities[ci]!;
+        if (c.sType < 2 && terrainAt(again.state, w, c.x, c.y) === 10 && c.owner === p)
+          expect(again.state.ai[p]!.turnsOwned[ci]).toBe(2);
+      }
+    }
     expect(again.state.rngCalls - r.state.rngCalls).toBeLessThan(21);
   });
 
@@ -261,3 +289,90 @@ test('the original owner of each city is taken once, on the first computer turn,
   expect(kept.aiOrig[mine]).toBe(played.aiOrig[mine]);
 });
 
+
+const realCity = (s: GameState, w: World, ci: number) =>
+  ci < s.cityCount && s.cities[ci]!.sType < 2 && terrainAt(s, w, s.cities[ci]!.x, s.cities[ci]!.y) === 10;
+
+test('step 7 tallies cities and sets the flyer bit, and does not rewrite role 1', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  t.players[1]!.human = false;
+  initAIBlock(t, 1);
+  const calls = t.rngCalls;
+  const fly = w.units.findIndex((_u, i) => aiTypeFlag(w, i, 0) !== 0);
+  const land = w.units.findIndex((_u, i) => aiTypeFlag(w, i, 0) === 0 && i !== 0x1c);
+  expect(fly).toBeGreaterThanOrEqual(0);
+  expect(land).toBeGreaterThanOrEqual(0);
+  const owned = t.cities.findIndex((c, i) => realCity(t, w, i) && c.owner === 1);
+  const other = t.cities.findIndex((c, i) => realCity(t, w, i) && c.owner !== 1);
+  expect(owned).toBeGreaterThanOrEqual(0);
+  expect(other).toBeGreaterThanOrEqual(0);
+  t.cities[owned]!.slots[0] = fly;
+  t.cities[other]!.slots[0] = land;
+  t.ai[1]!.cflags[owned] = 0xff;
+  t.ai[1]!.cflags[other] = 0x1;            // unexplored, no flyer bit
+  t.ai[1]!.role[owned] = 0;
+  t.ai[1]!.turnsOwned[owned] = 255;        // unsigned byte wraps
+  aiStep7(t, w, 1);
+  expect(t.rngCalls).toBe(calls);
+  expect(t.ai[1]!.cflags[owned]! & 2).toBe(2);
+  expect(t.ai[1]!.cflags[owned]! & 0xfd).toBe(0xfd);
+  expect(t.ai[1]!.cflags[other]! & 2).toBe(0);
+  expect(t.ai[1]!.role[owned]).toBe(1);
+  expect(t.ai[1]!.turnsOwned[owned]).toBe(0);
+  expect(t.ai[1]!.role[other]).toBe(0);
+  expect(t.ai[1]!.turnsOwned[other]).toBe(0);
+  expect(t.ai[1]!.rolesPassCount).toBe(0);
+  expect(t.ai[1]!.ownCities).toBe(t.cities.filter((c, i) => realCity(t, w, i) && c.owner === 1).length);
+  expect(t.ai[1]!.ownCities).toBeGreaterThan(0);
+  const neutrals = t.cities.filter((c, i) => realCity(t, w, i) && (c.owner < 0 || c.owner > 7)).length;
+  const enemies = t.cities.filter((c, i) => realCity(t, w, i) && c.owner !== 1 && c.owner >= 0 && c.owner < 8).length;
+  expect(t.ai[1]!.neutralCities).toBe(neutrals);
+  expect(t.ai[1]!.enemyCities).toBe(enemies);
+  // hidden map is off: the unexplored bit is not cleared, and it counts
+  expect(t.ai[1]!.cflags[other]! & 1).toBe(1);
+  expect(t.ai[1]!.enemyUnexplored).toBe(1);
+  t.ai[1]!.role[owned] = 1;
+  aiStep7(t, w, 1);
+  expect(t.ai[1]!.role[owned]).toBe(1);    // not 3 or 5: that is AINeutralNeighbours
+  expect(t.ai[1]!.rolesPassCount).toBe(0);
+  expect(t.ai[1]!.turnsOwned[owned]).toBe(1);
+});
+
+test('step 7 sends role 8 to 11 only with an unexplored enemy, room for flyers, and the flyer bit', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  const fly = w.units.findIndex((_u, i) => aiTypeFlag(w, i, 0) !== 0);
+  const owned = t.cities.findIndex((c, i) => realCity(t, w, i) && c.owner === 1);
+  const other = t.cities.findIndex((c, i) => realCity(t, w, i) && c.owner !== 1);
+  t.cities[owned]!.slots = [fly, -1, -1, -1];
+  t.ai[1]!.role[owned] = 8;
+  t.ai[1]!.cflags[other] = 1;
+  t.ai[1]!.releasedOther = 0;
+  aiStep7(t, w, 1);
+  expect(t.ai[1]!.role[owned]).toBe(11);
+  t.ai[1]!.role[owned] = 8;
+  t.ai[1]!.releasedOther = 5;
+  aiStep7(t, w, 1);
+  expect(t.ai[1]!.role[owned]).toBe(8);
+});
+
+test('the hidden map clears cflags bit 0 once a tile of the 4x4 has been seen', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  t.options.hiddenMap = true;
+  t.fogExplored.fill(0);   // turn 1 with the hidden map off is already all seen
+  const other = t.cities.findIndex((c, i) => realCity(t, w, i) && c.owner !== 1);
+  const c = t.cities[other]!;
+  t.ai[1]!.cflags[other] = 1;
+  aiStep7(t, w, 1);
+  expect(t.ai[1]!.cflags[other]! & 1).toBe(1);       // nothing explored
+  fogReveal(t, 1, c.x, c.y);
+  expect(fogBit(t.fogExplored, 1, c.x, c.y)).toBe(true);
+  t.ai[1]!.cflags[other] = 1;
+  aiStep7(t, w, 1);
+  expect(t.ai[1]!.cflags[other]! & 1).toBe(0);
+  expect(t.ai[1]!.enemyUnexplored).toBe(0);
+});
