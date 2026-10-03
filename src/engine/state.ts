@@ -189,6 +189,8 @@ export interface GameState extends RngState {
    *  on the first computer turn. 0x0F where the slot is not a real city. Not AISetupZones. */
   aiOrig: number[];
   aiOrigValid: boolean;
+  /** main.c sAIAllyFlag (DAT_40820014): allyHumans copied on each computer turn, before step 0. */
+  aiAllyFlag: number[];
   /** The game has stopped: 'noHuman' when the last human side fell (the original lets the
    *  computer sides play on: milestone 4). */
   over: 'noHuman' | null;

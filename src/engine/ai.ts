@@ -1,7 +1,8 @@
 // The computer side (main.c ExecuteAITurn, PPC FUN_1000c9c8 .. FUN_1000d808).
 // So far: AIInitBlock, AIOrdSync, AIStep0 without the neighbour table,
 // AIStepRoles without the neighbour rewrite, the orphan-city claim, AITurnTotals,
-// NotorietyOnStanceDrop. No stack moves. AINeighbourEnsure (24f7a29) is not ported.
+// NotorietyOnStanceDrop, the ally-flag copy. No stack moves.
+// AINeighbourEnsure (24f7a29) is not ported.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -53,6 +54,17 @@ export function blankAIBlocks(): AIBlock[] {
 /** 140 slots of 0x0F. The original-owner table before AIOrigEnsure has run. */
 export function blankAIOrig(): number[] {
   return Array<number>(AI_CITIES).fill(0x0f);
+}
+
+/** main.c sAIAllyFlag after AIResetAll: eight zeros. No dice. */
+export function blankAIAllyFlag(): number[] {
+  return Array<number>(8).fill(0);
+}
+
+/** main.c ExecuteAITurn, the line before AIStep0: sAIAllyFlag[p] = allyHumans.
+ *  Other sides stay. No dice. Not AIMayAllyHuman. */
+export function copyAIAllyFlag(s: GameState, p: number): void {
+  s.aiAllyFlag[p] = s.ai[p]!.allyHumans;
 }
 
 /** main.c AIOrigEnsure. Once per game, not per side. No dice. Not AISetupZones. */
@@ -286,6 +298,7 @@ export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
   ensureAIOrig(s, w);
   syncAIOrders(s);
+  copyAIAllyFlag(s, p);            // before step 0; not a personality roll
   aiStep0(s, w, p);
   aiClaimOrphan(s, w, p);
   aiStep7(s, w, p);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiClaimOrphan, aiStep0, aiStep7, aiTypeFlag, blankAIOrig, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
+import { aiClaimOrphan, aiStep0, aiStep7, aiTurn, aiTypeFlag, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -468,4 +468,41 @@ test('a dropped proposal raises notoriety in side order, and equal stances roll 
   expect(quiet.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('a computer turn copies allyHumans into that side ally flag and rolls nothing', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  t.players[1]!.human = false;
+  t.players[1]!.level = 2;
+  initAIBlock(t, 1);
+  expect(t.ai[1]!.allyHumans).toBe(1);
+  t.aiAllyFlag = [3, 4, 5, 6, 7, 8, 9, 10];
+  t.diplomacy[1 * 8 + 1] = 0x0a;
+  const calls = t.rngCalls;
+  copyAIAllyFlag(t, 1);
+  expect(t.aiAllyFlag).toEqual([3, 1, 5, 6, 7, 8, 9, 10]);
+  expect(t.diplomacy[1 * 8 + 1]).toBe(0x0a);   // step 0 has not run
+  expect(t.rngCalls).toBe(calls);
+  aiTurn(t, w, 1, []);
+  expect(t.rngCalls).toBe(calls);
+  expect(t.aiAllyFlag[1]).toBe(1);
+  expect(t.diplomacy[1 * 8 + 1]! & 0x0f).toBe(0);   // step 0 ran after the copy
+  const knight = structuredClone(s);
+  knight.players[2]!.human = false;
+  knight.players[2]!.level = 0;
+  initAIBlock(knight, 2);
+  expect(knight.ai[2]!.allyHumans).toBe(0);
+  knight.aiAllyFlag[2] = 1;
+  const kCalls = knight.rngCalls;
+  aiTurn(knight, w, 2, []);
+  expect(knight.aiAllyFlag[2]).toBe(0);
+  expect(knight.rngCalls).toBe(kCalls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.aiAllyFlag).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);   // seven Knights, the human never copied
+  const doc = JSON.parse(encodeSave(played)) as { state: Record<string, unknown> };
+  delete doc.state.aiAllyFlag;
+  const back = decodeSave(JSON.stringify(doc), w);
+  expect(back.aiAllyFlag).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
 });
