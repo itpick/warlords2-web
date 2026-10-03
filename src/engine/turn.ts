@@ -6,27 +6,53 @@ import type { GameEvent } from './commands';
 import type { GameState } from './state';
 import { handle } from './registry';
 import { dice } from './rng';
-import { removeArmy } from './armies';
-import { processStartOfTurn } from './turnstart';
+import { EMPTY, NEUTRAL, newArmy, recalcArmyStrength, removeArmy } from './armies';
+import { processStartOfTurn, techFlag } from './turnstart';
+import { citySlotStat, slotUpkeep } from './production';
 import { heroOfferCheck } from './heroes';
 import { fogUpdatePlayer } from './fog';
 import { aiTurnStub } from './ai';
 
 /** main.c ProcessNeutralCities (PPC FUN_1002ce38), at the round boundary, only with Active
- *  neutrals (gs+0x11a > 1): a neutral city on terrain 10 that has been ATTACKED (the attacked-by
- *  mask, ext+0x50) counts its production down and makes its unit, and an idle one chooses with
- *  the AI chooser FUN_1001e794. Nothing attacks before combat (milestone 3), so the mask is 0 for
- *  every city and each one is passed over: the loop below is that guard and nothing else.
- *  TODO(M3): the attacked-by mask, the countdown and merge (FUN_1002cae8); TODO(M4): the chooser. */
+ *  neutrals (gs+0x11a > 1): a neutral city on terrain 10 whose attacked-by mask (ext+0x50) is
+ *  set counts its production down and, at 0, makes the unit (FUN_1002cae8). The chooser
+ *  FUN_1001e794 is milestone 4: an attacked city with no production rolls nothing. */
 export function processNeutralCities(s: GameState, w: World): void {
   if (s.options.neutral < 2) return;
-  const attacked = (_ci: number): boolean => false;       // ext+0x50: no combat in M2
   for (let ci = Math.min(s.cityCount, 139) - 1; ci >= 0; ci--) {
     const c = s.cities[ci]!;
     if (c.owner >= 0 && c.owner < 8) continue;            // a side's city
     if (c.sType >= 2) continue;                            // ruins, temples
-    if (terrainAt(s, w, c.x, c.y) !== 10) continue; // razed
-    if (!attacked(ci)) continue;                           // never attacked
+    if (terrainAt(s, w, c.x, c.y) !== 10) continue;       // razed
+    if (c.attackedBy === 0) continue;                      // never attacked
+    if (c.progress > 0) c.progress--;
+    if (c.progress !== 0 || c.production < 0) continue;
+    const t = c.production;
+    let str = citySlotStat(s, w, ci, t, 0);
+    if (techFlag(w, s.current)) { str += 2; if (str > 9) str = 9; }   // the current player's flag
+    const mv = citySlotStat(s, w, ci, t, 3);
+    const up = slotUpkeep(s, w, ci, t);
+    if (s.armies.length < 100) {
+      const a = newArmy();
+      a.x = c.x; a.y = c.y; a.owner = NEUTRAL; a.originOwner = NEUTRAL;
+      a.sprite = w.units[t]?.id ?? t;
+      a.types[0] = t; a.baseMove[0] = mv; a.strength[0] = str; a.upkeep[0] = up;
+      a.mp = 0;
+      recalcArmyStrength(a);
+      s.armies.push(a);
+    } else {
+      // the 100-record table is full: a free slot of a neutral record on the anchor only
+      for (const a of s.armies.slice(0, 100)) {
+        if (a.x !== c.x || a.y !== c.y || a.owner !== NEUTRAL) continue;
+        const k = a.types.indexOf(EMPTY);
+        if (k < 0) continue;
+        a.types[k] = t; a.baseMove[k] = mv; a.strength[k] = str; a.upkeep[k] = up;
+        a.xp[k] = 0; a.medals[k] = 0;
+        recalcArmyStrength(a);
+        break;
+      }
+    }
+    c.production = -1;                                     // progress stays 0
   }
 }
 
@@ -121,6 +147,7 @@ export function advanceToNextPlayer(s: GameState, w: World, ev: GameEvent[]): bo
 handle('endTurn', (s, _c, w, ev) => {
   if (s.over) throw new Error('endTurn: the game is over');
   if (s.pending) throw new Error('endTurn: a hero offer waits for answerHero');
+  if (s.decision) throw new Error('endTurn: a choice waits');
   if (advanceToNextPlayer(s, w, ev)) beginHumanTurn(s, w, s.current, ev);
 });
 

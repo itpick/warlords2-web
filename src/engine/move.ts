@@ -2,9 +2,9 @@
 // PathDirFromDelta to RunStoredPath; memory note movement-path-core): the stack's mode from all
 // its units, the per-tile flag grid, the destination-rooted search, the forward trace, the
 // original's 20-slot path cache and the executor's stop rules.
-// M2 defers boats and combat: a step that would board or land stops the move before it
-// (boatsDeferred), a naval stack does not move (boatsDeferred), and the attack an adjacent click
-// or step key starts is reported (attackDeferred) instead of fought. A path never attacks.
+// M2 defers boats: a step that would board or land stops the move before it (boatsDeferred), and
+// a naval stack does not move (boatsDeferred). An attack is fought by attack.ts (directAttack);
+// a path never attacks.
 import type { World } from '../data/world';
 import { MAP_W, MAP_H, T } from '../data/scenario';
 import { terrainAt, tileAt } from './terrain';
@@ -45,7 +45,7 @@ export const unitNaval = (w: World, t: number) => statByte(w, t, S.NAVAL) >= 1;
 
 /** main.c ArmyHasFlightItem (GetHeroItemBonus over HeroItems): a game item of type 5 carried by
  *  record i. */
-function armyHasFlightItem(s: GameState, i: number): boolean {
+export function armyHasFlightItem(s: GameState, i: number): boolean {
   return s.items.some(it => it.status === ITEM_ST_CARRIED && it.carrier === i && it.type === ITEM_TYPE_FLYING);
 }
 
@@ -85,7 +85,7 @@ export function pathBuildStack(s: GameState, w: World, movers: number[]): PathMo
 }
 
 /** main.c PathMoversMinMP: the stack's MP (the lowest of the movers). */
-function moversMinMP(s: GameState, m: PathMode): number {
+export function moversMinMP(s: GameState, m: PathMode): number {
   let mp = 999;
   for (const i of m.movers) mp = Math.min(mp, s.armies[i]!.mp);
   return mp === 999 ? 0 : mp;
@@ -479,7 +479,7 @@ function armyBlocks(s: GameState, m: PathMode, owner: number): boolean {
   return (s.diplomacy[m.owner * 8 + owner]! & 3) !== DIPLO_PEACE;
 }
 
-function roadAt(w: World, x: number, y: number): boolean {
+export function roadAt(w: World, x: number, y: number): boolean {
   if (x < 0 || x >= 112 || y < 0 || y >= 156) return false;
   return (w.scenario.roads[y * 112 + x]! & 0x1f) !== 0;
 }
@@ -518,7 +518,7 @@ function oneMPUseful(s: GameState, w: World, m: PathMode, mp: number, x: number,
  *  record loses its army (0x10) and tower (0x20) bits (PPC FUN_10021364); the new tile is stamped
  *  (b & 0xE0) | 0x10 | owner (main.c GameInit's army stamp); fog revealed (FogRevealUnit: 5x5 for
  *  a flying stack). */
-function moveStackTo(s: GameState, w: World, m: PathMode, nx: number, ny: number): void {
+export function moveStackTo(s: GameState, w: World, m: PathMode, nx: number, ny: number): void {
   const old: Point[] = [];
   for (const i of m.movers) {
     const a = s.armies[i]!;
@@ -656,21 +656,7 @@ export function isAdjacentAttackTarget(s: GameState, armyIdx: number, tx: number
   return false;
 }
 
-/** main.c DirectAttackStep (PPC FUN_1002da54) up to the battle, which is M3: a non-flying stack
- *  may not attack into a cost-0 tile without a road (beep); no MP left: nothing; otherwise the
- *  attack is reported (attackDeferred) and nothing moves. (The treaty question with Diplomacy on
- *  is M3 too.) */
-function directAttack(s: GameState, w: World, movers: number[], to: Point, ev: GameEvent[]): void {
-  const m = pathBuildStack(s, w, movers);
-  if (m.movers.length === 0) return;
-  const type = terr(s, w, to.x, to.y);
-  if (m.mode !== PMODE_FLYING && TERRAIN_COST[type]! < 1 && !roadAt(w, to.x, to.y)) {
-    ev.push({ type: 'moveRefused', reason: 'noPath' });                // FUN_10093928 beep
-    return;
-  }
-  if (moversMinMP(s, m) <= 0) return;
-  ev.push({ type: 'attackDeferred', armies: [...m.movers], at: { x: to.x, y: to.y } });
-}
+import { directAttack } from './attack';
 
 /** The naval stack: boats are M3 (boatsDeferred, nothing moves). */
 function navalRefused(m: PathMode, at: Point, ev: GameEvent[]): boolean {

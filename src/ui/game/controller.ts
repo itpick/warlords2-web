@@ -198,7 +198,9 @@ export class GameController {
         case 'moved': path.push(...e.path); movers = e.armies; break;
         case 'stoppedShort': if (!keep) deselect = true; break;
         case 'moveRefused': if (e.reason === 'noPath') this.onUi({ kind: 'beep' }); break;
-        case 'attackDeferred': this.onUi({ kind: 'attackDeferred', armies: e.armies, at: e.at }); break;
+        case 'battle': break;                                 // Task 10: the combat flow; ignored until then
+        case 'treaty': break;
+        case 'medal': break;
         case 'boatsDeferred': this.onUi({ kind: 'boatsDeferred', armies: e.armies, at: e.at }); break;
         default: break;
       }

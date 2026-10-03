@@ -53,7 +53,7 @@ function newCity(x: number, y: number, name: string): City {
   return {
     x, y, name, owner: NEUTRAL, defence: 0, income: 0, sType: 0,
     slots: [-1, -1, -1, -1], slotTurns: [0, 0, 0, 0], slotStrength: [0, 0, 0, 0], slotMove: [0, 0, 0, 0], slotCost: [0, 0, 0, 0],
-    production: -1, progress: -1, flags: 0, attackedBy: 0, site: {},
+    production: -1, progress: -1, flags: 0, attackedBy: 0, origin: 0x0f, site: {},
   };
 }
 

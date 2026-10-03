@@ -52,6 +52,7 @@ export interface City {
   slotMove: number[];                // ext+0x48[4]
   slotCost: number[];                // ext+0x4C[4]
   attackedBy: number;                // ext+0x50 (the original's city+0x30): bit p = side p attacked it (FUN_1002d93c)
+  origin: number;                    // city+0x0A: the side it was last taken from, 0x0F when it was not
   production: number;                // ext+0x02 unit type, -1 idle
   progress: number;                  // ext+0x58 turns left
   flags: number;                     // ext+0x5A: 0x08 port, 0x10 tower, 0x20 temple

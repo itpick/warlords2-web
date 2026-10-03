@@ -8,6 +8,7 @@ import './heroes';
 import './production';
 import './move';
 import './turn';
+import './attack';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -22,7 +23,18 @@ export type Command =
   | { type: 'nextGroup' }
   | { type: 'setGroups'; slots: { army: number; group: number }[] }   // StackCommitGroups: group tags
   | { type: 'moveAll'; armies: number[] }                          // Move All Armies; armies = the selection
-  | { type: 'endTurn' };
+  | { type: 'endTurn' }
+  | { type: 'answerTreaty'; yes: boolean }
+  | { type: 'answerVictory'; choice: number };          // Task 6 registers it; the union is added here
+
+/** A notice line: a DAT index, and the name or number a `%s` in it takes. */
+export type Line = { dat: number; name?: string; n?: number };
+
+/** FUN_1002f194's award: the six DAT indices of the medal window, already rolled for a human. */
+export type MedalAward = {
+  type: number; medals: number; oldStr: number; newStr: number; moveUp: boolean;
+  lines: [number, number, number, number, number, number];   // the six DAT indices, already rolled
+};
 
 export type GameEvent =
   | { type: 'turnBegins'; player: number; turn: number }           // banner; the UI centres on the capital first
@@ -33,7 +45,11 @@ export type GameEvent =
   | { type: 'moved'; armies: number[]; path: Point[] }             // committed steps, for animation
   | { type: 'moveRefused'; reason: 'noPath' | 'noMoves' }          // noPath beeps SND_CHORD
   | { type: 'stoppedShort'; armies: number[] }                     // moved, stopped before the target, orders kept
-  | { type: 'attackDeferred'; armies: number[]; at: Point }        // combat is milestone 3
+  | { type: 'battle'; at: Point; city: number; won: boolean; defSide: number; attSide: number;
+      defSprites: number[]; attSprites: number[]; kills: { side: 0 | 1; type: number }[];
+      lines: [Line | null, Line | null]; loot: number }
+  | { type: 'treaty' }                                  // the question is state.decision
+  | { type: 'medal'; award: MedalAward }
   | { type: 'boatsDeferred'; armies: number[]; at: Point }         // boarding/landing is milestone 3
   | { type: 'nextGroupSelected'; armies: number[] }
   | { type: 'moveAllGroup'; armies: number[]; from: Point }        // Move All selects this group (on `from`), its moves follow

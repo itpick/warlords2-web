@@ -1,0 +1,249 @@
+// The attack (PPC FUN_1002da54 DirectAttackStep, FUN_1002d93c the human's fight, FUN_1002f97c
+// the result lines, main.c CaptureCityAt) and the treaty question (FUN_100300e8). The attackers
+// fight standing on their own tile; only a win advances them (FUN_1002d3ac).
+import type { World } from '../data/world';
+import { MAP_W } from '../data/scenario';
+import { HERO, S } from '../data/units';
+import type { GameEvent, Line, MedalAward } from './commands';
+import type { GameState, Point } from './state';
+import { EMPTY, NEUTRAL, cityAt, removeArmy } from './armies';
+import { handle } from './registry';
+import { dice } from './rng';
+import { terrainAt, tileAt } from './terrain';
+import { applyBattle, awardMedal, battleRounds, battleValues, gatherBattle, shownType, type Battle, type BattleUnit } from './battle';
+import {
+  PMODE_FLYING, TERRAIN_COST, armyHasFlightItem, moveStackTo, moversMinMP, pathBuildStack, roadAt, unitFlies, unitNaval,
+} from './move';
+
+/** The owner of the army standing on the tile, else the city's, else 15 (no one). */
+function tileOwner(s: GameState, to: Point): number {
+  const n = Math.min(s.armies.length, 100);
+  for (let i = 0; i < n; i++) {
+    const a = s.armies[i]!;
+    if (a.x === to.x && a.y === to.y && a.types[0] !== EMPTY) return a.owner;
+  }
+  const ci = cityAt(s, to.x, to.y);
+  if (ci >= 0) return s.cities[ci]!.owner;
+  return NEUTRAL;
+}
+
+/** The city whose 2x2 holds the tile, or -1 (main.c PathCityIndexAt). */
+const cityIndexAt = (s: GameState, to: Point): number => cityAt(s, to.x, to.y);
+
+/** A record with a unit stands on the tile. */
+function armyOn(s: GameState, to: Point): boolean {
+  const n = Math.min(s.armies.length, 100);
+  for (let i = 0; i < n; i++) {
+    const a = s.armies[i]!;
+    if (a.x === to.x && a.y === to.y && a.types[0] !== EMPTY) return true;
+  }
+  return false;
+}
+
+/** The first attacking hero still alive, named off the surviving stack (Review Focus 13). */
+function survivingHeroName(s: GameState, b: Battle): string | null {
+  for (const u of b.att) {
+    if (u.hp < 0 || u.type !== HERO) continue;
+    const a = s.armies[u.rec];
+    if (a && a.types[u.slot] === HERO) return a.name;
+  }
+  return null;
+}
+
+/** Display order: the dead first, in the order they fell, then the survivors in fight order. */
+function sprites(s: GameState, side: BattleUnit[], deadSide: 0 | 1, kills: Battle['kills']): number[] {
+  const dead = kills.filter(k => k.side === deadSide).map(k => k.type);
+  const live = side.filter(u => u.hp >= 0).map(u => shownType(s, u));
+  return [...dead, ...live];
+}
+
+const line = (dat: number, extra?: { name?: string; n?: number }): Line => ({ dat, ...extra });
+
+/** FUN_1002f97c, the human's two result lines. `lines[i] === null` is a blank line. */
+function resultLines(s: GameState, b: Battle, won: boolean, loot: number): [Line | null, Line | null] {
+  if (!won) return [line(752), null];
+  const hero = survivingHeroName(s, b);
+  if (b.city >= 0) {
+    const city = hero !== null ? line(747, { name: hero }) : line(748);
+    if (b.def.length === 0) return [line(743 + dice(s, 1, 4, -1)), city];
+    return [city, loot > 0 ? line(753, { n: loot }) : null];
+  }
+  return hero !== null ? [line(749, { name: hero }), line(750)] : [line(751), null];
+}
+
+/** main.c CaptureCityAt, only when the previous owner is not the capturer. The previous owner's
+ *  cities are counted before the owner changes. */
+function capture(s: GameState, w: World, ci: number, capturer: number): number {
+  const c = s.cities[ci]!;
+  const prev = c.owner;
+  if (prev === capturer) return 0;
+  let prevCities = 0;
+  for (let i = 0; i < s.cities.length; i++) if (s.cities[i]!.sType < 2 && s.cities[i]!.owner === prev) prevCities++;
+  let loot = 0;
+  if (prev !== NEUTRAL && prev >= 0 && prev < 8) {
+    const gold = s.players[prev]!.gold;
+    loot = Math.trunc((prevCities < 2 ? gold : Math.trunc(gold / prevCities)) / 2);
+    if (loot < 0) loot = 0;
+    const gain = s.players[capturer]!.gold + loot;
+    s.players[capturer]!.gold = gain > 30000 ? 30000 : gain;
+    const left = s.players[prev]!.gold - 2 * loot;
+    s.players[prev]!.gold = left < 0 ? 0 : left;
+    // city+0x0A, only when the previous owner is a side
+    c.origin = c.origin === capturer ? 0x0f : prev;
+  }
+  c.owner = capturer;
+  const ax = c.x, ay = c.y;
+  for (let dy = 0; dy < 2; dy++)
+    for (let dx = 0; dx < 2; dx++) {
+      const o = (ay + dy) * MAP_W + (ax + dx);
+      s.tileFlags[o] = (s.tileFlags[o]! & 0xf0) | (capturer & 0x0f);
+    }
+  c.production = -1;
+  c.progress = -1;
+  for (const a of s.armies) if (a.x === ax && a.y === ay) a.fortify = 0;
+  // in-transit units of the old owner ordered to this city (x === -1, order type 1, this city id)
+  for (let i = s.armies.length - 1; i >= 0; i--) {
+    const a = s.armies[i]!;
+    if (a.x === -1 && a.owner === prev && ((a.status >> 12) & 0xf) === 1 && (a.status & 0x7f) === ci) removeArmy(s, w, i);
+  }
+  // vectoring (ext+0x3E) is a no-op: it is not modelled. No history line.
+  return loot;
+}
+
+/** After the advance: a flying or already embarked stack stays; on water or shore a record
+ *  boards when it carries a unit that is not a ship, not a flier and not a hero with a flight
+ *  item. Boarding sets status 0x10 and MP 0, after the cost was charged. */
+function boardAfterBattle(s: GameState, w: World, movers: number[], to: Point, mode: number): void {
+  if (mode === PMODE_FLYING) return;
+  const type = terrainAt(s, w, to.x, to.y);
+  if (type !== 2 && type !== 3) return;
+  for (const i of movers) {
+    const a = s.armies[i];
+    if (!a || (a.status & 0x10) !== 0) continue;
+    let boards = false;
+    for (let k = 0; k < 4; k++) {
+      const t = a.types[k]!;
+      if (t === EMPTY || unitNaval(w, t) || unitFlies(w, t)) continue;
+      if (t === HERO && armyHasFlightItem(s, i)) continue;
+      boards = true;
+    }
+    if (boards) { a.status |= 0x10; a.mp = 0; }
+  }
+}
+
+/** The human's FUN_1002d93c, without the computer's FUN_10030490. */
+function fight(s: GameState, w: World, m: ReturnType<typeof pathBuildStack>, to: Point, ci: number, cost: number, ev: GameEvent[]): void {
+  const lead = m.movers[0]!;
+  const b = gatherBattle(s, w, lead, to);
+  if (b.city >= 0 && m.owner >= 0 && m.owner < 8) s.cities[b.city]!.attackedBy |= 1 << m.owner;
+  const won = battleRounds(s, w, b);                       // an empty defender list wins and rolls nothing
+  let movers = applyBattle(s, w, b, m.movers);
+  if (won) {
+    const anchor = b.city >= 0 ? b.anchor : to;
+    if ((s.tileFlags[anchor.y * MAP_W + anchor.x]! & 0x20) !== 0)
+      s.tileFlags[to.y * MAP_W + to.x] = s.tileFlags[to.y * MAP_W + to.x]! & ~0x20;
+  }
+  let loot = 0;
+  if (won && b.city >= 0) loot = capture(s, w, b.city, m.owner);
+  const lines = resultLines(s, b, won, loot);
+  let medal: MedalAward | null = null;
+  if (won) medal = awardMedal(s, w, b, true);
+  if (medal) ev.push({ type: 'medal', award: medal });
+  if (won && b.city >= 0) {
+    const hero = survivingHeroName(s, b);
+    const who = hero ?? (m.owner >= 0 && m.owner < 8 ? s.players[m.owner]!.name : '');
+    const pillage = pillageValue(s, w, b.city), sack = sackValue(s, w, b.city);
+    s.decision = {
+      kind: 'victory', city: b.city, who, def: 0,
+      lines: [370 + dice(s, 1, 4, -1), 374 + dice(s, 1, 3, -1)],
+      enabled: [true, pillage > 0, sack > 0, s.options.razing !== 'never'],
+    };
+  }
+  if (won) {
+    m.movers = movers;
+    moveStackTo(s, w, m, to.x, to.y);
+    for (const i of movers) {
+      const a = s.armies[i];
+      if (!a) continue;
+      a.mp = Math.max(0, a.mp - cost);
+      a.orders = 0;
+      a.dest = { x: -1, y: -1 };
+    }
+    boardAfterBattle(s, w, movers, to, m.mode);
+  }
+  ev.push({
+    type: 'battle', at: { ...to }, city: b.city, won, defSide: b.defOwner === NEUTRAL ? 8 : b.defOwner,
+    attSide: m.owner, defSprites: sprites(s, b.def, 0, b.kills), attSprites: sprites(s, b.att, 1, b.kills),
+    kills: b.kills, lines, loot,
+  });
+}
+
+/** FUN_1002da54: the chord beep, the treaty question, then the fight. Nothing beeps for no MP. */
+export function directAttack(s: GameState, w: World, movers: number[], to: Point, ev: GameEvent[]): void {
+  const m = pathBuildStack(s, w, movers);
+  if (m.movers.length === 0) return;
+  const type = terrainAt(s, w, to.x, to.y);
+  // the written test sets the raw terrain byte (6 = mountains); the map stores a tile index
+  const raw = tileAt(s, to.x, to.y);
+  const blocked = (TERRAIN_COST[type]! < 1 || (raw <= 11 && TERRAIN_COST[raw]! < 1));
+  if (m.mode !== PMODE_FLYING && blocked && !roadAt(w, to.x, to.y)) {
+    ev.push({ type: 'moveRefused', reason: 'noPath' });     // FUN_10093928, a non-flying stack, no road
+    return;
+  }
+  const owner = tileOwner(s, to);                           // the army on the tile, else the city, else 15
+  const ci = cityIndexAt(s, to);
+  if (s.options.diplomacy && owner !== 15 && owner !== m.owner && m.owner >= 0 && m.owner < 8) {
+    const st = s.diplomacy[m.owner * 8 + owner]! & 3;
+    if (st === 0 || (ci > 0 && st === 1)) {                 // Peace, or Hostile on a city other than city 0
+      s.decision = { kind: 'treaty', armies: [...m.movers], to: { ...to }, owner };
+      ev.push({ type: 'treaty' });
+      return;                                               // Yes attacks again; no dice yet
+    }
+  }
+  if (moversMinMP(s, m) <= 0) return;                       // no beep
+  if (owner === m.owner) return;
+  if (type !== 10 && !armyOn(s, to)) return;
+  const cost = Math.max(2, TERRAIN_COST[type]!);           // no road overlay
+  fight(s, w, m, to, ci, cost, ev);
+}
+
+/** The two Victory-button sums (Task 6 owns them; duplicated here so the buttons can be enabled). */
+function filledSlots(s: GameState, ci: number): number[] {
+  const out: number[] = [];
+  for (const t of s.cities[ci]!.slots) { if (t < 0) break; out.push(t); }
+  return out;
+}
+const priceHalf = (w: World, type: number): number => Math.trunc(Math.abs(w.units[type]!.stats[S.PRICE]!) / 2);
+function pillageValue(s: GameState, w: World, ci: number): number {
+  const n = filledSlots(s, ci);
+  return n.length > 0 ? priceHalf(w, n[n.length - 1]!) : 0;
+}
+function sackValue(s: GameState, w: World, ci: number): number {
+  const n = filledSlots(s, ci);
+  if (n.length < 2) return 0;
+  let g = 0;
+  for (let i = 1; i < n.length; i++) g += priceHalf(w, n[i]!);
+  return g;
+}
+
+/** FUN_100300e8: No clears the question; Yes pays the notoriety, sets War and fights. */
+handle('answerTreaty', (s, c, w, ev) => {
+  const d = s.decision;
+  if (!d || d.kind !== 'treaty') throw new Error('answerTreaty: no treaty question waits');
+  if (!c.yes) { s.decision = null; return; }
+  const lead = s.armies[d.armies[0] ?? -1];
+  const me = lead ? lead.owner : s.current;
+  if (me >= 0 && me < 8) {
+    const st = s.diplomacy[me * 8 + d.owner]! & 3;
+    s.players[me]!.notoriety += st === 0 ? dice(s, 1, 100, 0) + 100 : dice(s, 1, 15, 0) + 10;
+    const war = (b: number) => (b & 0xf0) | (2 << 2) | 2;
+    s.diplomacy[me * 8 + d.owner] = war(s.diplomacy[me * 8 + d.owner]!);
+    s.diplomacy[d.owner * 8 + me] = war(s.diplomacy[d.owner * 8 + me]!);
+  }
+  s.decision = null;
+  const m = pathBuildStack(s, w, d.armies);
+  if (moversMinMP(s, m) <= 0) return;                     // a spent stack does not beep and does not fight
+  const type = terrainAt(s, w, d.to.x, d.to.y);
+  const cost = Math.max(2, TERRAIN_COST[type]!);
+  fight(s, w, m, d.to, cityIndexAt(s, d.to), cost, ev);
+});

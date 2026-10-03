@@ -7,11 +7,13 @@ import type { World } from '../data/world';
 import { HERO, S } from '../data/units';
 import { MAP_W, T, scnMaxBonus, scnTutorial } from '../data/scenario';
 import type { GameState, Point } from './state';
-import { EMPTY, NEUTRAL, cityAt } from './armies';
+import type { MedalAward } from './commands';
+import { EMPTY, NEUTRAL, cityAt, recalcArmyStrength, removeArmy } from './armies';
 import { dice } from './rng';
 import { terrainAt } from './terrain';
-import { ITEM_ST_CARRIED } from './heroes';
+import { ITEM_ST_CARRIED, ITEM_ST_GROUND, ITEM_ST_NONE } from './heroes';
 import { ARMY_EMBARKED_BIT, unitFlies, unitNaval } from './move';
+import { MAP_H } from '../data/scenario';
 
 export type BattleUnit = { rec: number; slot: number; type: number; str: number; order: number; value: number; hp: number; embarked: boolean };
 export interface Battle {
@@ -183,7 +185,7 @@ export function battleValues(s: GameState, w: World, b: Battle): void {
 }
 
 /** The type a dead unit is shown as: a female hero is sprite 0x1D. */
-function shownType(s: GameState, u: BattleUnit): number {
+export function shownType(s: GameState, u: BattleUnit): number {
   return u.type === HERO && s.armies[u.rec]?.sprite === FEMALE_HERO ? FEMALE_HERO : u.type;
 }
 
@@ -213,4 +215,127 @@ export function battleRounds(s: GameState, w: World, b: Battle): boolean {
     }
     if (di >= b.def.length || ai >= b.att.length) return di >= b.def.length;
   }
+}
+
+/** FUN_1002e5c0 (B-10): the hero's items drop at the BATTLE tile (terrain 2 sinks them). The
+ *  history line, the name slot and the hero instance are milestone 5. */
+function heroFell(s: GameState, w: World, rec: number, x: number, y: number): void {
+  const a = s.armies[rec]!;
+  const water = x >= 0 && x < MAP_W && y >= 0 && y < MAP_H && terrainAt(s, w, x, y) === 2;
+  for (const id of a.items) {
+    const it = id > 0 ? s.items[id - 1] : undefined;
+    if (!it) continue;
+    it.carrier = -1;
+    if (water) { it.status = ITEM_ST_NONE; it.x = -1; it.y = -1; }
+    else { it.status = ITEM_ST_GROUND; it.x = x; it.y = y; }
+  }
+  a.items = [0, 0, 0, 0];
+}
+
+/** A dead slot: type empty, and the stats that travelled with it cleared. */
+function clearSlot(a: GameState['armies'][number], k: number): void {
+  a.types[k] = EMPTY; a.strength[k] = 0; a.baseMove[k] = 0; a.upkeep[k] = 0; a.xp[k] = 0; a.medals[k] = 0;
+}
+
+/** FUN_1003357c: +n experience, capped at 60, and only while the slot is still a hero. No level-up. */
+function addHeroXp(a: GameState['armies'][number], k: number, n: number): void {
+  if (a.types[k] !== HERO) return;
+  a.xp[k] = Math.min(60, a.xp[k]! + n);
+}
+
+/** Live slots slide down to the front of the record; medals, xp and the rest follow them. */
+function compact(s: GameState, b: Battle, rec: number): void {
+  const a = s.armies[rec];
+  if (!a) return;
+  const live = [0, 1, 2, 3].filter(k => a.types[k] !== EMPTY);
+  if (live.length === 4 || (live.length > 0 && live.every((k, i) => k === i))) return;
+  const slotOf = (u: BattleUnit) => u.rec === rec ? live.indexOf(u.slot) : -1;
+  for (const u of [...b.att, ...b.def]) {
+    const k = slotOf(u);
+    if (k >= 0) u.slot = k;
+  }
+  const take = (arr: number[], empty: number): number[] => {
+    const out = live.map(k => arr[k]!);
+    while (out.length < 4) out.push(empty);
+    return out;
+  };
+  a.types = take(a.types, EMPTY);
+  a.strength = take(a.strength, 0);
+  a.baseMove = take(a.baseMove, 0);
+  a.upkeep = take(a.upkeep, 0);
+  a.xp = take(a.xp, 0);
+  a.medals = take(a.medals, 0);
+  recalcArmyStrength(a);
+}
+
+/** FUN_1002e7d4's unit half: the dead are cleared, the heroes gain experience, empty records go.
+ *  Returns the mover indices after the removals. */
+export function applyBattle(s: GameState, w: World, b: Battle, movers: number[]): number[] {
+  for (let i = 0; i < b.att.length && i < 8; i++) s.lastAttTypes[i] = b.att[i]!.type;   // the tail stays
+  const cityBattle = b.city >= 0 || b.terr === 10;
+  const touched = new Set<number>();
+  for (let i = 0; i < b.att.length + b.def.length; i++) {
+    const u = i < b.att.length ? b.att[i]! : b.def[i - b.att.length]!;
+    touched.add(u.rec);
+    const a = s.armies[u.rec];
+    if (!a) continue;
+    if (u.hp < 0) {
+      if (u.type === HERO) heroFell(s, w, u.rec, b.at.x, b.at.y);   // items at the BATTLE tile
+      clearSlot(a, u.slot);
+    } else if (u.type === HERO) {
+      const di = i - b.att.length;
+      if (i < b.att.length) addHeroXp(a, u.slot, cityBattle ? 2 : 1);
+      else if (di < 8 && s.lastAttTypes[di] === HERO) addHeroXp(a, u.slot, 1);   // the index bug
+    }
+  }
+  for (const rec of touched) compact(s, b, rec);          // live slots slide down; medals follow
+  const gone = [...touched].filter(i => s.armies[i] && s.armies[i]!.types.every(t => t === EMPTY));
+  gone.sort((a, c) => c - a);                             // highest index first
+  for (const i of gone) {
+    // a.items is already 0, so removeArmy does not drop the same items again on the old tile
+    removeArmy(s, w, i);
+    movers = movers.filter(m => m !== i).map(m => m > i ? m - 1 : m);
+  }
+  return movers;
+}
+
+/** FUN_1002f194. Only after a win, before the Victory lines. A human's window lines are rolled
+ *  here; the window itself is Task 9. */
+export function awardMedal(s: GameState, w: World, b: Battle, human: boolean): MedalAward | null {
+  const cand = b.att.filter(u => u.hp >= 0 && u.type !== HERO && stat(w, u.type, S.ALLY) === 0);
+  if (b.att.some(u => u.hp >= 0 && u.embarked)) return null;          // no roll
+  const worthy = (b.att.length >= 2 && b.def.length >= 2) ||
+    (s.turn < 20 && b.def.length > 0 && b.def[0]!.value > 3);
+  if (!worthy || cand.length === 0) return null;                      // the turn-3 Myre fight rolls nothing
+  const roll = dice(s, 1, 100, 0);
+  const side = b.attacker;
+  let count = 0;
+  if (side >= 0 && side < 8) {
+    for (const a of s.armies) {
+      if (a.owner !== side) continue;
+      for (let k = 0; k < 4; k++) {
+        const t = a.types[k]!;
+        if (t === EMPTY || t === HERO || stat(w, t, S.ALLY) !== 0) continue;
+        if (a.medals[k]! > 0) count++;
+      }
+    }
+  }
+  const thr = Math.max(12, 40 - 5 * count);
+  if (roll >= thr || !b.att.some(u => u.type === HERO)) return null;   // the hero test only after a passing roll
+  const pick = dice(s, 1, cand.length, -1);
+  const u = cand[pick]!;
+  const a = s.armies[u.rec];
+  if (!a || a.types[u.slot] === EMPTY) return null;
+  if (a.medals[u.slot]! >= 4) return null;                             // the pick was rolled; no window dice
+  const oldStr = a.strength[u.slot]!;
+  a.medals[u.slot]!++;
+  let moveUp = false, newStr = oldStr;
+  if (oldStr > 14) { a.baseMove[u.slot]!++; moveUp = true; }
+  else { newStr = Math.min(oldStr + 1, 9); a.strength[u.slot] = newStr; }
+  recalcArmyStrength(a);
+  const medals = a.medals[u.slot]!;
+  const lines: MedalAward['lines'] = human
+    ? [773 + dice(s, 1, 7, -1), 780, 781 + dice(s, 1, 4, -1), 785 + medals - 1, 789, 791]
+    : [0, 0, 0, 0, 0, 0];
+  return { type: u.type, medals, oldStr, newStr, moveUp, lines };
 }

@@ -172,12 +172,13 @@ describe('costs and blocking', () => {
     expect(Math.max(Math.abs(h.x - 87), Math.abs(h.y - 14))).toBe(1);
     expect([h.orders, h.dest.x, h.dest.y]).toEqual([1, 87, 14]);
   });
-  test('a move next to Myre onto it is the attack (cursor 8): deferred, nothing moves', () => {
+  test('a move next to Myre onto it is the attack (cursor 8): fought, then the hero advances', () => {
     const fresh = structuredClone(s);
     Object.assign(fresh.armies[hero]!, { x: 87, y: 13, mp: 10 });
     const r = go(w, fresh, [hero], 87, 14);
-    expect(r.events).toEqual([{ type: 'attackDeferred', armies: [hero], at: { x: 87, y: 14 } }]);
-    expect([r.state.armies[hero]!.x, r.state.armies[hero]!.y, r.state.armies[hero]!.mp]).toEqual([87, 13, 10]);
+    expect(r.events[0]!.type).toBe('battle');
+    const h = r.state.armies.find(a => a.types[0] === 0x1c)!;   // the dead garrison shifts the table
+    expect([h.x, h.y, h.mp]).toEqual([87, 14, 8]);
   });
   test('the sea is reachable for a land stack through the coastal city (a port); boarding is deferred', () => {
     expect(computePath(s, w, [hero], { x: 84, y: 7 })).toEqual([{ x: 85, y: 7 }, { x: 84, y: 7 }]);
