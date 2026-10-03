@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { turn1 } from '../util/game';
+import { erythea, turn1, TEST_SEED } from '../util/game';
+import { newGame } from '../../src/engine/init';
+import { processStartOfTurn } from '../../src/engine/turnstart';
 import { apply } from '../../src/engine/commands';
 import { stackLeadAt, buildStack, stackChecks, nextGroupLead } from '../../src/engine/stack';
 import { computePath, buildFlagGrid, pathBuildStack, previewPath, TERRAIN_COST } from '../../src/engine/move';
@@ -50,9 +52,10 @@ describe('the original\'s turn-1 walk', () => {
     const h = d.state.armies[hero]!;
     expect([h.x, h.y, h.mp, h.orders, h.dest.x, h.dest.y]).toEqual([88, 11, 1, 1, 89, 11]);
   });
-  test('moving reveals 3x3 around each step', () => {
-    expect(fogBit(s.fogVisible, 0, 89, 12)).toBe(false);
-    expect(fogBit(c.state.fogVisible, 0, 89, 12)).toBe(true);
+  test('without Hidden Map every tile is known and a move changes no fog (PPC FUN_1000931c)', () => {
+    expect(fogBit(s.fogExplored, 0, 0, 0)).toBe(true);
+    expect(c.state.fogExplored).toEqual(s.fogExplored);
+    expect(c.state.fogVisible).toEqual(s.fogVisible);
   });
   test('the army bit follows the stack; Mirea keeps it for the Heavy Cav.', () => {
     expect(c.state.tileFlags[11 * 112 + 88]! & 0x10).toBe(0x10);
@@ -66,6 +69,81 @@ describe('the original\'s turn-1 walk', () => {
   test('the hover preview gives the cumulative cost of each step', () => {
     // from (87,11): up onto the road at (88,10) (1), then the marsh at (89,11) (5)
     expect(previewPath(b.state, w, [hero], { x: 89, y: 11 })).toEqual({ steps: [{ x: 88, y: 10 }, { x: 89, y: 11 }], cum: [1, 6] });
+  });
+});
+
+describe('fog with Hidden Map', () => {
+  const { w, setup } = erythea();
+  setup.options = { ...setup.options, hiddenMap: true };
+  const start = newGame(w, setup, TEST_SEED);
+  const s = apply(start.state, { type: 'answerHero', hire: true, name: 'Sir Gregor', female: false }, w).state;
+  const hero = stackLeadAt(s, w, 86, 8, 0);
+  test('moving reveals 3x3 around each step', () => {
+    expect(fogBit(s.fogVisible, 0, 89, 12)).toBe(false);
+    const a = go(w, s, [hero], 86, 11), b = go(w, a.state, [hero], 87, 11), c = go(w, b.state, [hero], 88, 11);
+    expect(fogBit(c.state.fogVisible, 0, 89, 12)).toBe(true);
+    expect(fogBit(c.state.fogExplored, 0, 89, 12)).toBe(true);
+    expect(fogBit(c.state.fogVisible, 0, 90, 13)).toBe(false);
+  });
+});
+
+describe('Next Group and Leave Group', () => {
+  const { w, s } = turn1();
+  const hero = stackLeadAt(s, w, 86, 8, 0);
+  const cav = s.armies.findIndex(x => x.owner === 0 && x.types[0] === 4);
+  test('MP play no part in Next Group (FUN_100559ac)', () => {
+    const t = structuredClone(s);
+    t.armies[hero]!.mp = 0;
+    expect(nextGroupLead(t, w, 0)).toBe(hero);
+  });
+  test('a record left to Defend is passed over', () => {
+    const t = structuredClone(s);
+    t.armies[hero]!.defending = true;
+    expect(nextGroupLead(t, w, 0)).toBe(cav);
+  });
+  test('Leave Group (0x57E) sets the turn\'s skip bit, keeps MP, then Next Group picks the Heavy Cav.', () => {
+    const r = apply(s, { type: 'skip', armies: [hero] }, w);
+    expect(r.state.armies[hero]!.mp).toBe(14);
+    expect(r.state.armies[hero]!.fortify & 0x40).toBe(0x40);
+    expect(r.events).toEqual([{ type: 'nextGroupSelected', armies: [cav] }]);
+  });
+  test('pass 2 clears only the current side\'s visited flags', () => {
+    const t = structuredClone(s);
+    for (const a of t.armies) a.visited = true;
+    const r = apply(t, { type: 'nextGroup' }, w);
+    expect(r.events[0]).toMatchObject({ type: 'nextGroupSelected' });
+    expect(r.state.armies.filter(a => a.owner !== 0).every(a => a.visited)).toBe(true);
+    expect(r.state.armies.filter(a => a.owner === 0 && a.visited)).toHaveLength(1);
+  });
+});
+
+describe('group tags (+0x11)', () => {
+  const { w, s } = turn1();
+  const hero = stackLeadAt(s, w, 86, 8, 0);
+  const cav = s.armies.findIndex(x => x.owner === 0 && x.types[0] === 4);
+  test('a group of two records is selected and moves together after reselect', () => {
+    const g = apply(s, { type: 'setGroups', slots: [{ army: hero, group: 0 }, { army: cav, group: 0 }] }, w).state;
+    expect([g.armies[hero]!.group, g.armies[cav]!.group]).toEqual([1, 1]);
+    const lead = stackLeadAt(g, w, 86, 8, 0);
+    expect(lead).toBe(hero);
+    const slots = buildStack(g, w, lead);
+    expect(slots.map(x => [x.army, x.group, x.selected])).toEqual([[hero, 0, true], [cav, 0, true]]);
+    expect(stackChecks(slots)).toEqual(['check', 'hidden']);
+    const r = go(w, g, slots.filter(x => x.selected).map(x => x.army), 86, 10);
+    expect(r.events[0]).toEqual({ type: 'moved', armies: [hero, cav], path: [{ x: 86, y: 9 }, { x: 86, y: 10 }] });
+    expect([r.state.armies[cav]!.x, r.state.armies[cav]!.y, r.state.armies[cav]!.mp]).toEqual([86, 10, 14]);
+  });
+  test('a record with a different group stays behind', () => {
+    const g = apply(s, { type: 'setGroups', slots: [{ army: hero, group: 0 }, { army: cav, group: 1 }] }, w).state;
+    expect([g.armies[hero]!.group, g.armies[cav]!.group]).toEqual([0, 0]);
+    const slots = buildStack(g, w, stackLeadAt(g, w, 86, 8, 0));
+    expect(slots.filter(x => x.selected).map(x => x.army)).toEqual([hero]);
+  });
+  test('turn start clears a tag only one record carries (68k CODE_080 FUN_00000098)', () => {
+    const t = structuredClone(s);
+    t.armies[hero]!.group = 3;
+    processStartOfTurn(t, w, 0);
+    expect(t.armies[hero]!.group).toBe(0);
   });
 });
 
@@ -127,10 +205,5 @@ describe('costs and blocking', () => {
     const r = apply(p, { type: 'runOrders', armies: [hero] }, w);
     expect(r.events).toEqual([{ type: 'moved', armies: [hero], path: [{ x: 86, y: 9 }, { x: 86, y: 10 }, { x: 86, y: 11 }] }]);
     expect(r.state.armies[hero]!.orders).toBe(0);
-  });
-  test('skip spends the lead\'s moves and picks the next stack', () => {
-    const r = apply(s, { type: 'skip', armies: [hero] }, w);
-    expect(r.state.armies[hero]!.mp).toBe(0);
-    expect(r.events[0]).toMatchObject({ type: 'nextGroupSelected' });
   });
 });

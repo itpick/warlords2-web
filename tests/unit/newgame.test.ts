@@ -53,10 +53,15 @@ describe('newGame (Erythea, Sirians, Beginner)', () => {
     expect(neutral).toHaveLength(72);
     expect(neutral.every(a => a.types[0] === SCOUTS && a.fortify === 3)).toBe(true);
   });
-  test('fog: turn-start sight is 6x6 around each own army ([-2,+3])', () => {
-    expect(fogBit(s.fogVisible, 0, 86 + 3, 8 + 3)).toBe(true);
-    expect(fogBit(s.fogVisible, 0, 86 + 4, 8)).toBe(false);
-    expect(fogBit(s.fogVisible, 0, 84, 6)).toBe(true);
+  test('fog: without Hidden Map every tile is known (68k CODE_067 FUN_00002ab4 fills 0xFF)', () => {
+    expect(fogBit(s.fogExplored, 0, 0, 0)).toBe(true);
+    expect(fogBit(s.fogVisible, 3, 111, 155)).toBe(true);
+  });
+  test('fog with Hidden Map: turn-start sight is 6x6 around each own army ([-2,+3])', () => {
+    const h = newGame(w, { ...setup, options: { ...setup.options, hiddenMap: true } }, TEST_SEED).state;
+    expect(fogBit(h.fogVisible, 0, 86 + 3, 8 + 3)).toBe(true);
+    expect(fogBit(h.fogVisible, 0, 86 + 4, 8)).toBe(false);
+    expect(fogBit(h.fogVisible, 0, 84, 6)).toBe(true);
   });
   test('the same seed gives the same game; Random() was used', () => {
     const again = newGame(w, setup, TEST_SEED).state;

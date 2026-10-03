@@ -15,26 +15,43 @@ function fightOrderOf(s: GameState, p: number, t: number): number {
   return s.fightOrder[row * 29 + (t % 29)] ?? 0;
 }
 
-/** main.c StackLeadAt (PPC FUN_10021524 / FUN_10021a3c): the record a click on (x,y) selects
- *  for player p: the highest group tag (+0x11, not modelled: 0) * 1000 + fight order, + 50 for
- *  a hero; the first record wins a tie. -1 when p has no record there. */
+/** main.c StackLeadAt (PPC FUN_10021524: FUN_1002122c collects the tile's records from the last
+ *  down, FUN_10021a3c sorts them by group tag +0x11 then fight order, both descending): the record
+ *  a click on (x,y) selects for player p (main.c adds 50 for a hero). Collected in reverse record
+ *  order and sorted stably, so a tie goes to the higher record. -1 when p has no record there. */
 export function stackLeadAt(s: GameState, w: World, x: number, y: number, p: number): number {
   void w;
   const n = Math.min(s.armies.length, 100);
   let best = -1, bestKey = -1;
-  for (let i = 0; i < n; i++) {
+  for (let i = n - 1; i >= 0; i--) {
     const a = s.armies[i]!;
     if (a.types[0] === EMPTY || a.owner !== p) continue;
     if (a.x !== x || a.y !== y) continue;
-    const key = fightOrderOf(s, p, a.types[0]!) + (a.types[0] === HERO ? 50 : 0);
+    const key = a.group * 1000 + fightOrderOf(s, p, a.types[0]!) + (a.types[0] === HERO ? 50 : 0);
     if (key > bestKey) { bestKey = key; best = i; }
   }
   return best;
 }
 
+/** main.c StackCommitGroups: each stack group of two or more records gets the next tag 1, 2, ...
+ *  in slot order; a single record's tag is 0. */
+export function commitGroups(s: GameState, slots: { army: number; group: number }[]): void {
+  const tagMap = new Map<number, number>();
+  let next = 1;
+  for (const sl of slots) {
+    if (sl.group < 0 || sl.group >= MAX_STACK || tagMap.has(sl.group)) continue;
+    const cnt = slots.filter(o => o.group === sl.group).length;
+    tagMap.set(sl.group, cnt > 1 ? next++ : 0);
+  }
+  for (const sl of slots) {
+    const a = s.armies[sl.army];
+    if (a) a.group = tagMap.get(sl.group) ?? 0;
+  }
+}
+
 /** main.c BuildStackArrays (68k CODE_123 FUN_00000788 + FUN_000008de): the lead first (group 0,
- *  selected), then the owner's other records on the tile in record order, each its own group (the
- *  group tag +0x11 is not modelled, so none joins the lead); insertion-sorted by group, then fight
+ *  selected), then the owner's other records on the tile in record order: one with the lead's
+ *  nonzero group tag joins group 0 (selected), any other is its own group; insertion-sorted by group, then fight
  *  order descending with the hero +50; groups renumbered 0, 1, 2, ... At most 8 slots. */
 export function buildStack(s: GameState, w: World, lead: number): StackSlot[] {
   void w;
@@ -45,8 +62,10 @@ export function buildStack(s: GameState, w: World, lead: number): StackSlot[] {
   for (let ai = 0; ai < n && slots.length < MAX_STACK; ai++) {
     if (ai === lead) continue;
     const a = s.armies[ai]!;
-    if (a.x === L.x && a.y === L.y && a.owner === L.owner)
-      slots.push({ army: ai, group: slots.length, selected: false });
+    if (a.x === L.x && a.y === L.y && a.owner === L.owner) {
+      if (L.group !== 0 && a.group === L.group) slots.push({ army: ai, group: 0, selected: true });
+      else slots.push({ army: ai, group: slots.length, selected: false });
+    }
   }
   // the sort key uses the CURRENT player's fight order row (main.c: gs+0x110)
   const prio = (k: StackSlot) => {
@@ -94,12 +113,13 @@ export function markVisited(s: GameState, armies: number[]): void {
   for (const i of armies) if (s.armies[i]) s.armies[i]!.visited = true;
 }
 
-/** main.c SelectNextArmy / PPC FUN_100559ac (Next Group): player p's next stack by Manhattan
+/** PPC FUN_100559ac (Next Group; main.c SelectNextArmy): player p's next stack by Manhattan
  *  distance from players[p].nextRef (0 -> 9000, so the stack standing there comes last); pass 1
- *  the unvisited records, pass 2 the visited ones (the caller clears the flags then). Spent,
- *  fortified, off-map and empty records are skipped; scanned from the last record down, the
- *  first strictly nearer wins. -1 when none. (main.c's turn-1 "strongest, leftmost" rule is the
- *  remake's own, not FUN_100559ac's, and is not ported.) */
+ *  the unvisited records (0x200), pass 2 the visited ones (the caller clears the flags then).
+ *  Only records left to Defend (status bit 1 clear) or skipped this turn (0x40, Leave Group) are
+ *  passed over, plus off-map / empty ones; MP play no part (PPC_0002.c:13625). Scanned from the
+ *  last record down, the first strictly nearer wins. -1 when none. (main.c's turn-1 "strongest,
+ *  leftmost" rule and its MP test are the remake's own and are not ported.) */
 export function nextGroupLead(s: GameState, w: World, p: number): number {
   return nextGroupPick(s, w, p).idx;
 }
@@ -112,7 +132,7 @@ function nextGroupPick(s: GameState, w: World, p: number): { idx: number; fromVi
   for (let i = n - 1; i >= 0; i--) {
     const a = s.armies[i]!;
     if (a.owner !== p || a.x < 0 || a.types[0] === EMPTY) continue;
-    if (a.mp <= 0 || a.fortify !== 0) continue;
+    if (a.defending || (a.fortify & 0x40)) continue;
     let dist = Math.abs(a.x - ref.x) + Math.abs(a.y - ref.y);
     if (dist === 0) dist = 9000;
     if (!a.visited) { if (dist < bestNewDist) { bestNewDist = dist; bestNew = i; } }
@@ -122,16 +142,27 @@ function nextGroupPick(s: GameState, w: World, p: number): { idx: number; fromVi
   return { idx: bestOld, fromVisited: bestOld >= 0 };
 }
 
-/** Next Group as a command: picks the stack, clears every visited flag when it came from pass 2,
- *  moves the reference to it, selects its lead's group (marking it visited). Returns the selected
- *  records (lead first), or [] when nothing is left to select. */
+/** Next Group as a command (FUN_10055f30): picks the stack; from pass 2 it clears the visited flag
+ *  of p's records only (PPC_0002.c:13648-13655); the reference moves to it; then FUN_10055c64
+ *  selects the picked record's group (its record and every record on the tile with its nonzero
+ *  tag), all marked visited, led by the one with the highest fight order (from the last record
+ *  down, strictly higher). Returns the selected records (lead first), or [] when none is left. */
 export function selectNextGroup(s: GameState, w: World, p: number): number[] {
   const { idx, fromVisited } = nextGroupPick(s, w, p);
   if (idx < 0) return [];
-  if (fromVisited) for (const a of s.armies.slice(0, 100)) a.visited = false;   // everyone seen: start over
-  const lead = s.armies[idx]!;
-  s.players[p]!.nextRef = { x: lead.x, y: lead.y };
-  const sel = selectedArmies(buildStack(s, w, idx));
+  if (fromVisited) for (const a of s.armies.slice(0, 100)) if (a.owner === p) a.visited = false;
+  const pick = s.armies[idx]!;
+  s.players[p]!.nextRef = { x: pick.x, y: pick.y };
+  const n = Math.min(s.armies.length, 100);
+  let lead = idx, best = -1;
+  for (let i = n - 1; i >= 0; i--) {
+    const a = s.armies[i]!;
+    if (a.types[0] === EMPTY || a.x !== pick.x || a.y !== pick.y || a.owner !== p) continue;
+    if (!(i === idx || (pick.group !== 0 && a.group === pick.group))) continue;
+    const fo = fightOrderOf(s, s.current, a.types[0]!);
+    if (best < fo) { best = fo; lead = i; }
+  }
+  const sel = selectedArmies(buildStack(s, w, lead));
   markVisited(s, sel);
   return sel;
 }

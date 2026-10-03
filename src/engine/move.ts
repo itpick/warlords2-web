@@ -13,7 +13,7 @@ import type { GameEvent } from './commands';
 import { EMPTY } from './armies';
 import { handle } from './registry';
 import { fogBit, fogRevealUnit } from './fog';
-import { markVisited, selectNextGroup } from './stack';
+import { commitGroups, markVisited, selectNextGroup } from './stack';
 import { ITEM_ST_CARRIED } from './heroes';
 
 export const DX = [0, 1, 1, 1, 0, -1, -1, -1], DY = [-1, -1, 0, 1, 1, 1, 0, -1];   // N NE E SE S SW W NW
@@ -523,7 +523,7 @@ function moveStackTo(s: GameState, w: World, m: PathMode, nx: number, ny: number
     const a = s.armies[i]!;
     if (!old.some(p => p.x === a.x && p.y === a.y)) old.push({ x: a.x, y: a.y });
     a.x = nx; a.y = ny;
-    a.fortify = 0;
+    a.fortify &= 0x40;      // main.c +0x2D = 0; the turn's skip bit 0x40 (FUN_100562e0) survives a move
   }
   const n = Math.min(s.armies.length, 100);
   for (const p of old) {
@@ -534,7 +534,7 @@ function moveStackTo(s: GameState, w: World, m: PathMode, nx: number, ny: number
   }
   const o = ny * MAP_W + nx;
   s.tileFlags[o] = (s.tileFlags[o]! & 0xe0) | 0x10 | (m.owner >= 0 && m.owner < 8 ? m.owner : 0x0f);
-  // (main.c reveals only with Hidden Map; the web keeps the fog bits in every game)
+  // FogRevealUnit / PPC FUN_1000931c: nothing without Hidden Map
   fogRevealUnit(s, w, m.owner, nx, ny, m.mode === PMODE_FLYING);
 }
 
@@ -682,7 +682,7 @@ function setOrders(s: GameState, movers: number[], to: Point): void {
   for (const i of movers) {
     const a = s.armies[i]!;
     a.orders = 1; a.dest = { x: to.x, y: to.y };
-    a.fortify = 0;                                     // clear fortification when given orders
+    a.fortify &= 0x40;                                 // clear fortification when given orders (not the turn's skip bit)
   }
 }
 
@@ -768,12 +768,19 @@ handle('step', (s, c, w, ev) => {
   runPath(s, w, m, dirs, to, ev);
 });
 
-/** main.c's S / 5 key: the lead's MP to 0, then Next Group (SelectNextArmy). */
+/** Orders > Leave Group / Tab (command 0x57E, PPC FUN_1008330c key 9): FUN_1003fd90 ->
+ *  FUN_1005638c -> FUN_100562e0 ORs the turn's skip bit 0x40 into every record of the selected
+ *  group (MP unchanged), then Next Group (FUN_10055f30); with nothing selected, Next Group only.
+ *  (The S / 5 key is not this: FUN_100418d8('5') -> FUN_1003fe04 centres the view on the stack;
+ *  main.c's "S = skip, MP 0" is the remake's own.) */
 handle('skip', (s, c, w, ev) => {
-  if (!own(s, c.armies)) return;
-  s.armies[c.armies[0]!]!.mp = 0;
+  if (c.armies.length > 0 && !own(s, c.armies)) return;
+  for (const i of c.armies) if (s.armies[i]) s.armies[i]!.fortify |= 0x40;
   nextGroup(s, w, ev);
 });
+
+/** Orders > Group Stack / the stack panel's commit (main.c StackCommitGroups): writes the tags. */
+handle('setGroups', (s, c) => { commitGroups(s, c.slots); });
 
 function nextGroup(s: GameState, w: World, ev: GameEvent[]): void {
   const sel = selectNextGroup(s, w, s.current);

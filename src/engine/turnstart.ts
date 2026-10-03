@@ -171,8 +171,15 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     for (let k = 0; k < 4; k++) if (a.types[k] !== EMPTY && a.strength[k]! > 0) live++;
     if (live === 0) { a.types = [EMPTY, EMPTY, EMPTY, EMPTY]; a.owner = NEUTRAL; }
   }
-  // 2c (disbanding single-record groups, the group tag a[0x11]) has nothing to do: the M2 record
-  // carries no group tag. TODO(M3): port with the group field.
+  // --- 2c. Disband single-record groups (68k CODE_080 FUN_00000098; main.c 2c): a tag 1..8 that
+  // only one of p's records carries is cleared
+  {
+    const count = new Array<number>(9).fill(0);
+    for (const a of s.armies.slice(0, 100))
+      if (a.owner === p && a.types[0] !== EMPTY && a.group >= 1 && a.group <= 8) count[a.group]!++;
+    for (const a of s.armies.slice(0, 100))
+      if (a.owner === p && a.types[0] !== EMPTY && a.group >= 1 && a.group <= 8 && count[a.group]! <= 1) a.group = 0;
+  }
 
   // --- 3. Moves reset (PPC FUN_10064f24, 68k CODE_080 FUN_000029ba): carry = min(left, 2);
   // base + carry, or 20 + carry when embarked; cap 99. The computer's new records are included.

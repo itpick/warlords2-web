@@ -39,6 +39,7 @@ export function fogReveal(s: GameState, p: number, cx: number, cy: number): void
  *  wider sight to flying stacks, not naval ones.) */
 export function fogRevealUnit(s: GameState, w: World, p: number, cx: number, cy: number, flying: boolean): void {
   if (p < 0 || p > 7) return;
+  if (!s.options.hiddenMap) return;   // PPC FUN_1000931c (PPC_0001.c:4283): returns at once when gs+0x124 == 0
   let extended = flying;
   if (!extended && cx >= 0 && cy >= 0 && cx < FOG_MAP_W && cy < FOG_MAP_H) {
     extended = terrainType(w.scenario, cx, cy) === T.CITY;   // city tile -> 5x5
@@ -51,10 +52,18 @@ export function fogRevealUnit(s: GameState, w: World, p: number, cx: number, cy:
     }
 }
 
+/** Without Hidden Map every tile is known to every side: 68k CODE_067 FUN_00002ab4 fills the
+ *  explored map with 0xFF when gs+0x124 == 0, and PPC FUN_10009630 answers "seen" for every tile. */
+export function fogAllKnown(s: GameState): void {
+  s.fogExplored.fill(0xff);
+  s.fogVisible.fill(0xff);
+}
+
 /** main.c FogUpdatePlayer: clear p's visible map, then FogReveal around each of p's armies that is
  *  on the map (cities give no sight). */
 export function fogUpdatePlayer(s: GameState, p: number): void {
   if (p < 0 || p > 7) return;
+  if (!s.options.hiddenMap) return;   // the original's fog code does nothing without Hidden Map (gs+0x124 == 0)
   s.fogVisible.fill(0, p * FOG_BYTES_PER_PLAYER, (p + 1) * FOG_BYTES_PER_PLAYER);
   for (const a of s.armies.slice(0, 100)) {
     if (a.owner === p && a.x >= 0) fogReveal(s, p, a.x, a.y);   // not in transit

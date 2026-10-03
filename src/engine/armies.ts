@@ -12,7 +12,7 @@ export function newArmy(): Army {
     types: [EMPTY, EMPTY, EMPTY, EMPTY], baseMove: [0, 0, 0, 0], strength: [0, 0, 0, 0],
     upkeep: [0, 0, 0, 0], xp: [0, 0, 0, 0], power: 0,
     status: 0, fortify: 0, mp: 0, originOwner: 0, moved: 0, heroLevel: 0, orders: 0,
-    dest: { x: -1, y: -1 }, items: [0, 0, 0, 0], visited: false,
+    dest: { x: -1, y: -1 }, items: [0, 0, 0, 0], visited: false, group: 0, defending: false,
   };
 }
 

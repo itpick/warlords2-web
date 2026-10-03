@@ -19,6 +19,7 @@ export type Command =
   | { type: 'step'; armies: number[]; dir: number }                // MoveSelectedArmyBy, dir 0..7 = N, NE, E, SE, S, SW, W, NW
   | { type: 'skip'; armies: number[] }                             // S / 5: MP to 0
   | { type: 'nextGroup' }
+  | { type: 'setGroups'; slots: { army: number; group: number }[] }   // StackCommitGroups: group tags
   | { type: 'endTurn' };
 
 export type GameEvent =

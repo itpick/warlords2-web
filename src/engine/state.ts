@@ -30,6 +30,12 @@ export interface Army {
   dest: Point;                       // +0x34/+0x36, -1/-1 = none
   items: number[];                   // +0x3A[4]
   visited: boolean;                  // sArmyVisited / the original's unit flag 0x200 (Next Group)
+  /** +0x11: the group tag (main.c StackCommitGroups writes 1..8, 0 = no group); records on a tile
+   *  with the same nonzero tag are selected together (PPC FUN_10055c64). */
+  group: number;
+  /** The original's unit status bit 1 CLEARED (Orders > Defend, PPC FUN_1005641c); Next Group
+   *  (FUN_100559ac) passes over such records. New units have the bit set (false here). */
+  defending: boolean;
 }
 
 /** sCityData (stride 0x20) + the ext city record (ext+0x24C + i*0x5C): cities first, then sites. */

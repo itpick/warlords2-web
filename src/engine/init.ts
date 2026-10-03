@@ -15,7 +15,7 @@ import type { Applied, GameEvent } from './commands';
 import type { City, GameItem, GameState, Player } from './state';
 import { dice } from './rng';
 import { EMPTY, NEUTRAL, capitalOf, newArmy, recalcArmyStrength } from './armies';
-import { FOG_BYTES_PER_PLAYER, fogUpdatePlayer } from './fog';
+import { FOG_BYTES_PER_PLAYER, fogAllKnown, fogUpdatePlayer } from './fog';
 import { newPathCache } from './move';
 import { ITEM_ST_NONE, ITEM_ST_RUIN, pickHeroName } from './heroes';
 import { citySlotStat, slotUpkeep, typeStat } from './production';
@@ -187,6 +187,7 @@ export function newGame(w: World, setup: SetupState, seed: number): Applied {
   }
 
   // --- Fog (main.c GameInit): every living side's sight around its armies
+  if (!s.options.hiddenMap) fogAllKnown(s);
   for (let p = 0; p < 8; p++) if (s.players[p]!.alive) fogUpdatePlayer(s, p);
 
   // --- The first turn (main.c:36936-36970): the start player's turn start, its slot in the
