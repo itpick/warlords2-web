@@ -25,12 +25,22 @@ export function random(s: RngState): number {
   return v === -32768 ? 0 : v;
 }
 
-/** main.c:345 RND: (unsigned short)Random() % n (the define casts the result to short; n stays small) */
+/** main.c:345 RND: (unsigned short)Random() % n. Use only where the original truly uses
+ *  Random() % n; dice rolls go through dice(). */
 export function rnd(s: RngState, n: number): number {
   return (random(s) & 0xffff) % n;
 }
 
-/** main.c RollDie: 1..sides, no Random() call when sides < 1 (returns 1). */
-export function rollDie(s: RngState, sides: number): number {
-  return sides < 1 ? 1 : rnd(s, sides) + 1;
+/** PPC FUN_1005f230 (main.c Dice): n dice of `sides`, each trunc(|Random()| / 32767 * sides + 1),
+ *  summed plus `add` and clamped to [add + n, add + n * sides]; sides 0 returns `add` with no
+ *  Random() call. Plain double maths equals the original's fused multiply-add for every
+ *  |r| <= 32767 and sides 1..1000 (verified by the reviewer). */
+export function dice(s: RngState, n: number, sides: number, add = 0): number {
+  if (sides === 0) return add;
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += Math.trunc((Math.abs(random(s)) / 32767) * sides + 1);
+  sum += add;
+  if (sum < add + n) return add + n;
+  if (sum > n * sides + add) return n * sides + add;
+  return sum;
 }

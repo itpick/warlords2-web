@@ -51,3 +51,12 @@ test('setup commands are pure and keep the M1 rules', () => {
   expect(st.sides[3]!.level).toBe('knight');
   expect(st.aiAssigned).toBe(false);
 });
+
+test('setupSide ignores an unused side', () => {
+  const st = newSetup({ sides: [{ name: 'A', used: true }, { name: 'B', used: false }, { name: 'C', used: true }] }, 0);
+  const r = applySetup(st, { type: 'setupSide', side: 1 });
+  expect(r.selectedSide).toBe(0);
+  expect(r.sides[1]!.level).toBe('off');
+  expect(r.aiAssigned).toBe(false);
+  expect(applySetup(st, { type: 'setupSide', side: 9 }).selectedSide).toBe(0);
+});

@@ -129,6 +129,7 @@ export function applySetup(st: SetupState, c: SetupCommand): SetupState {
   const n = structuredClone(st);
   switch (c.type) {
     case 'setupSide':
+      if (!n.sides[c.side]?.used) return n;   // main.c:7697 SetupSlotUnused: not selectable
       n.selectedSide = c.side; n.aiAssigned = true;
       break;
     case 'setupLevel':
