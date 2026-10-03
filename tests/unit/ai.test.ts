@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiStep0, aiStep7, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
+import { aiApplyProduction, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -672,3 +672,89 @@ test('setting production restarts the countdown and refuses a poor treasury afte
   expect(played.cities[owned]!.production).toBe(s.cities[owned]!.production);
 });
 
+test('the production switch sets an idle city, stops a full one, and does not buy or roll', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  const real = (i: number) => i < t.cityCount && t.cities[i]!.sType < 2 && terrainAt(t, w, t.cities[i]!.x, t.cities[i]!.y) === 10;
+  // Turn 1 gives a computer side its capital only. The switch walks two own cities.
+  const donor = t.cities.findIndex((c, i) => real(i) && c.owner !== 1);
+  expect(donor).toBeGreaterThanOrEqual(0);
+  t.cities[donor]!.owner = 1;
+  const mine = t.cities.map((c, i) => real(i) && c.owner === 1 ? i : -1).filter(i => i >= 0);
+  expect(mine.length).toBeGreaterThanOrEqual(2);
+  const lo = mine[0]!;
+  const hi = mine[mine.length - 1]!;
+  const plain: number[] = [];
+  for (let i = 0; i < w.units.length && plain.length < 2; i++) {
+    if (i === 0x1c || aiTypeFlag(w, i, 0) !== 0 || aiTypeFlag(w, i, 5) === 1) continue;
+    plain.push(i);
+  }
+  const fly = w.units.findIndex((_u, i) => aiTypeFlag(w, i, 0) !== 0);
+  expect(plain).toHaveLength(2);
+  expect(fly).toBeGreaterThanOrEqual(0);
+  const [weak, strong] = plain;
+  const arm = (ci: number, slots: number[], str: number[], turns: number[], move: number[]) => {
+    const c = t.cities[ci]!;
+    c.slots = slots; c.slotStrength = str; c.slotTurns = turns; c.slotMove = move; c.slotCost = [4, 4, 4, 0];
+    c.production = -1; c.progress = 0;
+  };
+  // mode 1 prefers the quick weak type; mode 2 prefers the strong slow type. Moves match, so they cancel.
+  arm(hi, [weak!, strong!, -1, -1], [2, 9, 0, 0], [1, 8, 0, 0], [8, 8, 0, 0]);
+  arm(lo, [weak!, -1, -1, -1], [4, 0, 0, 0], [6, 0, 0, 0], [10, 0, 0, 0]);
+  t.ai[1]!.role[hi] = 3;
+  t.ai[1]!.role[lo] = 8;
+  t.cities[lo]!.production = weak!;
+  t.cities[lo]!.progress = 6;                  // full count: not yet producing, role 8 stops it
+  t.options.neutral = 0;                       // role 3 uses mode 1
+  t.players[1]!.gold = 100;
+  t.ai[1]!.incomeAt = 20;
+  t.ai[1]!.upkeepAt = 5;
+  t.turn = 1;
+  const calls = t.rngCalls;
+  aiStepProduction(t, w, 1);
+  expect(t.cities[hi]!.production).toBe(weak);
+  expect(t.cities[hi]!.progress).toBe(1);      // the slot's full count; the scorer's +1 is not stored
+  expect(t.ai[1]!.role[hi]).toBe(3);
+  expect(t.cities[lo]!.production).toBe(weak);
+  expect(t.cities[lo]!.progress).toBe(0);
+  expect(t.ai[1]!.role[lo]).toBe(8);
+  expect(t.players[1]!.gold).toBe(100);
+  expect(t.rngCalls).toBe(calls);
+  t.options.neutral = 1;                       // role 3 uses mode 2
+  t.cities[hi]!.production = -1; t.cities[hi]!.progress = 0;
+  aiStepProduction(t, w, 1);
+  expect(t.cities[hi]!.production).toBe(strong);
+  // role 2 does not buy a flyer into an empty slot
+  arm(hi, [weak!, -1, -1, -1], [4, 0, 0, 0], [6, 0, 0, 0], [10, 0, 0, 0]);
+  t.ai[1]!.role[hi] = 2;
+  t.ai[1]!.cflags[hi] = 0;
+  aiStepProduction(t, w, 1);
+  expect(t.cities[hi]!.slots).toEqual([weak, -1, -1, -1]);
+  expect(t.cities[hi]!.production).toBe(-1);
+  expect(t.players[1]!.gold).toBe(100);
+  // role 11 keeps flyers only
+  arm(hi, [weak!, fly, -1, -1], [4, 4, 0, 0], [4, 5, 0, 0], [10, 16, 0, 0]);
+  t.ai[1]!.role[hi] = 11;
+  aiStepProduction(t, w, 1);
+  expect(t.cities[hi]!.production).toBe(fly);
+  // a role 6 is not folded back to 8 by the feeder pre-pass
+  arm(hi, [strong!, -1, -1, -1], [6, 0, 0, 0], [4, 0, 0, 0], [10, 0, 0, 0]);
+  t.ai[1]!.role[hi] = 6;
+  aiStepProduction(t, w, 1);
+  expect(t.ai[1]!.role[hi]).toBe(6);
+  expect(t.cities[hi]!.production).toBe(strong);
+  // poor snapshot: the first idle own city aborts the rest of the descending scan
+  t.players[1]!.gold = 0;
+  t.ai[1]!.incomeAt = 1;
+  t.ai[1]!.upkeepAt = 5;
+  t.cities[hi]!.production = -1; t.cities[hi]!.progress = 0;
+  t.cities[lo]!.production = weak!; t.cities[lo]!.progress = 2;
+  t.ai[1]!.role[lo] = 4;
+  aiStepProduction(t, w, 1);
+  expect(t.cities[hi]!.production).toBe(-1);
+  expect(t.cities[lo]!.progress).toBe(2);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.cities[hi]!.production).toBe(s.cities[hi]!.production);
+});

@@ -3,8 +3,10 @@
 // AIStepRoles without the neighbour rewrite, the orphan-city claim, AITurnTotals,
 // NotorietyOnStanceDrop, the ally-flag copy, the hero census, AIMayAllyHuman,
 // the dry production scorers (AIChooseProduction, AICityGoodSlot,
-// AIWeakestSlot, AICityProducing), and AISetProduction. No stack moves.
-// AINeighbourEnsure (24f7a29) is not ported. aiTurn does not set production.
+// AIWeakestSlot, AICityProducing), AISetProduction, and the production
+// switch (AIStepProduction's per-city loop only). No stack moves.
+// AINeighbourEnsure (24f7a29) is not ported. No feeder pass, no flyer buy,
+// no AIRolesNoNeutral. aiTurn does not set production.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -440,6 +442,44 @@ export function aiSetProduction(s: GameState, w: World, p: number, ci: number, t
   c.production = t;
   c.progress = citySlotStat(s, w, ci, t, 1);
   return true;
+}
+
+/** main.c AIChooseProduction non-dry (FUN_1001e794) with vecCity fixed at -1,
+ *  which is what every arm of the production switch passes. Dry-chooses, and
+ *  a result of -1 writes nothing. Otherwise AISetProduction of that type.
+ *  No vector field. No dice. Not called from aiTurn. */
+export function aiApplyProduction(s: GameState, w: World, p: number, ci: number, mode: number): boolean {
+  const best = aiChooseProduction(s, w, p, ci, mode);
+  if (best === -1) return false;
+  return aiSetProduction(s, w, p, ci, best);
+}
+
+/** main.c AIStepProduction (FUN_1000d384), the per-city loop only. Real cities
+ *  from cityCount-1 down to 0. Not own, or already producing: leave it. An
+ *  idle own city whose gold is below 40 and whose income snapshot is below
+ *  upkeep aborts the rest of the scan. Role 8 zeroes progress and does not
+ *  choose. Roles 2, 13 and 11 use mode 4 and do not buy a flyer. Role 3 uses
+ *  mode 2 when neutrals are not Average, else mode 1. Role 4 uses mode 2.
+ *  Roles 5, 6, 7 and anything else use mode 3. A refused set does not abort.
+ *  No feeder pre-pass, no AIRolesNoNeutral, no vector field, no dice, no gold
+ *  spent. Not called from aiTurn. */
+export function aiStepProduction(s: GameState, w: World, p: number): void {
+  const b = s.ai[p]!;
+  for (let ci = s.cityCount - 1; ci >= 0; ci--) {
+    if (!realCity(s, w, ci) || s.cities[ci]!.owner !== p) continue;
+    if (aiCityProducing(s, w, ci)) continue;
+    if (s.players[p]!.gold < 40 && b.incomeAt < b.upkeepAt) return;
+    const role = b.role[ci] ?? 0;
+    if (role === 8) {
+      s.cities[ci]!.progress = 0;
+      continue;
+    }
+    const mode = role === 2 || role === 13 || role === 11 ? 4
+      : role === 3 ? (s.options.neutral !== 0 ? 2 : 1)
+      : role === 4 ? 2
+      : 3;
+    aiApplyProduction(s, w, p, ci, mode);
+  }
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
