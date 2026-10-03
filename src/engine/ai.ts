@@ -12,6 +12,7 @@
 // moves. AINeighbourEnsure (24f7a29) is not ported. No feeder pass, no
 // AIRolesNoNeutral. aiTurn does not set production, does not pick a type
 // to buy, does not pick a city, and does not install one.
+// AIStackAt gathers this side's records on a tile. It does not move them.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -709,6 +710,58 @@ export function aiStepBuyProduction(s: GameState, w: World, p: number): void {
   b.boughtCount++;
   c.progress = 0;
   b.role[ci] = 5;
+}
+
+
+function aiRecMine(s: GameState, p: number, i: number): boolean {
+  const a = s.armies[i];
+  if (!a) return false;
+  return a.owner === p && (a.types[0] ?? 0xff) !== 0xff && a.x >= 0;
+}
+
+function aiRecUnits(a: { types: number[] }): number {
+  let n = 0;
+  for (let k = 0; k < 4; k++) if ((a.types[k] ?? 0xff) !== 0xff) n++;
+  return n;
+}
+
+/** The record's base moves: the minimum filled slot, low byte. None is 0. */
+function aiRecMaxMoves(a: { types: number[]; baseMove: number[] }): number {
+  let m = 127;
+  for (let k = 0; k < 4; k++) {
+    if ((a.types[k] ?? 0xff) === 0xff) continue;
+    const mv = (a.baseMove[k] ?? 0) & 0xff;
+    if (mv < m) m = mv;
+  }
+  return m === 127 ? 0 : m;
+}
+
+/** main.c AIStackAt (the gather before FUN_1001e014). Own records on (x, y)
+ *  whose order front and type match, from the last record down, at most
+ *  eight records and eight units. A record that would put the unit count
+ *  past 8 is skipped, and the scan continues. minMoves 0 does not test
+ *  moves; otherwise the record's minimum base-move byte must be at least
+ *  that. A lead slot of 0xFF, an x below 0, or another owner is not ours.
+ *  The scan stops at 100 records (80c0b12 is rejected). A missing order
+ *  word is not front 0 / type 0. Writes nothing. No dice. Not called from
+ *  aiTurn. */
+export function aiStackAt(s: GameState, p: number, x: number, y: number, front: number, type: number, minMoves: number): { recs: number[]; units: number } {
+  const n = Math.min(s.armies.length, 100);
+  const recs: number[] = [];
+  let units = 0;
+  for (let i = n - 1; i >= 0 && recs.length < 8; i--) {
+    const a = s.armies[i]!;
+    if (!aiRecMine(s, p, i) || a.x !== x || a.y !== y) continue;
+    const o = s.aiOrders[i];
+    if (!o || o.front !== front || o.type !== type) continue;
+    if (minMoves !== 0 && aiRecMaxMoves(a) < minMoves) continue;
+    const u = aiRecUnits(a);
+    if (units + u > 8) continue;
+    recs.push(i);
+    units += u;
+    if (units >= 8) break;
+  }
+  return { recs, units };
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
