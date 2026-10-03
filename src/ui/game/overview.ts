@@ -135,6 +135,28 @@ export function drawOverview(p: Port, ctl: GameController, left: number, top: nu
   p.foreIndex(savedFore);
 }
 
+/** PPC FUN_10061980's sprite table (rects in PICT 30010, the master sprite sheet, keyed on its
+ *  background like the shields): entry 1 is the knight of the hero offer (FUN_1003442c calls
+ *  FUN_10061980(cityX, cityY, 1)). Found on the sheet from hero_t1_full.png's marker
+ *  (445..457, 180..194) = PICT 30010 (96..108, 0..14); the rect is 15 high (the sheet's row 15
+ *  holds the next sprite's black edge, which the shot does not show) and at most 16 wide (x 112
+ *  starts the next sprite). Entries other than 1 are not measured yet. */
+export const OV_MARKERS: Record<number, Rect> = { 1: rect(96, 0, 112, 15) };
+
+/** PPC FUN_10061980(x, y, sprite): a marker for tile (x, y) blitted onto the overview at
+ *  (((2x - 6 + 4) >> 3) << 3, 2y - 6), each clamped at 0 (overview at (left, top)). The original
+ *  blits into the overview's offscreen after the shields (FUN_10060608), so it covers them. */
+export function drawOverviewMarker(p: Port, left: number, top: number, x: number, y: number, sprite: number): void {
+  const src = OV_MARKERS[sprite];
+  if (!src) return;
+  const dx = Math.max(0, ((x * 2 - 6 + 4) >> 3) << 3), dy = Math.max(0, y * 2 - 6);
+  const w = src.right - src.left, h = src.bottom - src.top;
+  const savedClip = p.clip;
+  p.clip = intersect(rect(left, top, left + OV_W, top + OV_H), savedClip);
+  drawKeyed(p, 30010, src, rect(left + dx, top + dy, left + dx + w, top + dy + h));
+  p.clip = savedClip;
+}
+
 /** The overview floater (main.c:35700 sOverviewWindow, "Stategy Map"). */
 export class OverviewWindow implements Win {
   readonly name = 'overview';

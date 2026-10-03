@@ -17,7 +17,7 @@ import type { KeyEv, MouseEv } from '../events';
 import type { Win } from '../wm';
 import { speed as currentSpeed, type Speed } from '../speed';
 import { CARET_TICKS, TextField } from '../textfield';
-import { drawOverview } from './overview';
+import { drawOverview, drawOverviewMarker } from './overview';
 import type { GameController } from './controller';
 
 const W = 504, H = 352;   // HIRE_WIN_W / HIRE_WIN_H
@@ -80,6 +80,7 @@ export class HeroWindow implements Win {
   /** The caret's blink phase starts at the last edit or click (TEIdle). */
   private blinkFrom: number;
   private blinkTimer: ReturnType<typeof setTimeout> | null = null;
+  private removedFlag = false;
 
   constructor(private readonly a: Assets, private readonly ctl: GameController, private readonly offer: HeroOffer, opts: HeroWindowOptions = {}) {
     this.done = new Promise(res => { this.settle = res; });
@@ -95,17 +96,23 @@ export class HeroWindow implements Win {
   frame(): Rect { return softShadowFrame(HERO_CONTENT); }
   takesText(): boolean { return true; }
 
+  private stopBlink(): void {
+    if (this.blinkTimer) { clearTimeout(this.blinkTimer); this.blinkTimer = null; }
+  }
+  /** WindowManager.remove: the window is gone, by whatever path (the caret timer stops). */
+  removed(): void { this.removedFlag = true; this.stopBlink(); }
+
   private finish(hire: boolean): void {
     if (this.settled) return;
     this.settled = true;
-    if (this.blinkTimer) { clearTimeout(this.blinkTimer); this.blinkTimer = null; }
+    this.stopBlink();
     // main.c ShowHeroHire: an emptied field keeps the offered name
     this.settle({ hire, name: this.field.text.length > 0 ? this.field.text : this.offer.name, female: this.female });
   }
 
   /** The caret blinks on GetCaretTime while the selection is empty: redraw at each phase change. */
   private blink(): void {
-    if (this.settled || this.blinkTimer || this.field.selStart !== this.field.selEnd) return;
+    if (this.settled || this.removedFlag || this.blinkTimer || this.field.selStart !== this.field.selEnd) return;
     if (typeof setTimeout === 'undefined') return;
     const period = CARET_TICKS * TICK_MS;
     const wait = period - ((this.now() - this.blinkFrom) % period);
@@ -114,6 +121,7 @@ export class HeroWindow implements Win {
 
   // main.c ShowHeroHire (the needsRedraw block)
   draw(p: Port, _active = true): void {
+    this.removedFlag = false;
     drawSoftShadow(p, HERO_CONTENT);
     p.origin = { x: HERO_CONTENT.left, y: HERO_CONTENT.top };
     const all = rect(0, 0, W, H);
@@ -137,6 +145,9 @@ export class HeroWindow implements Win {
     // the overview with its T3DFrameAdorner (on the enclosing view, 'over' inset -1)
     drawT3DFrame(p, insetRect(OVER, -1, -1));
     drawOverview(p, this.ctl, OVER.left, OVER.top, 'dialog');
+    // PPC FUN_1003442c: the knight at the offer's city (FUN_10061980(cityX, cityY, 1))
+    const oc = this.ctl.state.cities[this.offer.city];
+    if (oc) drawOverviewMarker(p, OVER.left, OVER.top, oc.x, oc.y, 1);
     p.clip = all;
 
     drawSunkenText(p, TITLE, this.str(3200, 1, 'A Hero!'), 'Illuria', 36, 1);
@@ -189,7 +200,7 @@ export class HeroWindow implements Win {
   mouseDown(e: MouseEv): void {
     const [x, y] = this.local(e);
     this.pressed = null;
-    if (inside(HIRE_OUTER, x, y)) this.pressed = 'hire';
+    if (inside(HIRE_BTN, x, y)) this.pressed = 'hire';
     else if (!this.offer.initial && inside(DONT, x, y)) this.pressed = 'dont';
     else if (inside(NAME, x, y)) { this.field.mouseDown(x, y); this.blinkFrom = this.now(); }
     else if ((inside(MALE, x, y) && this.female) || (inside(FEMALE, x, y) && !this.female)) {
@@ -202,7 +213,7 @@ export class HeroWindow implements Win {
     this.pressed = null;
     if (!b || e.cancelled) return;
     const [x, y] = this.local(e);
-    if (b === 'hire' && inside(HIRE_OUTER, x, y)) this.finish(true);
+    if (b === 'hire' && inside(HIRE_BTN, x, y)) this.finish(true);
     else if (b === 'dont' && inside(DONT, x, y)) this.finish(false);
   }
 

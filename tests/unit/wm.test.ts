@@ -131,3 +131,11 @@ describe('WindowManager', () => {
     expect(wm.mouseDown(ev(10, 30))).toBe('beep');
   });
 });
+
+test('remove() tells the window it left (removed hook)', () => {
+  const wm = new WindowManager();
+  let n = 0;
+  const w = { name: 'x', layer: 'modal' as const, frame: () => ({ left: 0, top: 0, right: 1, bottom: 1 }), draw() {}, removed() { n++; } };
+  wm.add(w); wm.remove(w);
+  expect(n).toBe(1);
+});

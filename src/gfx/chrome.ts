@@ -228,19 +228,23 @@ export function softShadowFrame(content: Rect): Rect {
   return rect(content.left, content.top, content.right + SOFT_SHADOW_OFFSET, content.bottom + SOFT_SHADOW_OFFSET);
 }
 
-/** WDEF 128 variant 7's soft shadow (main.c ShowHeroHire NewCWindow procID 0x0807): darkens what
- *  is already drawn right of and below `content` (draw it before the content, over the windows
- *  behind). Leaves origin and clip at the screen. */
+/** WDEF 128 variant 7's soft shadow (main.c ShowHeroHire NewCWindow procID 0x0807; the app's
+ *  WDEF 128): PaintRgn of the shadow region (platinum.ts SOFT_SHADOW_OFFSET) in subPin with the
+ *  fore colour 0x3A98 grey, pinned at black, each result mapped back through the device's
+ *  inverse table (Color2Index), with the calibrated pairs of SOFT_SHADOW_MAP first. Darkens
+ *  what is already drawn, so draw it before the content, over the windows behind. Leaves origin
+ *  and clip at the screen. */
 export function drawSoftShadow(p: Port, content: Rect): void {
   p.origin = { x: 0, y: 0 }; p.clip = null;
-  const d = SOFT_SHADOW_OFFSET, [sr, sg, sb] = SOFT_SHADOW_SUB;
+  const d = SOFT_SHADOW_OFFSET;
+  const subPin = (v: number) => Math.max(0, v * 257 - SOFT_SHADOW_SUB) >> 8;   // 16-bit, pinned at 0
   const shade = (x: number, y: number) => {
     if (x < 0 || y < 0 || x >= p.width || y >= p.height) return;
     const c = p.getPixel(x, y);
     let s = softShadowMap.get(c);
     if (s === undefined) {
       const [r, g, b] = p.clut.rgb(c);
-      s = p.clut.color2Index([Math.max(0, r - sr), Math.max(0, g - sg), Math.max(0, b - sb)]);
+      s = p.clut.color2Index([subPin(r), subPin(g), subPin(b)]);
     }
     p.setCPixel(x, y, s);
   };

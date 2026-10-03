@@ -29,6 +29,8 @@ export interface Win {
   key?(e: KeyEv): boolean;
   /** true while a text field in the window owns the keyboard (app hotkeys such as F are off). */
   takesText?(): boolean;
+  /** Called once the window has left the window list (WindowManager.remove): stop its timers. */
+  removed?(): void;
 }
 
 const LAYERS: Layer[] = ['document', 'floating', 'modal'];
@@ -56,6 +58,7 @@ export class WindowManager {
     this.wins = this.wins.filter(x => x !== w);
     this.drawn.delete(w);
     if (this.capture === w) this.capture = null;
+    w.removed?.();
     this.onInvalidate();
   }
   /** Bring to the front of its layer. */

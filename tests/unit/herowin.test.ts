@@ -5,14 +5,9 @@ import { gameScreen } from '../util/gamescreen';
 import { cursorBox, hillMask } from '../util/masks';
 import { HeroWindow, HERO_CONTENT } from '../../src/ui/game/herowin';
 import { softShadowFrame } from '../../src/gfx/chrome';
-import { rect } from '../../src/gfx/bitmap';
 import { testAssets } from '../util/harness';
 import { ev, kev } from '../util/events';
 
-/** The knight marker the original draws over Mirea in the hero offer's overview (about
- *  (444..458,178..194)): not in the C remake's DrawOverviewTo (main.c ShowHeroHire passes
- *  kOvOverlays only), so masked and recorded in the ledger (M2 Task 16). */
-const HERO_MARKER = rect(444, 178, 459, 195);
 
 function offerScreen(opts?: ConstructorParameters<typeof HeroWindow>[3]) {
   const { w, setup } = erythea();
@@ -28,12 +23,25 @@ test('free turn-1 offer in Mirea matches the original (hero_t1_full.png)', () =>
   const { g, w } = offerScreen();
   g.draw();
   // the overview's hills are random content (M2 Task 12): masked at the dialog's 'over' (20,20)
-  const masks = [cursorBox(512, 325), HERO_MARKER, ...hillMask(w, HERO_CONTENT.left + 20, HERO_CONTENT.top + 20)];
+  const masks = [cursorBox(512, 325), ...hillMask(w, HERO_CONTENT.left + 20, HERO_CONTENT.top + 20)];
   expect(g.diff(softShadowFrame(HERO_CONTENT), masks)).toBeLessThanOrEqual(0.005);
+});
+
+test('the overview marker: the knight at the offer\u2019s city (PPC FUN_10061980(x, y, 1))', () => {
+  const { g, w } = offerScreen();
+  // Mirea (86,8): (((172 - 6 + 4) >> 3) << 3, 16 - 6) = (168, 10) in the overview at (277,170)
+  const masks = [cursorBox(512, 325), ...hillMask(w, HERO_CONTENT.left + 20, HERO_CONTENT.top + 20)];
+  expect(g.diff({ left: 445, top: 180, right: 461, bottom: 195 }, masks)).toBe(0);
 });
 
 test('Hire (the script clicks (703,470)) resolves with the field and radios', async () => {
   const { h } = offerScreen();
+  // the ring around Hire is not the button: (407,308) is in 'hire' but outside its T3DButton
+  let settled = false;
+  void h.done.then(() => { settled = true; });
+  h.mouseDown!(ev(257 + 407, 150 + 308)); h.mouseUp!(ev(257 + 407, 150 + 308));
+  await Promise.resolve();
+  expect(settled).toBe(false);
   h.mouseDown!(ev(703, 470)); h.mouseUp!(ev(703, 470));
   await expect(h.done).resolves.toEqual({ hire: true, name: 'Sir Gregor', female: false });
 });
