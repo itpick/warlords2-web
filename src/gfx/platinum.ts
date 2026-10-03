@@ -214,3 +214,17 @@ export const SB_DOWN_ARROW = transpose(SB_RIGHT_ARROW);
 export const SB_THUMB_V = transpose(SB_THUMB_H);
 export const SB_WELL_START_V = transpose(SB_WELL_START_H);
 export const SB_TRACK_V_ROW = transpose(SB_TRACK_H)[0]!;
+
+/** WDEF 128 variant 7 (the hero offer, View 3200; the tutorial window): no frame, a soft shadow
+ *  the Window Manager darkens onto what lies 5 px right of and below the content (the content
+ *  rect offset by (5,5), less the content). Measured on hero_t1_full.png against map_t1_full.png
+ *  (the same map without the window): x 761..765 from row 155 and rows 502..506 from x 262,
+ *  the corner included; one darkening, the same in every pixel (no gradient at the edges). */
+export const SOFT_SHADOW_OFFSET = 5;
+/** The darkening as pltt 1000 index pairs [under, shadowed], every colour under the shadow in
+ *  hero_t1_full.png (4255 px; each screen colour mapped back through the display gamma to its
+ *  pltt entry, as tools/liftart.py does). A colour not seen there falls back to
+ *  SOFT_SHADOW_SUB: RGB minus (54,54,45) through Color2Index, which reproduces 4107 of the
+ *  4255 pixels (the Mac's shadow is not an exact subtract or multiply). */
+export const SOFT_SHADOW_MAP: [number, number][] = [[1, 52], [3, 50], [4, 254], [5, 44], [10, 11], [11, 12], [12, 186], [13, 97], [14, 165], [40, 28], [41, 45], [43, 47], [45, 6], [47, 31], [82, 188], [83, 190], [85, 12], [86, 12], [87, 11], [88, 11], [89, 11], [92, 91], [116, 167], [117, 97], [118, 219], [119, 14], [120, 116], [121, 144], [122, 119], [229, 82]];
+export const SOFT_SHADOW_SUB: [number, number, number] = [54, 54, 45];

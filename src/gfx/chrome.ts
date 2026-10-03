@@ -11,6 +11,7 @@ import {
   DOC_CLOSE_BOX, DOC_ZOOM_BOX, DOC_COLLAPSE_BOX, WINDOID_CLOSE_BOX, WINDOID_ZOOM_BOX,
   SB_LEFT_ARROW, SB_RIGHT_ARROW, SB_UP_ARROW, SB_DOWN_ARROW, SB_THUMB_H, SB_THUMB_V,
   SB_WELL_START_H, SB_WELL_START_V, SB_TRACK_H, SB_TRACK_V_ROW, GROW_BOX, GROW_BOX_INACTIVE,
+  SOFT_SHADOW_OFFSET, SOFT_SHADOW_MAP, SOFT_SHADOW_SUB,
 } from './platinum';
 
 export type ScrollState = { value: number; max: number; page: number };
@@ -217,4 +218,34 @@ export function drawAltDBox(p: Port, c: Rect): void {
   p.frameRect(rect(c.left - 1, c.top - 1, c.right + 1, c.bottom + 1));
   p.paintRect(rect(c.right + 1, c.top + 1, c.right + 3, c.bottom + 3));
   p.paintRect(rect(c.left + 1, c.bottom + 1, c.right + 3, c.bottom + 3));
+}
+
+const softShadowMap = new Map<number, number>(SOFT_SHADOW_MAP);
+
+/** A WDEF 128 variant 7 window's whole structure for `content`: the content and its soft shadow
+ *  5 px right and below (platinum.ts SOFT_SHADOW_OFFSET). */
+export function softShadowFrame(content: Rect): Rect {
+  return rect(content.left, content.top, content.right + SOFT_SHADOW_OFFSET, content.bottom + SOFT_SHADOW_OFFSET);
+}
+
+/** WDEF 128 variant 7's soft shadow (main.c ShowHeroHire NewCWindow procID 0x0807): darkens what
+ *  is already drawn right of and below `content` (draw it before the content, over the windows
+ *  behind). Leaves origin and clip at the screen. */
+export function drawSoftShadow(p: Port, content: Rect): void {
+  p.origin = { x: 0, y: 0 }; p.clip = null;
+  const d = SOFT_SHADOW_OFFSET, [sr, sg, sb] = SOFT_SHADOW_SUB;
+  const shade = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= p.width || y >= p.height) return;
+    const c = p.getPixel(x, y);
+    let s = softShadowMap.get(c);
+    if (s === undefined) {
+      const [r, g, b] = p.clut.rgb(c);
+      s = p.clut.color2Index([Math.max(0, r - sr), Math.max(0, g - sg), Math.max(0, b - sb)]);
+    }
+    p.setCPixel(x, y, s);
+  };
+  for (let y = content.top + d; y < content.bottom + d; y++)
+    for (let x = content.right; x < content.right + d; x++) shade(x, y);
+  for (let y = content.bottom; y < content.bottom + d; y++)
+    for (let x = content.left + d; x < content.right; x++) shade(x, y);
 }

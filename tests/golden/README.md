@@ -14,6 +14,7 @@ window-local rects (`tests/util/harness.ts`).
 | `banner_t2_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_43_end_turn.t20s.png` (the Sirians' turn 2 banner) | the banner's frame rect (`banner.test.ts`) | on the map near (939,448) (not compared) |
 | `banner_t3_full.png` | `$DEC/.devloop/shots/3200/screens2_83_t3_banner.png` (turn 3 banner, the 11:48 AM run) | the banner's frame rect (`banner.test.ts`) | on the map near (939,448) (not compared) |
 | `cityprod_t1_full.png` | `$DEC/.devloop/shots/3200/o_cityprod.png` (Erythea turn 1, 4:17 PM run: Mirea's city window up with Heavy Inf. chosen, so the map window is inactive; the one shot with the Control Strip collapsed, its tab at (0,744)-(16,767), so the turn strip shows: "Turn 1", eight shields, Sirians boxed) | whole screen; `mapwin.test.ts` compares the turn strip (10,750)-(205,765) | over the city window (not compared) |
+| `hero_t1_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_12_sound_erythea.hero.png` (Erythea turn 1: the free hero offer, "Sir Gregor" (male) in Mirea, over the map before the hire) | `softShadowFrame(HERO_CONTENT)` = (257,150)-(766,507) in `herowin.test.ts`; masked: the cursor, the overview's hills (`hillMask` at (277,170)) and the knight marker over Mirea (444,178)-(459,195), which the C remake does not draw (ledger) | arrow at about (512,325) |
 
 | `select_t1_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_22_select_army.selected.png` (8:43 PM run: Mirea's stack selected — Sir Gregor 14 MP checked, Heavy Cav. 16 MP faded with the X, Group Move 14) | whole screen; `panels.test.ts` compares the control window (`CONTROL`) and the info window (`INFO`) | the map cursor at (398,380) |
 | `step3_t1_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_36_step_east.e3.png` (same run: the hero walked to (89,11), one ring, "01", orders pending so Move and Cancel Path are lit, Grp pressed) | whole screen; `panels.test.ts` compares `CONTROL` and `INFO` | on the map (not compared) |
@@ -49,6 +50,7 @@ Image.open(S+'fg_heroesmenu.png').convert('RGB').save('tests/golden/heroes_menu_
 Image.open(S+'full_t1_t3_18_sound_erythea.map.png').convert('RGB').save('tests/golden/map_t1_full.png')
 Image.open(S+'full_t1_t3_09_sound_erythea.splash.png').convert('RGB').save('tests/golden/banner_t1_full.png')
 Image.open(S+'o_cityprod.png').convert('RGB').save('tests/golden/cityprod_t1_full.png')
+Image.open(S+'full_t1_t3_12_sound_erythea.hero.png').convert('RGB').save('tests/golden/hero_t1_full.png')
 for src, dst in [('full_t1_t3_22_select_army.selected', 'select_t1_full'), ('full_t1_t3_36_step_east.e3', 'step3_t1_full'),
                  ('full_t1_t3_39_end_turn.t3s', 'ai_t3s_full'), ('full_t1_t3_41_end_turn.t10s', 'ai_t10s_full'),
                  ('full_t1_t3_27_move_army.after4s', 'move_t1_full'), ('full_t1_t3_30_step_east.e1', 'step1_t1_full'),
