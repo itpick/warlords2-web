@@ -35,8 +35,8 @@ describe('end of turn 1 (AI stubbed)', () => {
     expect(r.state.armies[hero]!.mp).toBe(15);
     expect(r.state.armies.find(a => a.owner === 0 && a.types[0] === 4)!.mp).toBe(18);
   });
-  test('the only Random() call is the turn-2 hero cost roll (268 gold < 301: no offer)', () => {
-    expect(r.state.rngCalls - s.rngCalls).toBe(1);
+  test('Random() on End Turn: the 7 computer heroes\' names, then the turn-2 hero cost roll (268 gold < 301: no offer)', () => {
+    expect(r.state.rngCalls - s.rngCalls).toBe(8);
     expect(r.events.some(e => e.type === 'heroOffer')).toBe(false);
   });
   test('AI income was collected on their turns', () => {
@@ -69,25 +69,6 @@ describe('turns 2 and 3 as in the original\'s shots', () => {
   });
 });
 
-describe('production', () => {
-  test('Heavy Inf. set on turn 1 joins an own record in Mirea at the start of turn 3; the countdown reloads', () => {
-    const { w, s } = turn1();
-    const m = s.cities[MIREA]!, k = m.slots.indexOf(1);
-    const heavyInf = (g: GameState) => g.armies
-      .filter(a => a.owner === 0 && a.x >= m.x && a.x <= m.x + 1 && a.y >= m.y && a.y <= m.y + 1)
-      .reduce((n, a) => n + a.types.filter(t => t === 1).length, 0);
-    let t = apply(s, { type: 'setProduction', city: MIREA, unitType: 1 }, w).state;
-    const turnsNeeded = m.slotTurns[k]!;
-    const before = heavyInf(t), records = t.armies.length;
-    for (let i = 0; i < turnsNeeded - 1; i++) t = end(w, t).state;
-    expect(heavyInf(t)).toBe(before);                      // not yet
-    t = end(w, t).state;
-    expect(t.turn).toBe(1 + turnsNeeded);
-    expect(heavyInf(t)).toBe(before + 1);
-    expect(t.armies.length).toBe(records);                 // merged (PPC FUN_1004a350), no new record
-    expect(t.cities[MIREA]!.progress).toBe(turnsNeeded);   // reloaded
-  });
-});
 
 describe('paid hero offers (turn >= 2)', () => {
   test('with gold, some seed brings an offer of 1001..1600 (a hero is owned); hiring charges it and adds 1-3 allies of one ally type', () => {

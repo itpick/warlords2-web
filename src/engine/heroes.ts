@@ -130,11 +130,19 @@ function alliesTileUnits(s: GameState, x: number, y: number): { units: number; o
   return { units, own };
 }
 
-/** main.c AddAlliesToStack (PPC FUN_10053838 once per ally): from the hero's tile, a tile with
- *  under 8 units that is the side's or empty, else a random walk of (Dice(1,3,-2), Dice(1,3,-2))
- *  steps, 10 tries, then no ally. The unit goes into the hero's record, else an own record there
- *  with room, else a new record; type stats, upkeep 0, the tile's army bit and owner nibble set.
- *  Returns the number of units added. */
+/** PPC FUN_10032a24 for a computer side, the turn-1 branch (FUN_100651cc step 1): the free hero at
+ *  the capital (FUN_10033548). The paid offers of later turns use the AI's city choice
+ *  (FUN_1000db10): milestone 4. No offer once dominance is set (gs+0x15e: milestone 5). */
+export function aiTurnOneHero(s: GameState, w: World, p: number): void {
+  if (s.turn <= 1) aiGiveInitialHero(s, w, p);
+}
+
+/** main.c AddAlliesToStack (PPC FUN_10032e2c calls FUN_10053838 once per ally): from the hero's
+ *  tile, a tile with under 8 units that is the side's or empty, else a random walk of
+ *  (Dice(1,3,-2), Dice(1,3,-2)) steps; after 10 failed tries THAT ally is lost and the next one
+ *  walks again from the hero. Each ally is a new record (FUN_10021434) with the type's strength
+ *  and moves, current MP = moves, upkeep 0; only with the 100-record table full does it go into a
+ *  free slot of a record of the side on the tile. Returns the number of units added. */
 export function addAlliesToStack(s: GameState, w: World, armyIdx: number, type: number, count: number): number {
   const army = s.armies[armyIdx];
   if (!army) return 0;
@@ -143,43 +151,39 @@ export function addAlliesToStack(s: GameState, w: World, armyIdx: number, type: 
   if (hp < 1) hp = 3;
   if (mv < 1) mv = 10;
   let added = 0;
-  while (added < count) {
-    let x = army.x, y = army.y, tries = 10;
+  for (let n = 0; n < count; n++) {
+    let x = army.x, y = army.y, tries = 10, placed = true;
     for (;;) {
       const t = x >= 0 && x < MAP_W && y >= 0 && y < MAP_H ? alliesTileUnits(s, x, y) : { units: 99, own: 0x0f };
       if (t.units < 8 && (t.units === 0 || t.own === owner)) break;
-      const dx = dice(s, 1, 3, -2), dy = dice(s, 1, 3, -2);
-      x += dx; y += dy;
-      if (--tries === 0) return added;
+      x += dice(s, 1, 3, -2); y += dice(s, 1, 3, -2);
+      if (--tries === 0) { placed = false; break; }
     }
-    let dst: Army | null = null, ds = -1;
-    if (x === army.x && y === army.y) { ds = army.types.indexOf(EMPTY); if (ds >= 0) dst = army; }
-    if (!dst)
-      for (const a of s.armies.slice(0, 100)) {          // a record of ours there with room
+    if (!placed) continue;
+    let dst: Army | null = null, ds = 0;
+    if (s.armies.length < 100) {
+      dst = newArmy();
+      dst.x = x; dst.y = y;
+      dst.owner = owner;                                  // +0x15
+      dst.originOwner = army.originOwner;                 // +0x2F
+      s.armies.push(dst);
+    } else {
+      for (const a of s.armies.slice(0, 100)) {           // the table is full: a free slot of ours there
         if (a.x !== x || a.y !== y || a.owner !== owner) continue;
         const k = a.types.indexOf(EMPTY);
         if (k >= 0) { dst = a; ds = k; break; }
       }
-    if (!dst) {
-      if (s.armies.length >= 100) break;
-      dst = newArmy();
-      dst.x = x; dst.y = y;
-      dst.owner = army.owner;                             // +0x15
-      dst.originOwner = army.originOwner;                 // +0x2F
-      s.armies.push(dst);
-      ds = 0;
+      if (!dst) continue;
     }
     dst.types[ds] = type;                                 // +0x16+k
     dst.baseMove[ds] = mv;                                // +0x1A+k
     dst.strength[ds] = hp;                                // +0x1E+k
     dst.upkeep[ds] = 0;                                   // +0x22+k
-    dst.xp[ds] = 0;                                       // +0x26+k (medals not modelled in M2)
-    if (ds === 0) dst.sprite = w.units[type]?.id ?? type; // +0x14
+    dst.xp[ds] = 0;                                       // +0x26+k
+    if (ds === 0) { dst.sprite = w.units[type]?.id ?? type; dst.mp = mv; }   // FUN_10053838: cur = moves
     recalcArmyStrength(dst);
-    if (x >= 0 && x < MAP_W && y >= 0 && y < MAP_H) {
-      const o = y * MAP_W + x;
-      s.tileFlags[o] = (s.tileFlags[o]! & 0xe0) | 0x10 | (owner & 0x0f);
-    }
+    const o = y * MAP_W + x;
+    s.tileFlags[o] = (s.tileFlags[o]! & 0xe0) | 0x10 | (owner & 0x0f);
     added++;
   }
   return added;
@@ -218,12 +222,5 @@ handle('answerHero', (s, c, w, ev) => {
   // PPC FUN_10032e2c: the allies (turn >= 2) follow the hire window
   const allies = heroBringsAllies(s, w, army);
   ev.push({ type: 'heroHired', army, allies });
-  if (o.initial) {
-    // the computer sides' free starting heroes, in index order (P11: part of game start)
-    for (let p = 0; p < 8; p++) {
-      const pl = s.players[p]!;
-      if (p !== o.player && pl.alive && !pl.human) aiGiveInitialHero(s, w, p);
-    }
-    turnOneProduction(s, o.player, ev);
-  }
+  if (o.initial) turnOneProduction(s, o.player, ev);
 });

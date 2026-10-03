@@ -4,7 +4,7 @@ import { roadTile, terrainType, MAP_H, MAP_W } from '../data/scenario';
 import type { GameState } from './state';
 import { EMPTY, NEUTRAL, newArmy, recalcArmyStrength } from './armies';
 import { fogUpdatePlayer } from './fog';
-import { ITEM_ST_CARRIED } from './heroes';
+import { ITEM_ST_CARRIED, aiTurnOneHero } from './heroes';
 import { citySlotStat, slotUpkeep } from './production';
 
 /** gs+0xf0+p*2, the +2-strength flag for new units: nothing writes it after the SCN copy, so it is
@@ -56,6 +56,8 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
   const pl = s.players[p]!;
   const human = pl.human;
   const cc = Math.min(s.cities.length, 139);
+  // PPC FUN_100651cc step 1: a computer side's hero offer comes first (turn 1: the free hero)
+  if (!human) aiTurnOneHero(s, w, p);
 
   // --- 0. Capital recalculation (68k CODE_080 FUN_00000714)
   {
@@ -108,43 +110,29 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     if (timer <= 0) {
       if (pl.gold < 1) { city.progress = 0; continue; }    // no gold: stalls (68k CODE_080 668-670)
       // TODO(M3): a vectored city's unit goes into transit (ext+0x3E, PPC FUN_1004a854)
-      let merge = -1, created = -1;
-      // merge into an own record with an empty slot on the city's 2x2 (PPC FUN_1004a350)
-      for (let ti = 0; ti < 4 && merge < 0; ti++) {
-        const tx = city.x + (ti & 1), ty = city.y + (ti >> 1);
-        if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) continue;
-        for (let ai = 0; ai < Math.min(s.armies.length, 100); ai++) {
-          const a = s.armies[ai]!;
-          if (a.x === tx && a.y === ty && a.owner === p && a.types.includes(EMPTY)) { merge = ai; break; }
-        }
+      // PPC FUN_1004a350(city, 0): the first tile of the city's 2x2 with fewer than 8 units
+      // (FUN_1002122c counts every unit on the tile); none: nothing is made and the countdown
+      // stays 0 (FUN_1004af7c re-arms only a city that produced)
+      let tx = -1, ty = -1;
+      for (let ti = 0; ti < 4 && tx < 0; ti++) {
+        const x = city.x + (ti & 1), y = city.y + (ti >> 1);
+        if (x < 0 || x >= MAP_W || y < 0 || y >= MAP_H) continue;
+        let units = 0;
+        // every record on the tile, not only the first 100: the table can hold fillers past
+        // index 99, and a tile of 8 units must still produce nothing (FUN_1002122c)
+        for (const a of s.armies) if (a.x === x && a.y === y) units += a.types.filter(u => u !== EMPTY).length;
+        if (units < 8) { tx = x; ty = y; }
       }
       const str = (): number => {
         let v = citySlotStat(s, w, i, t, 0);
         if (techFlag(w, p)) { v += 2; if (v > 9) v = 9; }   // 68k CODE_080 FUN_00001858
         return v;
       };
-      if (merge >= 0) {
-        const a = s.armies[merge]!, k = a.types.indexOf(EMPTY);
-        a.types[k] = t;                                     // +0x16+k
-        a.baseMove[k] = citySlotStat(s, w, i, t, 3);        // +0x1A+k: the slot's moves (FUN_1004a5f0)
-        a.strength[k] = str();                              // +0x1E+k
-        a.upkeep[k] = slotUpkeep(s, w, i, t);               // +0x22+k
-        a.xp[k] = 0;                                        // +0x26+k
-        recalcArmyStrength(a);
-      } else if (s.armies.length < 100) {
-        // a new record on the first free tile of the city's own 2x2 (PPC FUN_1004a350(city, 0))
-        let sx = city.x, sy = city.y;
-        for (let ti = 0; ti < 4; ti++) {
-          const tx = city.x + (ti & 1), ty = city.y + (ti >> 1);
-          if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) continue;
-          const occupied = s.armies.some(a => a.x === tx && a.y === ty);
-          // main.c also treats a tile of terrain 0..8 that the type cannot enter as occupied
-          // (sMoveCostTable); a city's own tiles are terrain 10, so the test never applies here.
-          // TODO(Task 9): the movement-cost check once the cost table exists.
-          if (!occupied) { sx = tx; sy = ty; break; }
-        }
+      let made = false;
+      if (tx >= 0 && s.armies.length < 100) {
+        // FUN_1004a5f0: a new unit record
         const a = newArmy();
-        a.x = sx; a.y = sy;
+        a.x = tx; a.y = ty;
         a.name = (w.units[t]?.name ?? '').slice(0, 16);     // +4: the type's name
         a.owner = p;                                        // +0x15
         a.types[0] = t;
@@ -154,12 +142,27 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
         a.upkeep[0] = slotUpkeep(s, w, i, t);               // FUN_1004a5f0: slot cost / 2
         recalcArmyStrength(a);
         a.originOwner = p;                                  // +0x2F
-        a.mp = a.baseMove[0]!;                              // FUN_1004a5f0: current = the unit's moves
+        a.mp = a.baseMove[0]!;                              // current = the unit's moves
         s.armies.push(a);
-        created = s.armies.length - 1;
+        made = true;
+      } else if (tx >= 0) {
+        // the 100-record table is full: into a free slot of an own record on the city's 2x2
+        for (let ti = 0; ti < 4 && !made; ti++) {
+          const x = city.x + (ti & 1), y = city.y + (ti >> 1);
+          for (const a of s.armies.slice(0, 100)) {
+            if (a.x !== x || a.y !== y || a.owner !== p) continue;
+            const k = a.types.indexOf(EMPTY);
+            if (k < 0) continue;
+            a.types[k] = t; a.baseMove[k] = citySlotStat(s, w, i, t, 3); a.strength[k] = str();
+            a.upkeep[k] = slotUpkeep(s, w, i, t); a.xp[k] = 0;
+            recalcArmyStrength(a);
+            made = true;
+            break;
+          }
+        }
       }
       // FUN_1004a5f0 leaves the countdown at 0; only the human path restarts it (FUN_1004af7c)
-      timer = (merge >= 0 || created >= 0) && human ? citySlotStat(s, w, i, t, 1) : 0;
+      timer = made && human ? citySlotStat(s, w, i, t, 1) : 0;
     }
     city.progress = timer;
   }

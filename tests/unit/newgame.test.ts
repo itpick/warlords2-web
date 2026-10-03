@@ -73,7 +73,7 @@ describe('newGame (Erythea, Sirians, Beginner)', () => {
 });
 
 describe('turn-1 decisions', () => {
-  test('hiring the free hero: at Mirea, no cost, 14 moves; AI heroes at the 7 AI capitals', () => {
+  test('hiring the free hero: at Mirea, no cost, 14 moves; no computer hero yet', () => {
     const { w, setup } = erythea();
     const g = newGame(w, setup, TEST_SEED);
     const calls = g.state.rngCalls;
@@ -82,8 +82,8 @@ describe('turn-1 decisions', () => {
     expect([hero.x, hero.y, hero.name, hero.mp, hero.strength[0]]).toEqual([86, 8, 'Sir Gregor', 14, 5]);
     expect(s.players[0]!.gold).toBe(234);
     expect(s.pending).toBe(null);
-    expect(s.armies.filter(a => a.owner >= 1 && a.owner <= 7 && a.types[0] === HERO)).toHaveLength(7);
-    expect(s.rngCalls - calls).toBe(7);    // AIGiveInitialHero: one Dice(1,8) name pick per AI side (FUN_1003302c)
+    expect(s.armies.filter(a => a.owner >= 1 && a.owner <= 7 && a.types[0] === HERO)).toHaveLength(0);
+    expect(s.rngCalls - calls).toBe(0);    // the computer heroes come on their own turn 1 (Task 1)
     expect(r.events.map(e => e.type)).toEqual(['heroHired', 'cityProduction']);
     expect(r.events[1]).toEqual({ type: 'cityProduction', city: MIREA });
   });
