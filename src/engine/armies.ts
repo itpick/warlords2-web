@@ -1,4 +1,7 @@
 // Army records and the city lookups the turn code shares (main.c gs+0x1604 records, sCityData).
+import type { World } from '../data/world';
+import { HERO } from '../data/units';
+import { MAP_H, MAP_W, terrainType } from '../data/scenario';
 import type { Army, GameState } from './state';
 
 export const EMPTY = 0xff;           // an empty unit slot (+0x16..0x19)
@@ -54,4 +57,25 @@ export function capitalOf(s: GameState, p: number): number {
   const { x, y } = capitalXY(s, p);
   for (let i = 0; i < s.cityCount; i++) if (s.cities[i]!.x === x && s.cities[i]!.y === y) return i;
   return -1;
+}
+
+/** main.c RemoveArmy (the M2 part): a hero's items drop on its tile (DropHeroItemsAt: sunk on
+ *  water, terrain 2), the later records shift down and the carried items' carrier indices follow.
+ *  (The hero instance record, the name slots, the AI orders, quests and battle entries come with
+ *  the milestones that model them.) */
+export function removeArmy(s: GameState, w: World, i: number): void {
+  const a = s.armies[i];
+  if (!a) return;
+  if (a.owner < 8 && a.types.includes(HERO)) {
+    const water = a.x >= 0 && a.x < MAP_W && a.y >= 0 && a.y < MAP_H && terrainType(w.scenario, a.x, a.y) === 2;
+    for (const id of a.items) {
+      const it = id > 0 ? s.items[id - 1] : undefined;
+      if (!it) continue;
+      it.carrier = -1;
+      if (water) { it.status = 0; it.x = -1; it.y = -1; }             // ITEM_ST_NONE: sunk
+      else { it.status = 1; it.x = a.x; it.y = a.y; }                // ITEM_ST_GROUND
+    }
+  }
+  s.armies.splice(i, 1);
+  for (const it of s.items) if (it.status === 3 && it.carrier > i) it.carrier--;   // ITEM_ST_CARRIED
 }

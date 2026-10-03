@@ -1,12 +1,14 @@
-// Heroes at game start: the name pick, the hero record, the Standard, the computer sides' free
-// heroes and the answer to the hero offer (answerHero).
+// Heroes: the name pick, the hero record, the Standard, the computer sides' free starting heroes,
+// the hero offer (heroOfferCheck), the answer to it (answerHero) and the allies a hero brings.
 import type { World } from '../data/world';
 import { HERO } from '../data/units';
 import type { GameEvent } from './commands';
-import type { GameState } from './state';
+import { S } from '../data/units';
+import { MAP_H, MAP_W } from '../data/scenario';
+import type { Army, GameState, HeroOffer } from './state';
 import { handle } from './registry';
 import { dice } from './rng';
-import { capitalXY, newArmy, recalcArmyStrength } from './armies';
+import { EMPTY, capitalOf, capitalXY, newArmy, recalcArmyStrength } from './armies';
 import { typeStat } from './production';
 
 export const ITEM_ST_NONE = 0, ITEM_ST_GROUND = 1, ITEM_ST_RUIN = 2, ITEM_ST_CARRIED = 3;
@@ -67,13 +69,140 @@ export function aiGiveInitialHero(s: GameState, w: World, p: number): void {
   // (the hero instance record gs+0x1422, with TickCount() & 0xFF at +3, is not modelled in M2)
 }
 
+/** main.c ShowHeroHire's offer half (PPC FUN_10032a24): whether side p is offered a hero now, and
+ *  the offer. Turn 1 (gs+0x136 <= 1) is the free initial offer at the capital, no dice. Later:
+ *  the caps (all hero units < 40, p's < 5, or 6 with more than 39 cities), the cost Dice(1,400,300)
+ *  with no hero or Dice(1,600,1000) with one, gold >= cost, Dice(1,30,0) <= 6, then the
+ *  Dice(1,cities,0)th own city in city order; the name pick (FUN_1003302c) follows. Random()
+ *  calls in that order; a failed test ends the rolls. (The gs+0x15e dominance gate is the
+ *  caller's; the computer's strongest-city override FUN_1000db10 is milestone 4.) */
+export function heroOfferCheck(s: GameState, w: World, p: number, initial: boolean): HeroOffer | null {
+  if (s.turn <= 1) initial = true;
+  let total = 0, mine = 0;
+  for (const a of s.armies.slice(0, 100))
+    for (let k = 0; k < 4; k++)                              // every hero unit (FUN_10032a24)
+      if (a.types[k] === HERO) { total++; if (a.owner === p) mine++; }
+  const cc = Math.min(s.cityCount, 139);
+  let myCities = 0;
+  for (let ci = 0; ci < cc; ci++) if (s.cities[ci]!.sType < 2 && s.cities[ci]!.owner === p) myCities++;
+  const cap = myCities > 39 ? 6 : 5;
+  if (!initial && (total >= 40 || mine >= cap)) return null;
+  let cost = 0, city: number;
+  if (initial) city = capitalOf(s, p);                       // GetCapitalXY
+  else {
+    cost = mine === 0 ? dice(s, 1, 400, 300) : dice(s, 1, 600, 1000);
+    if (s.players[p]!.gold < cost) return null;
+    if (dice(s, 1, 30, 0) > 6) return null;
+    const target = dice(s, 1, myCities, 0);                  // no Random() call when myCities = 0
+    let counted = 0;
+    city = -1;
+    for (let ci = 0; ci < cc; ci++) {
+      const c = s.cities[ci]!;
+      if (c.sType >= 2 || c.owner !== p) continue;
+      counted++; city = ci;
+      if (counted === target) break;
+    }
+    if (city < 0) return null;                               // nowhere to appear: no offer
+  }
+  const { name, female } = pickHeroName(s, w, p);
+  return { player: p, city, name, female, cost, initial };
+}
+
+/** main.c HeroAllyType (PPC FUN_10032d4c): the one ally type a hired hero brings, uniform over the
+ *  types 0..27 with stat 13 (ally flag) set: Dice(1,n,-1); 0x19 when none. */
+export function heroAllyType(s: GameState, w: World): number {
+  const allies: number[] = [];
+  for (let t = 0; t < 28; t++) if ((w.units[t]?.stats[S.ALLY] ?? 0) !== 0) allies.push(t);
+  if (allies.length === 0) return 0x19;
+  return allies[dice(s, 1, allies.length, -1)] ?? 0x19;
+}
+
+/** main.c AlliesTileUnits (the original's FUN_1002122c count): the units of any owner on (x, y)
+ *  and the owner of the first record holding one (0x0F none). */
+function alliesTileUnits(s: GameState, x: number, y: number): { units: number; own: number } {
+  let units = 0, own = 0x0f;
+  for (const a of s.armies.slice(0, 100)) {
+    if (a.x !== x || a.y !== y) continue;
+    const c = a.types.filter(t => t !== EMPTY).length;
+    if (c > 0 && units === 0) own = a.owner;
+    units += c;
+  }
+  return { units, own };
+}
+
+/** main.c AddAlliesToStack (PPC FUN_10053838 once per ally): from the hero's tile, a tile with
+ *  under 8 units that is the side's or empty, else a random walk of (Dice(1,3,-2), Dice(1,3,-2))
+ *  steps, 10 tries, then no ally. The unit goes into the hero's record, else an own record there
+ *  with room, else a new record; type stats, upkeep 0, the tile's army bit and owner nibble set.
+ *  Returns the number of units added. */
+export function addAlliesToStack(s: GameState, w: World, armyIdx: number, type: number, count: number): number {
+  const army = s.armies[armyIdx];
+  if (!army) return 0;
+  const owner = army.owner;
+  let hp = typeStat(w, type, 0), mv = typeStat(w, type, 3);
+  if (hp < 1) hp = 3;
+  if (mv < 1) mv = 10;
+  let added = 0;
+  while (added < count) {
+    let x = army.x, y = army.y, tries = 10;
+    for (;;) {
+      const t = x >= 0 && x < MAP_W && y >= 0 && y < MAP_H ? alliesTileUnits(s, x, y) : { units: 99, own: 0x0f };
+      if (t.units < 8 && (t.units === 0 || t.own === owner)) break;
+      const dx = dice(s, 1, 3, -2), dy = dice(s, 1, 3, -2);
+      x += dx; y += dy;
+      if (--tries === 0) return added;
+    }
+    let dst: Army | null = null, ds = -1;
+    if (x === army.x && y === army.y) { ds = army.types.indexOf(EMPTY); if (ds >= 0) dst = army; }
+    if (!dst)
+      for (const a of s.armies.slice(0, 100)) {          // a record of ours there with room
+        if (a.x !== x || a.y !== y || a.owner !== owner) continue;
+        const k = a.types.indexOf(EMPTY);
+        if (k >= 0) { dst = a; ds = k; break; }
+      }
+    if (!dst) {
+      if (s.armies.length >= 100) break;
+      dst = newArmy();
+      dst.x = x; dst.y = y;
+      dst.owner = army.owner;                             // +0x15
+      dst.originOwner = army.originOwner;                 // +0x2F
+      s.armies.push(dst);
+      ds = 0;
+    }
+    dst.types[ds] = type;                                 // +0x16+k
+    dst.baseMove[ds] = mv;                                // +0x1A+k
+    dst.strength[ds] = hp;                                // +0x1E+k
+    dst.upkeep[ds] = 0;                                   // +0x22+k
+    dst.xp[ds] = 0;                                       // +0x26+k (medals not modelled in M2)
+    if (ds === 0) dst.sprite = w.units[type]?.id ?? type; // +0x14
+    recalcArmyStrength(dst);
+    if (x >= 0 && x < MAP_W && y >= 0 && y < MAP_H) {
+      const o = y * MAP_W + x;
+      s.tileFlags[o] = (s.tileFlags[o]! & 0xe0) | 0x10 | (owner & 0x0f);
+    }
+    added++;
+  }
+  return added;
+}
+
+/** main.c HeroBringsAllies (PPC FUN_10032e2c): from turn 2 on, the ally type (FUN_10032d4c), then
+ *  Dice(1,100,0): < 70 one, < 95 two, else three, joining the hero's stack. Returns the count
+ *  added (the human's "And the hero brings N allies!" notice, DAT 462/463, is the UI's). */
+export function heroBringsAllies(s: GameState, w: World, heroIdx: number): number {
+  if (heroIdx < 0 || s.turn < 2) return 0;
+  const type = heroAllyType(s, w);
+  const r = dice(s, 1, 100, 0);
+  const n = r < 70 ? 1 : r < 95 ? 2 : 3;
+  return addAlliesToStack(s, w, heroIdx, type, n);
+}
+
 /** The cities whose production window the original opens on turn 1 (main.c:36980-36990). */
 function turnOneProduction(s: GameState, p: number, ev: GameEvent[]): void {
   for (let ci = 0; ci < s.cityCount; ci++)
     if (s.cities[ci]!.sType < 2 && s.cities[ci]!.owner === p) ev.push({ type: 'cityProduction', city: ci });
 }
 
-// main.c ShowHeroHire's hire path (22990-23105) and the turn-1 sequence after it (36968-36990).
+// main.c ShowHeroHire's hire path ("Process hire": gold, the hero record, the Standard, then HeroBringsAllies) and the turn-1 sequence after it (36968-36990).
 handle('answerHero', (s, c, w, ev) => {
   const o = s.pending;
   if (!o) throw new Error('answerHero: no pending hero offer');
@@ -86,8 +215,9 @@ handle('answerHero', (s, c, w, ev) => {
   const at = o.initial ? capitalXY(s, o.player) : { x: city.x, y: city.y };
   const army = createHero(s, w, o.player, c.name, c.female, at.x, at.y);
   giveStartingStandard(s, o.player, army);
-  // TODO(M3): allies from turn 2 (main.c HeroBringsAllies, PPC FUN_10032e2c)
-  ev.push({ type: 'heroHired', army, allies: 0 });
+  // PPC FUN_10032e2c: the allies (turn >= 2) follow the hire window
+  const allies = heroBringsAllies(s, w, army);
+  ev.push({ type: 'heroHired', army, allies });
   if (o.initial) {
     // the computer sides' free starting heroes, in index order (P11: part of game start)
     for (let p = 0; p < 8; p++) {

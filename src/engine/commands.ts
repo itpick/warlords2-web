@@ -7,6 +7,7 @@ import { handlers } from './registry';
 import './heroes';
 import './production';
 import './move';
+import './turn';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }

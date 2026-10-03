@@ -14,10 +14,11 @@ import type { Level, SetupState } from './setup';
 import type { Applied, GameEvent } from './commands';
 import type { City, GameItem, GameState, Player } from './state';
 import { dice } from './rng';
-import { EMPTY, NEUTRAL, capitalOf, newArmy, recalcArmyStrength } from './armies';
+import { EMPTY, NEUTRAL, newArmy, recalcArmyStrength } from './armies';
 import { FOG_BYTES_PER_PLAYER, fogAllKnown, fogUpdatePlayer } from './fog';
 import { newPathCache } from './move';
-import { ITEM_ST_NONE, ITEM_ST_RUIN, pickHeroName } from './heroes';
+import { beginHumanTurn } from './turn';
+import { ITEM_ST_NONE, ITEM_ST_RUIN } from './heroes';
 import { citySlotStat, slotUpkeep, typeStat } from './production';
 import { processStartOfTurn, techFlag } from './turnstart';
 
@@ -197,10 +198,10 @@ export function newGame(w: World, setup: SetupState, seed: number): Applied {
   processStartOfTurn(s, w, start);
   const k = s.order.indexOf(start);
   if (k >= 0) s.orderIndex = k + 1;
-  const events: GameEvent[] = [{ type: 'turnBegins', player: start, turn: 1 }];
-  const { name, female } = pickHeroName(s, w, start);
-  s.pending = { player: start, city: capitalOf(s, start), name, female, cost: 0, initial: true };
-  events.push({ type: 'heroOffer', offer: s.pending });
+  // the banner and the free initial offer (heroOfferCheck: turn 1, at the capital), as every
+  // human turn begins (turn.ts beginHumanTurn)
+  const events: GameEvent[] = [];
+  beginHumanTurn(s, w, start, events);
   return { state: s, events };
 }
 
