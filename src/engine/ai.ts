@@ -786,6 +786,48 @@ export function aiStackAtAny(s: GameState, p: number, x: number, y: number, minM
   return { recs, units };
 }
 
+function aiRecHasHero(a: { types: number[] }): boolean {
+  for (let k = 0; k < 4; k++) if ((a.types[k] ?? 0xff) === 0x1c) return true;
+  return false;
+}
+
+/** A filled slot whose AITypeFlag 0 (flies) is non-zero. */
+function aiRecHasFlyer(w: World, a: { types: number[] }): boolean {
+  for (let k = 0; k < 4; k++) {
+    const t = a.types[k] ?? 0xff;
+    if (t !== 0xff && aiTypeFlag(w, t, 0) !== 0) return true;
+  }
+  return false;
+}
+
+/** main.c AIStepHeroCities (FUN_10014d14), the role-13 line only.
+ *  Own real cities, high index first. cflags bit 0x20 and a role other
+ *  than 7, with a stack on (x+1, y) of front 0 and type 0. A hero and no
+ *  flyer, and the city not already producing, becomes role 13. A flyer
+ *  is not sent (AIExpedition's return 2 stays out). No orders, no
+ *  coordinates, no dice, no neighbour table. Not called from aiTurn. */
+export function aiStepHeroCities(s: GameState, w: World, p: number): void {
+  const b = s.ai[p];
+  if (!b) return;
+  for (let ci = s.cityCount - 1; ci >= 0; ci--) {
+    if (!realCity(s, w, ci)) continue;
+    const c = s.cities[ci]!;
+    if (c.owner !== p) continue;
+    if ((b.cflags[ci]! & 0x20) === 0 || b.role[ci] === 7) continue;
+    const stack = aiStackAt(s, p, c.x + 1, c.y, 0, 0, 0);
+    if (stack.units === 0) continue;
+    let hero = false;
+    let fly = false;
+    for (const i of stack.recs) {
+      const a = s.armies[i]!;
+      if (!hero && aiRecHasHero(a)) hero = true;
+      if (!fly && aiRecHasFlyer(w, a)) fly = true;
+    }
+    if (!hero || fly) continue;
+    if (!aiCityProducing(s, w, ci)) b.role[ci] = 13;
+  }
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);

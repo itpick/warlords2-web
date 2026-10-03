@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -1208,4 +1208,67 @@ test('a stack with movement left ignores orders and still stops at eight units',
   expect(proto.x).toBe(4);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('an idle hero city becomes role 13 and the hero is not sent', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  const owned = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 1 && c.sType < 2 && terrainAt(t, w, c.x, c.y) === 10);
+  expect(owned).toBeGreaterThanOrEqual(0);
+  const c = t.cities[owned]!;
+  const mine = t.armies.findIndex(a => a.owner === 1);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const hero = t.armies[mine]!;
+  const homeX = hero.x, homeY = hero.y;
+  hero.types = [0x1c, 0xff, 0xff, 0xff];
+  hero.x = c.x + 1;
+  hero.y = c.y;
+  syncAIOrders(t);
+  t.aiOrders[mine]!.type = 0;
+  t.aiOrders[mine]!.front = 0;
+  t.ai[1]!.cflags[owned] = 0x20;
+  t.ai[1]!.role[owned] = 4;
+  c.production = -1;
+  c.progress = 0;
+  const orders = t.aiOrders.map(o => ({ ...o }));
+  const calls = t.rngCalls;
+  aiStepHeroCities(t, w, 1);
+  expect(t.ai[1]!.role[owned]).toBe(13);
+  expect(hero.x).toBe(c.x + 1);
+  expect(hero.y).toBe(c.y);
+  expect(t.aiOrders).toEqual(orders);
+  expect(t.ai[1]!.cflags[owned]).toBe(0x20);
+  t.ai[1]!.role[owned] = 4;
+  c.production = 7;
+  c.progress = 1;                              // Wolfriders take 2: already producing
+  aiStepHeroCities(t, w, 1);
+  expect(t.ai[1]!.role[owned]).toBe(4);
+  c.production = -1;
+  c.progress = 0;
+  t.ai[1]!.role[owned] = 7;                    // staging is not asked
+  aiStepHeroCities(t, w, 1);
+  expect(t.ai[1]!.role[owned]).toBe(7);
+  t.ai[1]!.role[owned] = 4;
+  t.ai[1]!.cflags[owned] = 0;                  // the hero bit is not invented here
+  aiStepHeroCities(t, w, 1);
+  expect(t.ai[1]!.role[owned]).toBe(4);
+  t.ai[1]!.cflags[owned] = 0x20;
+  hero.types = [0x1c, 15, 0xff, 0xff];         // Giant Bats fly: do not send, do not retitle
+  aiStepHeroCities(t, w, 1);
+  expect(t.ai[1]!.role[owned]).toBe(4);
+  expect(hero.x).toBe(c.x + 1);
+  expect(t.aiOrders[mine]!.type).toBe(0);
+  hero.types = [1, 0xff, 0xff, 0xff];          // no hero: not role 13
+  aiStepHeroCities(t, w, 1);
+  expect(t.ai[1]!.role[owned]).toBe(4);
+  hero.x = homeX;
+  hero.y = homeY;
+  hero.types = [0x1c, 0xff, 0xff, 0xff];       // on the city tile, not the strike tile
+  aiStepHeroCities(t, w, 1);
+  expect(t.ai[1]!.role[owned]).toBe(4);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.ai[1]!.role[owned]).not.toBe(13);
 });
