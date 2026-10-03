@@ -119,6 +119,7 @@ export class Port {
     const sw = s.right - s.left, sh = s.bottom - s.top, dw = d.right - d.left, dh = d.bottom - d.top;
     for (let y = 0; y < dh; y++) for (let x = 0; x < dw; x++) {
       const sx = s.left + Math.trunc((x * sw) / dw), sy = s.top + Math.trunc((y * sh) / dh);
+      if (sx < 0 || sy < 0 || sx >= src.width || sy >= src.height) continue;
       const o = (sy * src.width + sx) * 4;
       if (src.rgba[o + 3] === 0) continue;
       const c: [number, number, number] = [src.rgba[o]!, src.rgba[o + 1]!, src.rgba[o + 2]!];

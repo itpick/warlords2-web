@@ -32,7 +32,7 @@ document.addEventListener('fullscreenchange', rescale);
 fsButton?.addEventListener('click', toggleFullScreen);
 
 async function boot() {
-  const assets = await loadAssets('/assets');
+  const assets = await loadAssets(`${import.meta.env.BASE_URL}assets`);
   const app = new App(assets);
   const lut = displayLut();
   const frame = () => { app.render(); present(app.port, ctx, lut); };

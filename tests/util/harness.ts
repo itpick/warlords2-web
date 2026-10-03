@@ -3,9 +3,9 @@
 import { mkdirSync } from 'node:fs';
 import { writeFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
-import { Clut, displayLut } from '../../src/gfx/clut';
-import { Port } from '../../src/gfx/port';
-import { attachFonts } from '../../src/gfx/text';
+import { displayLut } from '../../src/gfx/clut';
+import type { Port } from '../../src/gfx/port';
+import { makeGamePort, presentRgba } from '../../src/gfx/gameport';
 import { rect, type Bitmap, type Rect } from '../../src/gfx/bitmap';
 import type { Assets, MenuDef } from '../../src/data/assets';
 import { loadAssetsFs, loadPng } from './loadpng';
@@ -63,26 +63,14 @@ function savePng(path: string, b: Bitmap) {
 export function setupHarness(kind: Kind): Harness {
   const spec = SPEC[kind], win = spec.win(), assets = testAssets();
   const w = win.right - win.left, h = win.bottom - win.top;
-  const clut = new Clut(assets.pal);
-  const port = new Port(w, h, clut);
+  const port = makeGamePort(assets, w, h);
   port.clip = rect(0, 0, w, h);
-  port.pictures = id => assets.pict(id);
-  attachFonts(port, assets.font);
-  port.smoothSet = assets.smooth;
-  port.smoothBlend = assets.blend;
   if (spec.background !== null) port.drawPicture(spec.background, 0, 0);
   const golden = crop(loadPng(spec.golden), win);
   const cursor = rect(spec.cursor[0] - win.left, spec.cursor[1] - win.top,
     spec.cursor[0] - win.left + CURSOR_W, spec.cursor[1] - win.top + CURSOR_H);
   const lut = displayLut();
-  const present = (): Bitmap => {
-    const rgba = new Uint8ClampedArray(w * h * 4);
-    for (let i = 0; i < w * h; i++) {
-      const c = clut.rgb(port.pixels[i]!);
-      rgba[i * 4] = lut[c[0]]!; rgba[i * 4 + 1] = lut[c[1]]!; rgba[i * 4 + 2] = lut[c[2]]!; rgba[i * 4 + 3] = 255;
-    }
-    return { width: w, height: h, rgba };
-  };
+  const present = (): Bitmap => presentRgba(port, lut);
   return {
     port, assets, strings: assets.strings, win, golden, present,
     menus: assets.menus, menuIdsDisabledAtPicker: MENU_IDS_DISABLED_AT_PICKER,

@@ -2,10 +2,9 @@
 // flow picker -> Game Setup -> placeholder (main.c:35247 ShowScenarioSelection, main.c:8147
 // ShowGameSetup). Input goes only to the current screen, so one key press never reaches two
 // screens. src/main.ts connects it to the canvas, the pointer and the keyboard.
-import { Clut } from '../gfx/clut';
+import { makeGamePort } from '../gfx/gameport';
 import { Port } from '../gfx/port';
 import { rect } from '../gfx/bitmap';
-import { attachFonts } from '../gfx/text';
 import type { Assets } from '../data/assets';
 import { newSetup, type SetupState } from '../engine/setup';
 import { MenuBar } from './menubar';
@@ -42,11 +41,7 @@ export class App {
   onInvalidate: () => void = () => {};
 
   constructor(private readonly a: Assets) {
-    this.port = new Port(SCREEN_W, SCREEN_H, new Clut(a.pal));
-    this.port.pictures = id => a.pict(id);
-    attachFonts(this.port, a.font);
-    this.port.smoothSet = a.smooth;
-    this.port.smoothBlend = a.blend;
+    this.port = makeGamePort(a, SCREEN_W, SCREEN_H);
     this.menuBar = new MenuBar(a.menus);
     for (const id of MENU_IDS_DISABLED_MODAL) this.menuBar.setEnabled(id, false);
   }

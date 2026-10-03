@@ -73,6 +73,7 @@ export function attachFonts(port: Port, fonts: FontSource) {
     if (ss.length) {
       const fore = port.clut.rgb(port.foreColorIndex());
       const rows = port.smoothBlend?.(fore);   // the measured blend for this fore, if any
+      if (!rows) warnBlendMiss(fore);
       for (const c of bytes) {
         const sg = smoothGlyph(ss, c);
         if (!sg) continue;
@@ -140,4 +141,16 @@ function composite(port: Port, s: SmoothSet, g: SmoothGlyph, penX: number, basel
     const d = clut.rgb(port.getPixel(px, py));
     port.setCPixel(px, py, clut.index([0, 1, 2].map(k => Math.round(d[k]! + c * (fore[k]! - d[k]!))) as RGB));
   }
+}
+
+const warnedFores = new Set<number>();
+/** A fore colour with no measured blend row draws through the linear fallback, which can be one
+ *  CLUT entry off the Mac (tools/glyphcap README, "Blend table"): say so once per colour
+ *  (development builds and tests only). */
+function warnBlendMiss(c: readonly number[]) {
+  if (!import.meta.env.DEV) return;
+  const k = (c[0]! << 16) | (c[1]! << 8) | c[2]!;
+  if (warnedFores.has(k)) return;
+  warnedFores.add(k);
+  console.warn('no measured blend for fore', c);
 }
