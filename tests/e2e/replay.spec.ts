@@ -24,27 +24,28 @@ function replaySeed(): number {
 }
 /** shot name -> [golden, the most differing pixels allowed, in % of the unmasked screen]; shots not
  *  listed are skipped (with the reason). Each limit is the shot's measured value (the largest of
- *  three runs, DUMP=1, 3 Oct 2026) plus 0.05% absolute (~390 px), rounded up: a ratchet, far
+ *  three runs, DUMP=1, 3 Oct 2026, after the menu bar / File title fixes; six runs where a
+ *  value was measured before them too) plus 0.05% absolute (~390 px), rounded up: a ratchet, far
  *  below the 0.5% screen rule, so a regression of a few hundred pixels fails. The run-to-run
  *  spread (up to ~0.02%) is the selected stack's halo frame, which depends on timing. What the
- *  measured pixels are (the 13-px baseline of every in-game shot, the 767-px row 19 under the
- *  inactive map window of the banner / hero / city shots, ...) is listed in tests/golden/README.md,
+ *  measured pixels are (the 13-px baseline of every in-game shot, the dialogs' frame corners, ...)
+ *  is listed in tests/golden/README.md,
  *  "Known differences". Never raise a limit to pass: find the regression. */
 const FULL: Record<string, [string, number]> = {
-  'sound_erythea.splash':   ['banner_t1_full.png', 0.156],      // measured 0.1058%
-  'sound_erythea.hero':     ['hero_t1_full.png', 0.178],        // measured 0.1274%
-  'sound_erythea.city':     ['city_t1_full.png', 0.189],        // measured 0.1390%
+  'sound_erythea.splash':   ['banner_t1_full.png', 0.052],      // measured 0.0015%
+  'sound_erythea.hero':     ['hero_t1_full.png', 0.060],        // measured 0.0092%
+  'sound_erythea.city':     ['city_t1_full.png', 0.072],        // measured 0.0214%
   'sound_erythea.map':      ['map_t1_full.png', 0.052],         // measured 0.0018%
   'select_army.before':     ['map_t1_full.png', 0.052],         // measured 0.0018%
   'select_army.selected':   ['select_t1_full.png', 0.062],      // measured 0.0117%
-  'move_army.after4s':      ['move_t1_full.png', 0.061],        // measured 0.0105%
+  'move_army.after4s':      ['move_t1_full.png', 0.062],        // measured 0.0114%
   'step_east.e1':           ['step1_t1_full.png', 0.062],       // measured 0.0116%
   'step_east.e2':           ['step2_t1_full.png', 0.062],       // measured 0.0114%
   'step_east.e3':           ['step3_t1_full.png', 0.074],       // measured 0.0233%
-  'end_turn.t20s':          ['banner_t2_full.png', 0.156],      // measured 0.1058%
+  'end_turn.t20s':          ['banner_t2_full.png', 0.052],      // measured 0.0015%
   'hover_path.turn2':       ['t2_full.png', 0.052],             // measured 0.0018%
   'hover_path.hover':       ['hover_t2_full.png', 0.074],       // measured 0.0235%
-  'drag_test.armydrag_mid': ['armydrag_mid_full.png', 0.073],   // measured 0.0226%
+  'drag_test.armydrag_mid': ['armydrag_mid_full.png', 0.074],   // measured 0.0233%
   'drag_test.armydrag_end': ['armydrag_end_full.png', 0.062],   // measured 0.0116%
   'drag_test.mapdrag_mid':  ['mapdrag_mid_full.png', 0.074],    // measured 0.0234%
   'drag_test.mapdrag_end':  ['mapdrag_end_full.png', 0.067],    // measured 0.0166%
@@ -54,9 +55,9 @@ const FULL: Record<string, [string, number]> = {
 // covers the strip), hover_path.sel and drag_test.*_mid of the overview (no distinct state), everything from fight_turn3.t3 on (combat: M3)
 const S2: Record<string, [string, number]> = {
   'map':       ['map_s2_full.png', 0.055],         // measured 0.0045%
-  't2_banner': ['t2_banner_s2_full.png', 0.159],   // measured 0.1085%
+  't2_banner': ['t2_banner_s2_full.png', 0.055],   // measured 0.0042%
   't2':        ['t2_s2_full.png', 0.055],          // measured 0.0045%
-  't3_banner': ['banner_t3_full.png', 0.159],      // measured 0.1085%
+  't3_banner': ['banner_t3_full.png', 0.055],      // measured 0.0042%
   't3':        ['t3_s2_full.png', 0.055],          // measured 0.0045%
   't3sel':     ['t3sel_s2_full.png', 0.077],       // measured 0.0262%
 };

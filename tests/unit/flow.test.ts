@@ -119,9 +119,9 @@ describe('menus per phase', () => {
     ctl.phase = 'banner';
     expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID, 2].sort((a, b) => a - b));
     ctl.phase = 'hero';
-    expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID, 2, 3].sort((a, b) => a - b));
+    expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID, 3].sort((a, b) => a - b));   // File greyed (hero_t1_full.png)
     ctl.phase = 'city';
-    expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID, 2].sort((a, b) => a - b));
+    expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID]);                             // File greyed (city_t1_full.png)
     ctl.phase = 'ai';
     expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID, 2, 9].sort((a, b) => a - b));
     ctl.phase = 'play';
@@ -233,4 +233,12 @@ test('a failing Move Group (0x57A) reaches App.onError, thrown or rejected', asy
   ctl.command(0x057a);
   await tick();
   expect(errs.map(e => (e as Error).message)).toEqual(['engine', 'anim']);
+});
+
+test('the menu bar stays in front of the inactive map window: row 19 black under the banner (banner_t1_full.png)', async () => {
+  const app = await toGame();
+  expect(app.game!.ctl.phase).toBe('banner');
+  app.render();
+  const rgb = (x: number, y: number) => app.port.clut.rgb(app.port.pixels[y * 1024 + x]!);
+  for (const x of [4, 40, 500, 806]) expect(rgb(x, 19)).toEqual([0, 0, 0]);
 });

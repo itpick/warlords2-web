@@ -95,15 +95,12 @@ limit is its measured value plus 0.05% (~390 px), so anything beyond these shows
   the menu bar (221 vs 231), five pixels of the map window's title bar at (385-428, 30-32) (193 vs 218),
   and seven corner pixels of a frame in the control window at (966-1011, 369-414). The `screens2` run
   adds 20 px at (816-818, 5-13), the edge of its clock (masked from x 820).
-- **Row 19, x 4-806: 767 px (~0.1%) whenever the map window is inactive** (turn banners, the hero offer,
-  the city window: `sound_erythea.splash/hero/city`, `end_turn.t20s`, `t2_banner`, `t3_banner`). The
-  replica draws the inactive map window's top frame line in grey 0x77 (119) over the menu bar's black
-  bottom line; the original keeps it black (its menu bar stays in front of every window). Active map
-  window: no difference. A replica bug, not yet fixed.
-- **Inactive map window title bar: ~10 px** at (382-427, 24-32) (206-212 vs 231), in the same shots.
-- **Hero and city shots: 90 px, the "File" title at (44-63, 5-13)**: the replica draws it enabled
-  (black) while the original greys it (150) under the hero offer and the city window.
-- **City shot: ~100 px at (647-693, 442-449)**, the Vectoring tab's oranges (cicn 3303, the Color2Index
+- **Inactive map window title bar: 10 px** at (382-427, 24-32) (206-212 vs 231) whenever a banner or
+  window is up (`sound_erythea.splash/hero/city`, `end_turn.t20s`, `t2_banner`, `t3_banner`); the
+  baseline pixels above do not differ in these shots, so they measure 11-31 px (with the clock edge).
+- **Hero and city shots: ~55 px of the window's soft-shadow frame corners** around (240-280, 480-500)
+  and (740-780, 480-519), and a few inside the window around (580-680, 340-360).
+- **City shot: ~95 px at (640-693, 440-479)**, the Vectoring tab's oranges (cicn 3303, the Color2Index
   model's one known miss; see `city_t1_full.png` above).
 - **Shots with a selected stack: up to ~0.02% (~160 px) varies run to run**: the halo frame
   (`sHaloFrame`, one frame per 6 ticks) depends on timing; the limits use the largest of three runs.

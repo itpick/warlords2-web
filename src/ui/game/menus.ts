@@ -1,6 +1,6 @@
 // The menu bar during a game: which titles are enabled in each phase, and which commands are.
 // Titles: from the original's shots (banner_t1_full.png / banner_t3_full.png: File, Help;
-// hero_t1_full.png: File, Edit, Help; city_t1_full.png: File, Help; map_t1_full.png /
+// hero_t1_full.png: Edit, Help (File greyed); city_t1_full.png: Help only; map_t1_full.png /
 // select_t1_full.png: all but Edit and History on turn 1, Edit too with a stack selected;
 // t2_full.png / hover_t2_full.png: History from turn 2; ai_t3s_full.png: File, Game, Help). The
 // remake's main.c:32728 AdjustGameMenus (PPC FUN_1003f6e8) covers only End Turn (enabled while
@@ -36,8 +36,9 @@ function selectedLead(ctl: GameController) {
 export function menuTitles(ctl: GameController): Record<number, boolean> {
   let on: number[];
   switch (ctl.phase) {
-    case 'banner': case 'city': on = [FILE, HELP_MENU_ID]; break;
-    case 'hero': on = [FILE, EDIT, HELP_MENU_ID]; break;
+    case 'banner': on = [FILE, HELP_MENU_ID]; break;
+    case 'city': on = [HELP_MENU_ID]; break;
+    case 'hero': on = [EDIT, HELP_MENU_ID]; break;
     case 'ai': on = [FILE, GAME, HELP_MENU_ID]; break;
     default:
       on = [FILE, ORDERS, REPORTS, HEROES, VIEW, GAME, HELP_MENU_ID];

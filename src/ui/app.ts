@@ -158,8 +158,11 @@ export class App {
       const t = menuTitles(this.game.ctl);
       for (const id of this.menuBar.menuIds()) this.menuBar.setEnabled(id, t[id] ?? false);
     }
-    this.menuBar.draw(p);
     this.wm.draw(p);
+    // the menu bar after the windows: it stays in front of them, as on the Mac (its black bottom
+    // line, row 19, over the inactive map window's top frame line: banner_t1_full.png)
+    p.origin = { x: 0, y: 0 }; p.clip = rect(0, 0, SCREEN_W, SCREEN_H);
+    this.menuBar.draw(p);
     p.origin = { x: 0, y: 0 }; p.clip = null;
     this.menus.draw(p);
     this.drawnName = this.screenName;

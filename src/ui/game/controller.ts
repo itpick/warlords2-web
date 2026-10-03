@@ -175,10 +175,6 @@ export class GameController {
     this.onChange();
   }
 
-  /** Plays the events of a move-type command (click, drag, step, Move Group): each committed step
-   *  animates (main.c PathAnimateStep: RevealTile, redraw, 3 ticks); the stack stays selected
-   *  unless it stopped short of the target (deselected, orders kept), or `keep` (a step key:
-   *  PPC FUN_100a0b08 never deselects); noPath beeps (FUN_10017cb4), the selection stays. */
   /** Sends a move-type command and plays its events without awaiting them (a click, a key, the
    *  Move button); a throw from the engine or a rejected animation goes to onError. */
   runMove(c: Command, keep = false): void {
@@ -189,6 +185,10 @@ export class GameController {
     }
   }
 
+  /** Plays the events of a move-type command (click, drag, step, Move Group): each committed step
+   *  animates (main.c PathAnimateStep: RevealTile, redraw, 3 ticks); the stack stays selected
+   *  unless it stopped short of the target (deselected, orders kept), or `keep` (a step key:
+   *  PPC FUN_100a0b08 never deselects); noPath beeps (FUN_10017cb4), the selection stays. */
   playMoveEvents(events: GameEvent[], keep = false): Promise<void> {
     let deselect = false;
     const path: Point[] = [];
