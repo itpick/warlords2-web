@@ -35,6 +35,14 @@ def test_output_equals_committed_assets():
     for d, k in (('pict', 'pict'), ('cicn', 'cicn')):
         for i in ours[k]:
             assert filecmp.cmp(os.path.join(A, d, f'{i}.png'), os.path.join(COMMITTED, d, f'{i}.png'), shallow=False), f'{d} {i}'
+    for k in ('bin', 'scenarioDirs', 'cursors'):
+        assert ours[k] == theirs[k], k
+    for rel in ours['bin']:
+        assert filecmp.cmp(os.path.join(A, rel), os.path.join(COMMITTED, rel), shallow=False), rel
+    for i in ours['cursors']:
+        assert filecmp.cmp(os.path.join(A, 'cursors', f'{i}.png'), os.path.join(COMMITTED, 'cursors', f'{i}.png'), shallow=False), f'cursor {i}'
+    assert open(os.path.join(A, 'data', 'cursors.json'), 'rb').read() == \
+           open(os.path.join(COMMITTED, 'data', 'cursors.json'), 'rb').read()
 
 def test_manifest_keeps_foreign_keys():
     m = json.load(open(MANIFEST))
@@ -105,3 +113,32 @@ def test_scenario_document_icon_is_ics8_with_mask():
     assert im.size == (16, 16) and im.mode == 'RGBA'
     alphas = {im.getpixel((x, y))[3] for y in range(16) for x in range(16)}
     assert alphas == {0, 255}                       # the ics# mask leaves transparent pixels
+
+def test_erythea_binaries_and_terrain_set():
+    m = json.load(open(MANIFEST))
+    d = m['scenarioDirs']['Erythea Campaign']
+    assert d == 'scenarios/erythea-campaign'
+    sizes = {f: os.path.getsize(os.path.join(A, d, f'{f}.bin')) for f in ('SCN', 'MAP', 'RD')}
+    assert sizes == {'SCN': 12001, 'MAP': 34944, 'RD': 17472}
+    for i in [30000, 30020] + list(range(30010, 30018)):
+        assert f'terrain/Grasslands/DAT{i}.bin' in m['bin']
+    assert os.path.getsize(os.path.join(A, 'terrain', 'Grasslands', 'DAT30000.bin')) == 1798
+    assert os.path.getsize(os.path.join(A, 'terrain', 'Grasslands', 'DAT30020.bin')) == 1200
+
+def test_every_scenario_has_a_dir():
+    m = json.load(open(MANIFEST))
+    sc = json.load(open(os.path.join(A, 'data', 'scenarios.json')))
+    assert sorted(m['scenarioDirs']) == sorted(x['file'] for x in sc)
+    for d in m['scenarioDirs'].values():
+        for f in ('SCN', 'MAP', 'RD'):
+            assert f'{d}/{f}.bin' in m['bin']
+
+def test_cursors_have_hotspots():
+    from PIL import Image
+    m = json.load(open(MANIFEST))
+    assert m['cursors'] == list(range(1000, 1013))
+    c = json.load(open(os.path.join(A, 'data', 'cursors.json')))
+    for i in m['cursors']:
+        im = Image.open(os.path.join(A, 'cursors', f'{i}.png'))
+        assert im.size == (16, 16) and im.mode == 'RGBA'
+        assert 0 <= c[str(i)]['hotX'] < 16 and 0 <= c[str(i)]['hotY'] < 16

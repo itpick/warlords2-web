@@ -7,13 +7,13 @@ export function loadPng(path: string): Bitmap {
 }
 
 import type { RGB } from '../../src/gfx/clut';
-import { groupSmooth, blendLookup, type SmoothBlend, type Assets, type ViewRec, type TxSt, type ScenarioInfo, type MenuDef, type FontData, type FontMeta, type SmoothMeta } from '../../src/data/assets';
+import { groupSmooth, blendLookup, gameDataAccessors, type Cursor, type Manifest, type SmoothBlend, type Assets, type ViewRec, type TxSt, type ScenarioInfo, type MenuDef, type FontData, type FontMeta, type SmoothMeta } from '../../src/data/assets';
 
 const readJson = <T>(p: string): T => JSON.parse(readFileSync(p, 'utf8')) as T;
 
 /** Node twin of loadAssets: reads the same files from `dir` (default ./assets), PNGs decoded with pngjs. */
 export function loadAssetsFs(dir = 'assets'): Assets {
-  const manifest = readJson<{ pict: number[]; cicn: number[]; icon?: number[]; fonts?: string[]; smooth?: string[]; blend?: string }>(`${dir}/manifest.json`);
+  const manifest = readJson<Manifest>(`${dir}/manifest.json`);
   const picts = new Map<number, Bitmap>(), cicns = new Map<number, Bitmap>(), fonts = new Map<string, FontData>();
   for (const id of manifest.pict) picts.set(id, loadPng(`${dir}/pict/${id}.png`));
   for (const id of manifest.cicn) cicns.set(id, loadPng(`${dir}/cicn/${id}.png`));
@@ -23,7 +23,14 @@ export function loadAssetsFs(dir = 'assets'): Assets {
   const smooth = (manifest.smooth ?? []).map(n =>
     ({ meta: readJson<SmoothMeta>(`${dir}/fonts/smooth/${n}.json`), atlas: loadPng(`${dir}/fonts/smooth/${n}.png`) }));
   const need = <T>(m: Map<any, T>, k: any, what: string) => { const v = m.get(k); if (!v) throw new Error(`missing ${what} ${k}`); return v; };
+  const bins = new Map<string, Uint8Array>(), cursors = new Map<number, Cursor>();
+  for (const p of manifest.bin ?? []) bins.set(p, new Uint8Array(readFileSync(`${dir}/${p}`)));
+  if (manifest.cursors?.length) {
+    const hot = readJson<Record<string, { hotX: number; hotY: number }>>(`${dir}/data/cursors.json`);
+    for (const id of manifest.cursors) cursors.set(id, { image: loadPng(`${dir}/cursors/${id}.png`), hotX: hot[String(id)]!.hotX, hotY: hot[String(id)]!.hotY });
+  }
   return {
+    ...gameDataAccessors(bins, manifest.scenarioDirs ?? {}, cursors),
     pal: readJson<RGB[]>(`${dir}/data/pltt1000.json`),
     strings: readJson<Record<string, string[]>>(`${dir}/data/strings.json`),
     dat: readJson<string[]>(`${dir}/data/dat1000.json`),

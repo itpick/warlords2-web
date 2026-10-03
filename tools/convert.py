@@ -123,6 +123,55 @@ def menus(app: dict) -> list:
     return out
 
 
+def slug(name: str) -> str:
+    import re
+    return re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+
+
+def write_bin(rel: str, data: bytes, out: list):
+    path = os.path.join(OUT, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as f:
+        f.write(data)
+    out.append(rel)
+
+
+def game_data(app: dict, terrain: dict) -> tuple:
+    """Raw resources the engine parses (src/data/*.ts): each scenario's SCN/MAP/RD 10000
+    (main.c GameInit copies them raw into gs, gMapTiles and gRoadData), the default terrain
+    set's DAT 30000 (unit table, main.c LoadArmySprites), 30010-30017 (hero names) and 30020
+    (MAPCOLOR) (main.c LoadTerrainSprites), and the app's DAT 1011 (the item list; byte-equal
+    to every scenario's 'ITM ' 10000, which PPC FUN_10039180 reads)."""
+    bins, dirs = [], {}
+    for sc in scenarios():
+        r = read_fork(os.path.join(GAME, sc['file']))
+        d = 'scenarios/' + slug(sc['file'])
+        dirs[sc['file']] = d
+        for t, name in (('SCN ', 'SCN'), ('MAP ', 'MAP'), ('RD  ', 'RD')):
+            write_bin(f'{d}/{name}.bin', r[(t, 10000)][1], bins)
+    for i in [30000, 30020] + list(range(30010, 30018)):
+        write_bin(f'terrain/Grasslands/DAT{i}.bin', terrain[('DAT ', i)][1], bins)
+    write_bin('data/DAT1011.bin', app[('DAT ', 1011)][1], bins)
+    return sorted(bins), dirs
+
+
+def cursors(app: dict) -> list:
+    """The app's 'crsr' colour cursors -> cursors/<id>.png + data/cursors.json hotspots
+    (tools/mac/crsrdec.py)."""
+    from tools.mac import crsrdec
+    os.makedirs(os.path.join(OUT, 'cursors'), exist_ok=True)
+    ids, hot = [], {}
+    for (t, rid), (_n, data) in sorted(app.items()):
+        if t != 'crsr':
+            continue
+        im, hx, hy = crsrdec.decode(data)
+        im.save(os.path.join(OUT, 'cursors', f'{rid}.png'))
+        ids.append(rid)
+        hot[str(rid)] = {'hotX': hx, 'hotY': hy}
+    dump_json(hot, 'data', 'cursors.json')
+    return ids
+
+
 def main(argv=None):
     import argparse
     global OUT
@@ -164,6 +213,8 @@ def main(argv=None):
     dump_json(txst_table(app), 'data', 'txst.json')
     dump_json(scenarios(), 'data', 'scenarios.json')
     dump_json(menus(app), 'data', 'menus.json')
+    bins, dirs = game_data(app, terrain)
+    curs = cursors(app)
 
     # manifest.json is shared with tools/fonts.py: keep the keys this tool does not own
     mpath = os.path.join(OUT, 'manifest.json')
@@ -171,6 +222,9 @@ def main(argv=None):
     manifest['pict'] = sorted(pict)
     manifest['cicn'] = sorted(cicn)
     manifest['icon'] = sorted(icon)
+    manifest['bin'] = bins
+    manifest['scenarioDirs'] = dirs
+    manifest['cursors'] = curs
     dump_json(manifest, 'manifest.json')
     if failed:                                     # a decoder regression must not drop assets silently
         sys.exit(1)

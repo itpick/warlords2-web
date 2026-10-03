@@ -18,7 +18,14 @@ export interface Assets {
   /** The Mac's smoothed-text blend for fore colour `fore` (tools/glyphcap/blend.py):
    *  rows[dest pltt index][coverage level 0..15] = pltt index drawn; undefined when not measured. */
   blend(fore: RGB): number[][] | undefined;
+  /** A raw resource copied by tools/convert.py game_data (manifest "bin"); throws on an unknown path. */
+  bin(path: string): Uint8Array;
+  /** The assets directory of a scenario, by its scenarios.json `file` ("scenarios/<slug>"). */
+  scenarioDir(file: string): string;
+  /** An app 'crsr' cursor (tools/mac/crsrdec.py): 16x16 RGBA and its hotspot. */
+  cursor(id: number): Cursor;
 }
+export type Cursor = { image: Bitmap; hotX: number; hotY: number };
 export type Glyph = { x: number; w: number; advance: number; offset: number };
 export type FontMeta = { family: string; size: number; ascent: number; descent: number; leading: number; fRectHeight: number; firstChar: number; lastChar: number; widMax: number; kernMax: number; glyphs: Record<string, Glyph>; missing: Glyph };
 export type FontData = { meta: FontMeta; strike: Bitmap };
@@ -29,7 +36,17 @@ export type SmoothMeta = { family: string; size: number; fg: RGB; bg: RGB; ascen
 export type SmoothSet = { meta: SmoothMeta; atlas: Bitmap };
 /** blend.json: per measured fore colour, [dest pltt index][level 0..15] -> pltt index. */
 export type SmoothBlend = { fores: RGB[]; table: number[][][] };
-type Manifest = { pict: number[]; cicn: number[]; icon?: number[]; fonts?: string[]; smooth?: string[]; blend?: string };
+export type Manifest = { pict: number[]; cicn: number[]; icon?: number[]; fonts?: string[]; smooth?: string[]; blend?: string;
+  bin?: string[]; scenarioDirs?: Record<string, string>; cursors?: number[] };
+/** The bin/scenarioDir/cursor accessors over loaded data (shared by loadAssets and loadAssetsFs). */
+export function gameDataAccessors(bins: Map<string, Uint8Array>, dirs: Record<string, string>, cursors: Map<number, Cursor>):
+  Pick<Assets, 'bin' | 'scenarioDir' | 'cursor'> {
+  return {
+    bin: path => { const b = bins.get(path); if (!b) throw new Error(`missing bin ${path}`); return b; },
+    scenarioDir: file => { const d = dirs[file]; if (d === undefined) throw new Error(`missing scenario dir ${file}`); return d; },
+    cursor: id => { const c = cursors.get(id); if (!c) throw new Error(`missing cursor ${id}`); return c; },
+  };
+}
 export function blendLookup(b: SmoothBlend | null): (fore: RGB) => number[][] | undefined {
   const by = new Map<number, number[][]>();
   b?.fores.forEach((c, i) => by.set((c[0] << 16) | (c[1] << 8) | c[2], b.table[i]!));
@@ -75,8 +92,16 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
   const smooth = await Promise.all((manifest.smooth ?? []).map(async n =>
     ({ meta: await json<SmoothMeta>(`${base}/fonts/smooth/${n}.json`), atlas: await png(`${base}/fonts/smooth/${n}.png`) })));
   const blend = manifest.blend ? await json<SmoothBlend>(`${base}/${manifest.blend}`) : null;
+  const bins = new Map<string, Uint8Array>(), cursors = new Map<number, Cursor>();
+  await Promise.all((manifest.bin ?? []).map(async p => bins.set(p, new Uint8Array(await (await get(`${base}/${p}`)).arrayBuffer()))));
+  if (manifest.cursors?.length) {
+    const hot = await json<Record<string, { hotX: number; hotY: number }>>(`${base}/data/cursors.json`);
+    await Promise.all(manifest.cursors.map(async id =>
+      cursors.set(id, { image: await png(`${base}/cursors/${id}.png`), hotX: hot[String(id)]!.hotX, hotY: hot[String(id)]!.hotY })));
+  }
   const need = <T>(m: Map<any, T>, k: any, what: string) => { const v = m.get(k); if (!v) throw new Error(`missing ${what} ${k}`); return v; };
   return { pal, strings, dat, views, txst, scenarios, menus,
     pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'), icon: id => need(icons, id, 'icon'),
-    font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'), smooth: groupSmooth(smooth), blend: blendLookup(blend) };
+    font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'), smooth: groupSmooth(smooth), blend: blendLookup(blend),
+    ...gameDataAccessors(bins, manifest.scenarioDirs ?? {}, cursors) };
 }
