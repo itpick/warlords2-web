@@ -9,6 +9,7 @@ import './production';
 import './move';
 import './turn';
 import './attack';
+import './victory';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -55,7 +56,10 @@ export type GameEvent =
   | { type: 'moveAllGroup'; armies: number[]; from: Point }        // Move All selects this group (on `from`), its moves follow
   | { type: 'nothingToSelect' }
   | { type: 'sideEliminated'; player: number; line: number }     // View 1020: DAT `line` (206..210) with the side's name
-  | { type: 'noHumanLeft' };                                      // View 1020 two lines: DAT 215, 216
+  | { type: 'noHumanLeft' }                                       // View 1020 two lines: DAT 215, 216
+  | { type: 'occupy'; city: number }
+  | { type: 'pillageReport'; sack: boolean; city: number; gold: number; types: number[]; kept: number }
+  | { type: 'razed'; city: number };
 
 export type Applied = { state: GameState; events: GameEvent[] };
 

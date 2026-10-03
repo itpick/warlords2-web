@@ -1,0 +1,89 @@
+// Victory (FUN_1004653c Occupy, FUN_10046d7c Pillage, FUN_1004702c Sack, FUN_10047190 Raze).
+// The windows are later; this applies the choice the battle stored. Quests stay no-ops, so
+// Occupy never rolls and the default button stays Occupy.
+import type { World } from '../data/world';
+import { MAP_W } from '../data/scenario';
+import { S } from '../data/units';
+import type { GameState } from './state';
+import { handle } from './registry';
+import { dice } from './rng';
+
+/** Walks `slots` and stops at the first -1, as main.c CitySlots does. */
+export function filledSlots(s: GameState, ci: number): number[] {
+  const out: number[] = [];
+  for (const t of s.cities[ci]!.slots) { if (t < 0) break; out.push(t); }
+  return out;
+}
+
+/** The full signed short, the abs of FUN_10003768, then / 2 toward zero. Not typeStat. */
+export function priceHalf(w: World, type: number): number {
+  return Math.trunc(Math.abs(w.units[type]!.stats[S.PRICE]!) / 2);
+}
+
+export function pillageValue(s: GameState, w: World, ci: number): number {
+  const n = filledSlots(s, ci);
+  return n.length > 0 ? priceHalf(w, n[n.length - 1]!) : 0;     // FUN_1004645c
+}
+export function sackValue(s: GameState, w: World, ci: number): number {
+  const n = filledSlots(s, ci);
+  if (n.length < 2) return 0;
+  let g = 0;
+  for (let i = 1; i < n.length; i++) g += priceHalf(w, n[i]!);   // FUN_1004639c
+  return g;
+}
+
+/** FUN_10048c90, the same rule newGame uses: filled >= 3 is 2, else 1. */
+function setDefence(s: GameState, ci: number): void {
+  s.cities[ci]!.defence = filledSlots(s, ci).length >= 3 ? 2 : 1;
+}
+
+function addGold(s: GameState, g: number): void {
+  const p = s.players[s.current]!;
+  const gain = p.gold + g;
+  p.gold = gain > 30000 ? 30000 : gain;
+}
+
+handle('answerVictory', (s, c, w, ev) => {
+  const d = s.decision;
+  if (!d || d.kind !== 'victory') throw new Error('answerVictory: no victory decision waits');
+  const choice = c.choice;
+  if (choice < 0 || choice > 3 || !d.enabled[choice]) throw new Error('answerVictory: that choice is disabled');
+  const ci = d.city;
+  const city = s.cities[ci]!;
+  if (choice === 0) {
+    ev.push({ type: 'occupy', city: ci });
+  } else if (choice === 1) {
+    const n = filledSlots(s, ci);
+    const last = n.length > 0 ? n[n.length - 1]! : -1;
+    const gold = pillageValue(s, w, ci);
+    addGold(s, gold);
+    if (n.length > 0) city.slots[n.length - 1] = -1;
+    setDefence(s, ci);
+    const kept = filledSlots(s, ci).length;
+    ev.push({ type: 'pillageReport', sack: false, city: ci, gold, types: last >= 0 ? [last] : [], kept });
+    s.players[s.current]!.notoriety += dice(s, 1, 5, 0);
+  } else if (choice === 2) {
+    const n = filledSlots(s, ci);
+    const lost = n.slice(1);
+    const gold = sackValue(s, w, ci);
+    addGold(s, gold);
+    for (let i = 1; i < n.length; i++) city.slots[i] = -1;
+    setDefence(s, ci);
+    const kept = filledSlots(s, ci).length;
+    ev.push({ type: 'pillageReport', sack: true, city: ci, gold, types: lost, kept });
+    s.players[s.current]!.notoriety += dice(s, 1, 10, 0) + 5;
+  } else {
+    const capturer = city.owner >= 0 && city.owner < 8 ? city.owner : s.current;
+    city.owner = 0x0f;
+    for (let dy = 0; dy < 2; dy++) {
+      for (let dx = 0; dx < 2; dx++) {
+        const o = (city.y + dy) * MAP_W + (city.x + dx);
+        s.tiles[o] = 0xa0 + 2 * capturer + dx + dy * 0x10;
+        s.tileFlags[o] = (s.tileFlags[o]! & 0xf0) | 0x0f;
+      }
+    }
+    ev.push({ type: 'razed', city: ci });
+    s.players[s.current]!.notoriety += dice(s, 1, 15, 0) + 10;
+  }
+  s.decision = null;
+});
