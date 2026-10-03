@@ -1,7 +1,7 @@
 // The computer side (main.c ExecuteAITurn, PPC FUN_1000c9c8 .. FUN_1000d808).
 // So far: AIInitBlock, AIOrdSync, AIStep0 without the neighbour table,
-// AIStepRoles without the neighbour rewrite, the orphan-city claim, AITurnTotals.
-// No stack moves. AINeighbourEnsure (24f7a29) is not ported.
+// AIStepRoles without the neighbour rewrite, the orphan-city claim, AITurnTotals,
+// NotorietyOnStanceDrop. No stack moves. AINeighbourEnsure (24f7a29) is not ported.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -258,6 +258,29 @@ export function aiClaimOrphan(s: GameState, w: World, p: number): void {
   if (best !== -1) s.aiOrig[best] = p;
 }
 
+
+/** main.c NotorietyOnStanceDrop (FUN_10027448). Proposed state is bits 2-3,
+ *  effective is bits 0-1. For each other side, in order, a proposal strictly
+ *  below this side's effective state and below the other side's proposal rolls
+ *  once: Peace from Hostile is Dice(1,2,0)+1, Peace from War is Dice(1,10,0)+10,
+ *  Hostile from War is Dice(1,2,0)+1. Any other pair rolls nothing. The bytes stay.
+ *  Not rolled once the game is over. */
+export function notorietyOnStanceDrop(s: GameState, me: number): void {
+  if (s.over || me < 0 || me > 7) return;
+  const pl = s.players[me]!;
+  for (let j = 0; j < 8; j++) {
+    if (j === me) continue;
+    const d = s.diplomacy[me * 8 + j]!;
+    const d2 = s.diplomacy[j * 8 + me]!;
+    const prop = (d >> 2) & 3;
+    const eff = d & 3;
+    if (!(prop < eff) || !(prop < ((d2 >> 2) & 3))) continue;
+    if (prop === 0 && eff === 1) pl.notoriety += dice(s, 1, 2, 0) + 1;
+    else if (prop === 0 && eff === 2) pl.notoriety += dice(s, 1, 10, 0) + 10;
+    else if (prop === 1 && eff === 2) pl.notoriety += dice(s, 1, 2, 0) + 1;
+  }
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
@@ -269,5 +292,6 @@ export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void
   const b = s.ai[p]!;
   b.incomeAt = playerIncome(s, p);     // main.c AITurnTotals
   b.upkeepAt = playerUpkeep(s, p);
+  notorietyOnStanceDrop(s, p);         // FUN_1000d808, not also the advance
   ev.push({ type: 'aiTurn', player: p });
 }

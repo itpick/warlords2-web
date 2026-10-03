@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiClaimOrphan, aiStep0, aiStep7, aiTypeFlag, blankAIOrig, ensureAIOrig, initAIBlock } from '../../src/engine/ai';
+import { aiClaimOrphan, aiStep0, aiStep7, aiTypeFlag, blankAIOrig, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -438,4 +438,34 @@ test('a living side is not claimed; a dead side is; no home city changes nothing
   const before = nowhere.aiOrig.slice();
   aiClaimOrphan(nowhere, w, 1);
   expect(nowhere.aiOrig).toEqual(before);
+});
+
+test('a dropped proposal raises notoriety in side order, and equal stances roll nothing', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  t.rng = 1; t.rngCalls = 0;
+  t.players[1]!.notoriety = 10;
+  // side 0: Peace proposed, War effective, and 0's proposal back is War (2), so 0 < 2
+  t.diplomacy[1 * 8 + 0] = 0x02;          // proposed 0, effective 2
+  t.diplomacy[0 * 8 + 1] = 0x0a;          // proposed 2
+  // side 3: Hostile proposed, War effective, 3 proposes War back
+  t.diplomacy[1 * 8 + 3] = 0x06;          // proposed 1, effective 2
+  t.diplomacy[3 * 8 + 1] = 0x08;          // proposed 2
+  // side 4: Peace from Hostile, but 4 proposes Peace, which is not strictly above
+  t.diplomacy[1 * 8 + 4] = 0x01;          // proposed 0, effective 1
+  t.diplomacy[4 * 8 + 1] = 0x00;          // proposed 0
+  const again = { rng: 1, rngCalls: 0 };
+  const peaceFromWar = dice(again, 1, 10, 0) + 10;
+  const hostileFromWar = dice(again, 1, 2, 0) + 1;
+  notorietyOnStanceDrop(t, 1);
+  expect(t.players[1]!.notoriety).toBe(10 + peaceFromWar + hostileFromWar);
+  expect(t.rngCalls).toBe(2);
+  expect(t.rng).toBe(again.rng);
+  expect(t.diplomacy[1 * 8 + 0]).toBe(0x02);   // the bytes stay
+  const quiet = structuredClone(s);
+  const calls = quiet.rngCalls;
+  notorietyOnStanceDrop(quiet, 1);
+  expect(quiet.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
 });

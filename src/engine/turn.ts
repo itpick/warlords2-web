@@ -11,7 +11,7 @@ import { processStartOfTurn, techFlag } from './turnstart';
 import { citySlotStat, slotUpkeep } from './production';
 import { heroOfferCheck } from './heroes';
 import { fogUpdatePlayer } from './fog';
-import { aiTurn } from './ai';
+import { aiTurn, notorietyOnStanceDrop } from './ai';
 
 /** main.c ProcessNeutralCities (PPC FUN_1002ce38), at the round boundary, only with Active
  *  neutrals (gs+0x11a > 1): a neutral city on terrain 10 whose attacked-by mask (ext+0x50) is
@@ -118,12 +118,17 @@ export function beginHumanTurn(s: GameState, w: World, p: number, ev: GameEvent[
   // TODO(M3): the quest check at turn start (FUN_1004e384(-1)), the victory and the Offer of Peace
 }
 
-/** main.c AdvanceToNextPlayer's loop: at a round end the round boundary; the next side in the
- *  order becomes current; a living one gets its start of turn, then a computer side plays (the AI
- *  prelude: the block and the orders; no steps yet) and a human ends the loop (true). With no
- *  living human the original lets the computer sides play on (4000-turn guard): milestone 4; here
- *  the game stops (false, 'noHumanLeft'). */
+/** main.c AdvanceToNextPlayer's loop: the side that just played takes its stance-drop
+ *  notoriety first (FUN_10027448), and not at all once the game is over. At a round end the
+ *  round boundary; the next side in the order becomes current; a living one gets its start of
+ *  turn, then a computer side plays (its own notoriety is the end of that turn, not this call)
+ *  and a human ends the loop (true). With no living human the original lets the computer sides
+ *  play on (4000-turn guard): milestone 4; here the game stops (false, 'noHumanLeft'). */
 export function advanceToNextPlayer(s: GameState, w: World, ev: GameEvent[]): boolean {
+  // FUN_10040fb8: the side that just played, while current is still that side.
+  // A computer's roll is the end of aiTurn, not this call. Nothing rolls once over.
+  if (s.over) return false;
+  notorietyOnStanceDrop(s, s.current);
   for (;;) {
     if (s.orderIndex > 7) roundBoundary(s, w, ev);        // gs+0x118, set when the index passed 7
     if (!s.players.some(p => p.alive && p.human)) {
