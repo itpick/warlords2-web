@@ -13,6 +13,8 @@ import { drawArmySprite, drawKeyed, sheetKeyRgb } from '../../gfx/sprites';
 import { MAX_STACK, stackChecks } from '../../engine/stack';
 import { playerIncome, playerUpkeep } from '../../engine/turnstart';
 import type { Win } from '../wm';
+import type { MouseEv } from '../events';
+import type { StackSlot } from '../../engine/stack';
 import type { GameController } from './controller';
 import { intersect } from './controlwin';
 import { INFO } from './layout';
@@ -95,6 +97,51 @@ export function stackPanelHit(ctl: GameController, x: number, y: number): { kind
   }
   if (x >= 186 && x < 218 && y >= 77 && y < 96) return { kind: 'grp' };
   return null;
+}
+
+/** main.c StackToggleSlot: an unselected slot joins the selected group; a selected one leaves
+ *  it for the first unused group number unless it is the group's last member. */
+export function stackToggleSlot(slots: StackSlot[], i: number): StackSlot[] {
+  const out = slots.map(sl => ({ ...sl })), sl = out[i];
+  if (!sl) return out;
+  if (!sl.selected) {
+    sl.group = out.find(o => o.selected)?.group ?? 0;
+    sl.selected = true;
+  } else if (out.filter(o => o.group === sl.group).length > 1) {
+    let g = 0;
+    while (g < MAX_STACK && out.some(o => o.group === g)) g++;
+    sl.group = g;
+    sl.selected = false;
+  }
+  return out;
+}
+
+/** main.c StackGroupAll: one group, every slot selected. */
+export const stackGroupAll = (slots: StackSlot[]): StackSlot[] => slots.map(sl => ({ ...sl, group: 0, selected: true }));
+
+/** main.c StackUngroupAll: each slot its own group, only the first selected. */
+export const stackUngroupAll = (slots: StackSlot[]): StackSlot[] => slots.map((sl, i) => ({ ...sl, group: i, selected: i === 0 }));
+
+/** main.c StackPanelClick (window-local): a ring toggles its slot, a check/X selects exactly
+ *  its group, Grp groups all (ungroups all when every slot is selected); then StackCommitGroups
+ *  (the setGroups command). false when nothing was hit. */
+export function stackPanelClick(ctl: GameController, x: number, y: number): boolean {
+  const sel = ctl.selection;
+  if (!sel || sel.slots.length === 0) return false;
+  const hit = stackPanelHit(ctl, x, y);
+  if (!hit) return false;
+  let slots: StackSlot[];
+  if (hit.kind === 'ring') slots = stackToggleSlot(sel.slots, hit.slot);
+  else if (hit.kind === 'check') {
+    const g = sel.slots[hit.slot]!.group;
+    slots = sel.slots.map(sl => ({ ...sl, selected: sl.group === g }));
+  } else slots = sel.slots.every(sl => sl.selected) ? stackUngroupAll(sel.slots) : stackGroupAll(sel.slots);
+  // the lead stays the first selected slot (main.c keeps sSelectedArmy among the selected)
+  const first = slots.find(sl => sl.selected)!;
+  const lead = slots.some(sl => sl.selected && sl.army === sel.lead) ? sel.lead : first.army;
+  ctl.selection = { lead, slots };
+  ctl.send({ type: 'setGroups', slots: slots.map(sl => ({ army: sl.army, group: sl.group })) });
+  return true;
 }
 
 /** The idle treasury (main.c HandleUpdate, info area): ABITS castle / chest / coins / hand and
@@ -180,6 +227,11 @@ export class InfoWindow implements Win {
   readonly layer = 'floating' as const;
   constructor(readonly ctl: GameController) {}
   frame(): Rect { return floatFrame(INFO); }
+  /** main.c HandleMouseDown, status window: stack panel clicks while the controls are live. */
+  mouseDown(e: MouseEv): void {
+    if (!this.ctl.controlsLive || this.ctl.panelState() !== 'stack') return;
+    stackPanelClick(this.ctl, e.x - INFO.left, e.y - INFO.top);
+  }
   draw(p: Port, active: boolean): void {
     void active;
     drawFloatWindow(p, INFO, true);   // the floaters always look active in M2

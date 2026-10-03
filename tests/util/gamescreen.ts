@@ -9,6 +9,7 @@ import type { GameState } from '../../src/engine/state';
 import { capitalXY } from '../../src/engine/armies';
 import { GameController, openGameWindows } from '../../src/ui/game/controller';
 import { WindowManager } from '../../src/ui/wm';
+import { NO_MODS, type Mods, type MouseEv } from '../../src/ui/events';
 import { testAssets, writeDump } from './harness';
 import { loadPng } from './loadpng';
 import { MAC_OS_MASKS } from './masks';
@@ -23,6 +24,23 @@ export interface GameScreen {
   diff(r: Rect, masks?: Rect[]): number;
   /** Draws, then writes golden / ours / diff crops of r to tests/out/<name>-*.png. */
   dump(name: string, r: Rect): void;
+  /** Switch the golden being compared. */
+  use(golden: string): void;
+  /** Input through the WindowManager, exactly as the app delivers it. */
+  click(x: number, y: number, mods?: Partial<Mods>): void;
+  press(x: number, y: number, mods?: Partial<Mods>): void;
+  /** A move with the button held (the press's window tracks it). */
+  drag(x: number, y: number): void;
+  release(x: number, y: number): void;
+  /** A move with the button up (hover). */
+  move(x: number, y: number, mods?: Partial<Mods>): void;
+  /** A modifier-only change (Shift / Option / Command key down or up). */
+  modifiers(mods: Mods): void;
+  key(k: string, mods?: Partial<Mods>): boolean;
+  /** Resolves when the step animation ends (GameController.animating). */
+  settle(): Promise<void>;
+  /** The engine's End Turn, then the human's turn start (GameController.beginHumanTurn; no banner). */
+  endTurnForTest(): void;
 }
 
 const lut = displayLut();
@@ -36,7 +54,9 @@ export function gameScreen(w: World, s: GameState, golden: string, prep?: (c: Ga
   const cap = capitalXY(s, s.current);
   ctl.centerOn(cap.x, cap.y);
   prep?.(ctl);
-  const gold: Bitmap = loadPng(`tests/golden/${golden}`);
+  let gold: Bitmap = loadPng(`tests/golden/${golden}`);
+  let mods: Mods = NO_MODS, t = 0;
+  const me = (x: number, y: number, m: Partial<Mods> = {}): MouseEv => ({ x, y, mods: { ...mods, ...m }, when: (t += 20) });
   const draw = () => {
     port.origin = { x: 0, y: 0 }; port.clip = null;
     port.rgbForeColor(0x8888, 0xaaaa, 0xcccc);   // desktop; only ever under masks
@@ -48,5 +68,15 @@ export function gameScreen(w: World, s: GameState, golden: string, prep?: (c: Ga
     ctl, wm, port, draw,
     diff: (r, masks = []) => { draw(); return diffFraction(presentRgba(port, lut), gold, r, [...MAC_OS_MASKS, ...masks]); },
     dump: (name, r) => { draw(); writeDump(name, presentRgba(port, lut), gold, r); },
+    use: g => { gold = loadPng(`tests/golden/${g}`); },
+    click: (x, y, m) => { wm.mouseDown(me(x, y, m)); wm.mouseUp(me(x, y, m)); },
+    press: (x, y, m) => { wm.mouseDown(me(x, y, m)); },
+    drag: (x, y) => { wm.mouseMove(me(x, y)); },
+    release: (x, y) => { wm.mouseUp(me(x, y)); },
+    move: (x, y, m) => { wm.mouseMove(me(x, y, m)); },
+    modifiers: m => { mods = m; wm.modifiers(m); },
+    key: (k, m) => wm.key({ key: k, repeat: false, mods: { ...NO_MODS, ...m } }),
+    settle: () => ctl.animating,
+    endTurnForTest: () => { ctl.send({ type: 'endTurn' }); ctl.beginHumanTurn(ctl.state.current); },
   };
 }

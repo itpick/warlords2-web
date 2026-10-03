@@ -11,6 +11,7 @@ import { terrainType } from '../../data/scenario';
 import { HERO } from '../../data/units';
 import { hasDestination, movableArmyRemains, pathStepsRemain } from '../../engine/stack';
 import type { Win } from '../wm';
+import type { MouseEv } from '../events';
 import type { GameController } from './controller';
 import { CONTROL } from './layout';
 
@@ -231,7 +232,39 @@ export class ControlWindow implements Win {
   readonly name = 'control';
   readonly layer = 'floating' as const;
   constructor(readonly ctl: GameController) {}
+  /** The button pressed (acts on a release over it, MacApp TrackControl). */
+  private pressed: number | null = null;
   frame(): Rect { return floatFrame(CONTROL); }
+  /** main.c HandleMouseDown, control window: the pad acts on the press (3 tiles; its centre
+   *  centres on the selection); a button on its release over it, when enabled. */
+  mouseDown(e: MouseEv): void {
+    const ctl = this.ctl, hit = buttonAt(e.x - CONTROL.left, e.y - CONTROL.top);
+    this.pressed = null;
+    if (hit === null || !ctl.controlsLive) return;
+    if (hit >= 100) {
+      const cell = hit - 100;
+      if (cell === 4) {
+        const a = ctl.selection ? ctl.state.armies[ctl.selection.lead] : undefined;
+        if (a) ctl.centerOn(a.x, a.y);
+      } else {
+        const v = ctl.view, dx = (cell % 3) - 1, dy = Math.trunc(cell / 3) - 1;
+        ctl.setView(v.x + dx * 3 * 40, v.y + dy * 3 * 40);
+      }
+      ctl.onChange();
+      return;
+    }
+    if (buttonEnabled(ctl, hit)) this.pressed = hit;
+  }
+  mouseUp(e: MouseEv): void {
+    const b = this.pressed;
+    this.pressed = null;
+    if (b === null || e.cancelled || buttonAt(e.x - CONTROL.left, e.y - CONTROL.top) !== b) return;
+    if (!buttonEnabled(this.ctl, b)) return;
+    const act = BUTTON_COMMANDS[b]!;
+    if (act.kind === 'command') this.ctl.command(act.id);
+    else if (act.action === 'centreToggle') this.ctl.centreToggle();
+    else this.ctl.onUi({ kind: 'help' });
+  }
   draw(p: Port, active: boolean): void {
     void active;
     drawFloatWindow(p, CONTROL, true);   // the floaters always look active in M2

@@ -44,6 +44,26 @@ async function boot() {
     requestAnimationFrame(() => { pending = false; frame(); });
   };
 
+  // crsr ids -> CSS cursors (16x16 PNG data URLs with their hotspots, made once per id); the
+  // game's arrow (crsr 1000) when the map shows none. At scales above 1 the CSS cursor stays
+  // 16x16 (browsers do not scale cursor images): a known gap.
+  const cursorCss = new Map<number, string>();
+  const cssFor = (id: number): string => {
+    const k = id >= 1000 ? id : 1000;
+    let css = cursorCss.get(k);
+    if (css === undefined) {
+      try {
+        const c = assets.cursor(k), cv = document.createElement('canvas');
+        cv.width = c.image.width; cv.height = c.image.height;
+        cv.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(c.image.rgba), c.image.width, c.image.height), 0, 0);
+        css = `url(${cv.toDataURL()}) ${c.hotX} ${c.hotY}, auto`;
+      } catch { css = 'auto'; }
+      cursorCss.set(k, css);
+    }
+    return css;
+  };
+  app.onCursor = id => { canvas.style.cursor = cssFor(id); };
+
   canvas.style.touchAction = 'none';   // pointer events, not browser panning/zooming, on the desktop
   const mods = (e: MouseEvent | KeyboardEvent): Mods => ({ shift: e.shiftKey, option: e.altKey, command: e.metaKey || e.ctrlKey });
   const at = (e: PointerEvent): MouseEv => ({ ...toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale), mods: mods(e), when: e.timeStamp });
@@ -60,7 +80,11 @@ async function boot() {
   // normal release the capture is already gone and this does nothing
   canvas.addEventListener('pointercancel', () => app.cancelDrag());
   canvas.addEventListener('lostpointercapture', () => app.cancelDrag());
+  // modifier keys alone change the map cursor (Shift: advisor/select, Option: pan, Command: set path)
+  const MOD_KEYS = ['Shift', 'Alt', 'Meta', 'Control'];
+  window.addEventListener('keyup', e => { if (MOD_KEYS.includes(e.key)) app.modifiers(mods(e)); });
   window.addEventListener('keydown', e => {
+    if (MOD_KEYS.includes(e.key)) { app.modifiers(mods(e)); return; }
     // F toggles full screen, except as a menu-key equivalent or while a text field owns the keyboard
     if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !app.takesText()) {
       if (!e.repeat) toggleFullScreen();

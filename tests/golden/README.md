@@ -17,6 +17,19 @@ window-local rects (`tests/util/harness.ts`).
 | `step3_t1_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_36_step_east.e3.png` (same run: the hero walked to (89,11), one ring, "01", orders pending so Move and Cancel Path are lit, Grp pressed) | whole screen; `panels.test.ts` compares `CONTROL` and `INFO` | on the map (not compared) |
 | `ai_t3s_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_39_end_turn.t3s.png` (same run, 3 s after End Turn: Stone Giants' AI strip complete) | whole screen; `panels.test.ts` compares `INFO` | arrow over the control window, `cursorBox(939,448)` |
 | `ai_t10s_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_41_end_turn.t10s.png` (same run, 10 s after End Turn: Kingdoms' AI strip complete) | whole screen; `panels.test.ts` compares `INFO` | arrow over the control window, `cursorBox(939,448)` |
+| `move_t1_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_27_move_army.after4s.png` (8:43-8:44 PM run of the `full_t1_t3` script: Mirea's stack selected, then a click at (398,500): Sir Gregor walked down the road to (86,11), still selected) | whole screen; `interaction.test.ts` compares the map view, `CONTROL`, `INFO` and `OVERVIEW` (with `hillMask`) | cursor `cursorBox(398,500)`; the selected stack's halo (its frame depends on timing) |
+| `step1_t1_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_30_step_east.e1.png` (same run: click at (438,500), one step east to (87,11)) | as above | `cursorBox(438,500)`, halo |
+| `step2_t1_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_33_step_east.e2.png` (same run: click at (478,500), to (88,11)) | as above | `cursorBox(478,500)`, halo |
+| `t2_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_46_hover_path.turn2.png` (same run, turn 2 after End Turn and the AI turns: centred on Mirea, nothing selected, treasury) | as above | `cursorBox(512,330)` |
+| `hover_t2_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_52_hover_path.hover.png` (same run: the hero at (88,11) selected, the pointer over (91,13) with the button up: no path is drawn, only the turn-1 order's ghost at (89,11)) | as above | `cursorBox(598,580)`, halo |
+| `armydrag_mid_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_60_drag_test.armydrag_mid.png` (same run: press on the hero, held over (90,13): one ring and the ghost) | as above | `cursorBox(558,580)`, halo |
+| `armydrag_end_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_63_drag_test.armydrag_end.png` (same run: released, the hero on (90,13) with "08") | as above | `cursorBox(558,580)`, halo |
+| `mapdrag_mid_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_70_drag_test.mapdrag_mid.png` (same run: press at (300,660), held at (200,660): the path past Myre, Move and Cancel Path lit) | as above | `cursorBox(200,660)`, halo |
+| `mapdrag_end_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_73_drag_test.mapdrag_end.png` (same run: released; the hero stopped short at (89,15), deselected; the view scrolled 50 px down) | as above | `cursorBox(200,660)` |
+| `minidrag_end_full.png` | `$DEC/.devloop/shots/3200/full_t1_t3_83_drag_test.minidrag_end.png` (same run: overview press at (900,150) dragged to (960,210): the map centred on the tile under the release) | as above | `cursorBox(960,210)` |
+
+The `full_t1_t3` folder also holds a second run's turn-2 shots (8:15-8:16 PM: numbers 48, 51, 54, 62, 65, 72, 75, 82, 85); they are not used (in that run the overview drag did not recentre).
+
 `setupHarness('screen')` uses `picker_full.png` uncropped (the whole screen, nothing pre-drawn), e.g. for the menu bar (rows 0-19).
 `screenHarness('setup')` (harness kind `setupScreen`) does the same with `setup_full.png`.
 
@@ -35,7 +48,12 @@ Image.open(S+'full_t1_t3_18_sound_erythea.map.png').convert('RGB').save('tests/g
 Image.open(S+'full_t1_t3_09_sound_erythea.splash.png').convert('RGB').save('tests/golden/banner_t1_full.png')
 Image.open(S+'o_cityprod.png').convert('RGB').save('tests/golden/cityprod_t1_full.png')
 for src, dst in [('full_t1_t3_22_select_army.selected', 'select_t1_full'), ('full_t1_t3_36_step_east.e3', 'step3_t1_full'),
-                 ('full_t1_t3_39_end_turn.t3s', 'ai_t3s_full'), ('full_t1_t3_41_end_turn.t10s', 'ai_t10s_full')]:
+                 ('full_t1_t3_39_end_turn.t3s', 'ai_t3s_full'), ('full_t1_t3_41_end_turn.t10s', 'ai_t10s_full'),
+                 ('full_t1_t3_27_move_army.after4s', 'move_t1_full'), ('full_t1_t3_30_step_east.e1', 'step1_t1_full'),
+                 ('full_t1_t3_33_step_east.e2', 'step2_t1_full'), ('full_t1_t3_46_hover_path.turn2', 't2_full'),
+                 ('full_t1_t3_52_hover_path.hover', 'hover_t2_full'), ('full_t1_t3_60_drag_test.armydrag_mid', 'armydrag_mid_full'),
+                 ('full_t1_t3_63_drag_test.armydrag_end', 'armydrag_end_full'), ('full_t1_t3_70_drag_test.mapdrag_mid', 'mapdrag_mid_full'),
+                 ('full_t1_t3_73_drag_test.mapdrag_end', 'mapdrag_end_full'), ('full_t1_t3_83_drag_test.minidrag_end', 'minidrag_end_full')]:
     Image.open(S + src + '.png').convert('RGB').save('tests/golden/' + dst + '.png')
 PY
 ```

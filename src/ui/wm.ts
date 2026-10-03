@@ -8,7 +8,7 @@
 // and the window that just became the key window drops auto-repeats until a fresh press.
 import type { Port } from '../gfx/port';
 import type { Rect } from '../gfx/bitmap';
-import type { KeyEv, MouseEv } from './events';
+import type { KeyEv, Mods, MouseEv } from './events';
 
 export type Layer = 'document' | 'floating' | 'modal';
 export interface Win {
@@ -37,6 +37,8 @@ export class WindowManager {
   private capture: Win | null = null;
   /** Last position seen during a drag (the release point of a cancelled drag). */
   private last: MouseEv | null = null;
+  /** The pointer's last position (hover or drag), for modifier-only changes. */
+  private pointer: MouseEv | null = null;
   /** Windows drawn at least once since they were added. */
   private drawn = new Set<Win>();
   /** The window that received the last key, and whether it has had a fresh (non-repeat) press. */
@@ -85,11 +87,12 @@ export class WindowManager {
     if (modal && w !== modal) return 'beep';
     if (!w) return;
     if (w.layer === 'document') this.select(w);
-    this.capture = w; this.last = e;
+    this.capture = w; this.last = e; this.pointer = e;
     w.mouseDown?.(e);
     this.onInvalidate();
   }
   mouseMove(e: MouseEv): void {
+    this.pointer = e;
     if (this.capture) { this.last = e; this.capture.mouseMove?.(e, true); this.onInvalidate(); return; }
     const modal = this.topModal(), w = this.hit(e.x, e.y);
     if (w && (!modal || w === modal)) w.mouseMove?.(e, false);
@@ -105,7 +108,17 @@ export class WindowManager {
   cancelDrag(): void {
     const w = this.capture, e = this.last;
     this.capture = null; this.last = null;
-    if (w && e) { w.mouseUp?.(e); this.onInvalidate(); }
+    if (w && e) { w.mouseUp?.({ ...e, cancelled: true }); this.onInvalidate(); }
+  }
+  /** Shift / Option / Command changed with no pointer motion (keydown/keyup of a modifier): the
+   *  window under the pointer (or the dragging one) gets a move at the same place with the new
+   *  modifiers, so the map cursor follows (PPC FUN_1003b4a4 reads GetKeys on every idle). */
+  modifiers(mods: Mods): void {
+    const p = this.pointer;
+    if (!p) return;
+    const m = p.mods;
+    if (m.shift === mods.shift && m.option === mods.option && m.command === mods.command) return;
+    this.mouseMove({ ...p, mods });
   }
   key(e: KeyEv): boolean {
     const w = this.active();

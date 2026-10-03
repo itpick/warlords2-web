@@ -13,6 +13,7 @@ import { rect, type Rect } from '../../gfx/bitmap';
 import { drawFloatWindow, floatFrame } from '../../gfx/chrome';
 import { drawKeyed } from '../../gfx/sprites';
 import type { Win } from '../wm';
+import type { MouseEv } from '../events';
 import type { GameController } from './controller';
 import { MAP_VIEW_H, MAP_VIEW_W, OVERVIEW } from './layout';
 
@@ -139,10 +140,25 @@ export class OverviewWindow implements Win {
   readonly name = 'overview';
   readonly layer = 'floating' as const;
   constructor(readonly ctl: GameController) {}
+  private tracking = false;
   frame(): Rect { return floatFrame(OVERVIEW); }
   draw(p: Port, active: boolean): void {
     void active;
     drawFloatWindow(p, OVERVIEW, true);   // the floaters always look active in M2
     drawOverview(p, this.ctl, OVERVIEW.left, OVERVIEW.top, 'window');
   }
+  /** PPC FUN_100845a0 (main.c HandleMouseDown, overview): a press in the content, and every
+   *  drag after it, centres the map on the tile under the pointer (MacApp's TrackMouse passes
+   *  mouseDidMove on the press too, so a plain click recentres). */
+  private recentre(e: MouseEv): void {
+    this.ctl.centerOn(Math.trunc((e.x - OVERVIEW.left) / 2), Math.trunc((e.y - OVERVIEW.top) / 2));
+    this.ctl.onChange();
+  }
+  mouseDown(e: MouseEv): void {
+    if (e.x < OVERVIEW.left || e.x >= OVERVIEW.right || e.y < OVERVIEW.top || e.y >= OVERVIEW.bottom) return;
+    this.tracking = true;
+    this.recentre(e);
+  }
+  mouseMove(e: MouseEv, down: boolean): void { if (down && this.tracking) this.recentre(e); }
+  mouseUp(): void { this.tracking = false; }
 }

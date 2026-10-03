@@ -7,7 +7,9 @@ import type { World } from '../../data/world';
 import { MAP_H, MAP_W, TILE } from '../../data/scenario';
 import type { GameState, Point } from '../../engine/state';
 import { apply, type Command, type GameEvent } from '../../engine/commands';
-import type { StackSlot } from '../../engine/stack';
+import { buildStack, selectedArmies, type StackSlot } from '../../engine/stack';
+import { capitalXY } from '../../engine/armies';
+import { wait } from '../speed';
 import type { WindowManager } from '../wm';
 import { MAP_CONTENT, MAP_VIEW_H, MAP_VIEW_W } from './layout';
 import { MapWindow } from './mapwin';
@@ -17,6 +19,21 @@ import { InfoWindow } from './infowin';
 
 export type Phase = 'play' | 'banner' | 'hero' | 'city' | 'ai' | 'busy';
 export type Selection = { lead: number; slots: StackSlot[] };
+/** What the map interaction asks of screens other tasks build (city window: Task 17; the rest
+ *  milestone 3/5), and the SysBeep (sound is milestone 5). */
+export type UiRequest =
+  | { kind: 'beep' }
+  | { kind: 'cityProduction'; city: number }                    // own city: the production pane
+  | { kind: 'cityInfo'; city: number }                          // foreign city: the Info pane
+  | { kind: 'siteInfo'; city: number }                          // ruin / temple
+  | { kind: 'advisor'; armies: number[]; at: Point }            // Shift-click, Military Advisor (FUN_10030e90)
+  | { kind: 'attackDeferred'; armies: number[]; at: Point }     // combat is milestone 3
+  | { kind: 'boatsDeferred'; armies: number[]; at: Point }
+  | { kind: 'help' }                                            // the help screens (FUN_100402e0)
+  | { kind: 'command'; id: number };                            // a menu command the map does not own
+
+/** main.c PathAnimateStep: 3 ticks between steps. */
+const STEP_TICKS_MS = 50;
 
 /** RevealTile's box (PPC FUN_100836dc): up to 280 px around the tile stays in view. */
 const REVEAL_BOX = 280;
@@ -36,6 +53,18 @@ export class GameController {
   controlsLive = false;
   ai: { player: number; progress: number } | null = null;
   onChange: () => void = () => {};
+  /** The map cursor shown (crsr 1000 + MapCursorType; -1 = the arrow / unknown) and its hook. */
+  cursorId = -1;
+  onCursor: (id: number) => void = () => {};
+  /** The step animation in progress (resolved when none). */
+  animating: Promise<void> = Promise.resolve();
+  /** While a move animates: the moving records are drawn on `at` (main.c PathAnimateStep draws
+   *  the map after each step). */
+  anim: { armies: number[]; at: Point } | null = null;
+  /** Screens and sounds the interaction asks for (city windows, advisor, beep, ...). */
+  onUi: (u: UiRequest) => void = () => {};
+  /** Return / Enter and the End Turn slot (Task 18 wires it). */
+  onEndTurn: () => void = () => {};
 
   constructor(readonly a: Assets, readonly w: World, state: GameState) {
     this.state = state;
@@ -51,6 +80,150 @@ export class GameController {
   centerOn(tx: number, ty: number): void {
     const px = tx * TILE + TILE / 2 - Math.trunc(MAP_VIEW_W / 2), py = ty * TILE + TILE / 2 - Math.trunc(MAP_VIEW_H / 2);
     this.view = this.clampView(px, py);
+  }
+
+  /** Sets the view origin in pixels, clamped to the map. */
+  setView(px: number, py: number): void {
+    this.view = this.clampView(px, py);
+  }
+
+  /** crsr 1000 + type, set only when the id changes (PPC FUN_10083144, main.c SetCrsrId). */
+  setCursor(id: number): void {
+    if (id === this.cursorId) return;
+    this.cursorId = id;
+    this.onCursor(id);
+  }
+
+  /** The state the map draws: during a step animation the moving records stand on the step. */
+  drawState(): GameState {
+    const an = this.anim;
+    if (!an) return this.state;
+    return { ...this.state, armies: this.state.armies.map((a, i) => (an.armies.includes(i) ? { ...a, x: an.at.x, y: an.at.y } : a)) };
+  }
+
+  /** Selects the stack led by `lead` (main.c: sSelectedArmy, BuildStackArrays, SelectGroupFlags
+   *  = PPC FUN_10055c64 through the 'select' command, which marks the group visited). */
+  select(lead: number): void {
+    const slots = buildStack(this.state, this.w, lead);
+    this.selection = { lead, slots };
+    this.preview = null;
+    this.send({ type: 'select', armies: selectedArmies(slots) });
+  }
+
+  deselect(): void {
+    this.selection = null;
+    this.preview = null;
+    this.onChange();
+  }
+
+  /** Rebuilds the stack arrays at the lead's tile (BuildStackArrays after a move), keeping the
+   *  lead; the selection ends when the lead is gone. */
+  rebuildSelection(): void {
+    const sel = this.selection;
+    if (!sel) return;
+    const a = this.state.armies[sel.lead];
+    if (!a || a.x < 0) { this.selection = null; return; }
+    this.selection = { lead: sel.lead, slots: buildStack(this.state, this.w, sel.lead) };
+  }
+
+  /** The human side's turn starts (Task 18's GameFlow calls this before the banner; the engine's
+   *  beginHumanTurn already ran inside the command): nothing selected, the view on the side's
+   *  capital (main.c:1872 CenterViewportOn), the controls live. */
+  beginHumanTurn(player: number): void {
+    this.selection = null;
+    this.preview = null;
+    this.anim = null;
+    const cap = capitalXY(this.state, player);
+    this.centerOn(cap.x, cap.y);
+    this.controlsLive = true;
+    this.onChange();
+  }
+
+  /** Plays the events of a move-type command (click, drag, step, Move Group): each committed step
+   *  animates (main.c PathAnimateStep: RevealTile, redraw, 3 ticks); the stack stays selected
+   *  unless it stopped short of the target (deselected, orders kept), or `keep` (a step key:
+   *  PPC FUN_100a0b08 never deselects); noPath beeps (FUN_10017cb4), the selection stays. */
+  playMoveEvents(events: GameEvent[], keep = false): Promise<void> {
+    let deselect = false;
+    const path: Point[] = [];
+    let movers: number[] = [];
+    for (const e of events) {
+      switch (e.type) {
+        case 'moved': path.push(...e.path); movers = e.armies; break;
+        case 'stoppedShort': if (!keep) deselect = true; break;
+        case 'moveRefused': if (e.reason === 'noPath') this.onUi({ kind: 'beep' }); break;
+        case 'attackDeferred': this.onUi({ kind: 'attackDeferred', armies: e.armies, at: e.at }); break;
+        case 'boatsDeferred': this.onUi({ kind: 'boatsDeferred', armies: e.armies, at: e.at }); break;
+        default: break;
+      }
+    }
+    this.preview = null;
+    const finish = () => {
+      this.anim = null;
+      this.rebuildSelection();
+      const lead = this.selection ? this.state.armies[this.selection.lead] : undefined;
+      if (lead) this.reveal(lead.x, lead.y);
+      if (deselect) this.selection = null;
+      this.onChange();
+    };
+    if (path.length === 0) { finish(); return this.animating; }
+    this.animating = (async () => {
+      for (const st of path) {
+        this.anim = { armies: movers, at: st };
+        this.reveal(st.x, st.y);
+        this.onChange();
+        await wait(STEP_TICKS_MS);
+      }
+      finish();
+    })();
+    return this.animating;
+  }
+
+  /** The control window's commands and the order keys (MacApp command numbers, menus.json):
+   *  Move Group 0x57A, Cancel Path 0x57C, Next Group 0x57D, Leave Group 0x57E, Deselect 0x580,
+   *  End Turn 0x76C; anything else goes to onUi (menus / later milestones). */
+  command(id: number): void {
+    const armies = this.selectedArmies();
+    switch (id) {
+      case 0x057a: if (armies.length) void this.playMoveEvents(this.send({ type: 'runOrders', armies })); return;
+      case 0x057c: if (armies.length) { this.send({ type: 'cancelPath', armies }); this.preview = null; } return;
+      case 0x057d: this.nextGroupEvents(this.send({ type: 'nextGroup' })); return;
+      case 0x057e: this.nextGroupEvents(this.send({ type: 'skip', armies })); return;
+      case 0x0580: this.deselect(); return;
+      case 0x076c: this.onEndTurn(); return;
+      default: this.onUi({ kind: 'command', id });
+    }
+  }
+
+  /** The Path button (PPC FUN_1003fe94): with no destination, or the stack off screen, centre on
+   *  the stack; else toggle: centre on the destination unless the view is already centred there
+   *  (gs+0x17E/0x180, the centre tile), then back on the stack. */
+  centreToggle(): void {
+    const sel = this.selection, a = sel ? this.state.armies[sel.lead] : undefined;
+    if (!a) return;
+    const v = this.view;
+    const l = Math.trunc(v.x / TILE), t = Math.trunc(v.y / TILE);
+    const r = Math.trunc((v.x + MAP_VIEW_W - 1) / TILE), b = Math.trunc((v.y + MAP_VIEW_H - 1) / TILE);
+    const cx = Math.trunc((v.x + Math.trunc(MAP_VIEW_W / 2)) / TILE), cy = Math.trunc((v.y + Math.trunc(MAP_VIEW_H / 2)) / TILE);
+    if (a.dest.x < 0 || a.dest.y < 0 || a.x < l || a.x > r || a.y < t || a.y > b) this.centerOn(a.x, a.y);
+    else if (cx === a.dest.x && cy === a.dest.y) this.centerOn(a.x, a.y);
+    else this.centerOn(a.dest.x, a.dest.y);
+    this.onChange();
+  }
+
+  /** Next Group's result: the picked group selected (its lead first), the view centred on it;
+   *  nothing left: no selection. */
+  private nextGroupEvents(events: GameEvent[]): void {
+    for (const e of events) {
+      if (e.type === 'nextGroupSelected') {
+        const lead = e.armies[0]!;
+        this.selection = { lead, slots: buildStack(this.state, this.w, lead) };
+        this.preview = null;
+        const a = this.state.armies[lead]!;
+        this.centerOn(a.x, a.y);   // main.c SelectNextArmy: CenterViewportOn
+      } else if (e.type === 'nothingToSelect') this.selection = null;
+    }
+    this.onChange();
   }
 
   /** main.c:1903 RevealTile (PPC FUN_100836dc / 68k CODE_067 FUN_00000340): keep a <=280px box

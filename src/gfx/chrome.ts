@@ -172,6 +172,18 @@ export function drawScrollBar(p: Port, r: Rect, vertical: boolean, s: ScrollStat
 }
 
 /** The part of an active scroll bar under (x, y); up/pageUp are left/page-left on an h bar. */
+/** thumbAt's inverse (thumb tracking, the Control Manager's TrackControl on inThumb): the value
+ *  that puts the thumb's leading line at `lead`, clamped to 0..max. */
+export function scrollValueAt(r: Rect, vertical: boolean, s: ScrollState, lead: number): number {
+  const start = (vertical ? r.top : r.left) + SB.arrow - 1;
+  const range = (vertical ? r.bottom - r.top : r.right - r.left) - 2 * SB.arrow - SB.thumb + 2;
+  if (range <= 0 || s.max <= 0) return 0;
+  return Math.max(0, Math.min(s.max, Math.round(((lead - start) * s.max) / range)));
+}
+
+/** The leading line of the thumb (for thumb tracking: the grab offset). */
+export function scrollThumbAt(r: Rect, vertical: boolean, s: ScrollState): number { return thumbAt(r, vertical, s); }
+
 export function scrollBarHit(r: Rect, vertical: boolean, s: ScrollState, x: number, y: number): ScrollPart | null {
   if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return null;
   const v = vertical ? y : x, a = vertical ? r.top : r.left, b = vertical ? r.bottom : r.right;

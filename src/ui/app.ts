@@ -16,7 +16,7 @@ import { PickerScreen } from './picker';
 import { SetupScreen } from './setup';
 import { PlaceholderScreen } from './placeholder';
 import { WindowManager } from './wm';
-import { NO_MODS, type KeyEv, type MouseEv } from './events';
+import { NO_MODS, type KeyEv, type Mods, type MouseEv } from './events';
 
 export const SCREEN_W = 1024, SCREEN_H = 768;
 /** main.c:35132: at the picker Edit..History (menus 3-8) are disabled; File, Game stay enabled. */
@@ -48,6 +48,11 @@ export class App {
   setup: SetupState | null = null;
   /** Called whenever the port needs redrawing (main.ts schedules a frame). */
   onInvalidate: () => void = () => {};
+  /** The pointer's cursor: crsr id (1000 + map cursor type; -1 = the game's arrow). main.ts
+   *  turns it into a CSS cursor; the game's controller reports through setCursor (Task 18 sets
+   *  GameController.onCursor = id => app.setCursor(id)). */
+  onCursor: (id: number) => void = () => {};
+  setCursor(id: number): void { this.onCursor(id); }
 
   constructor(private readonly a: Assets) {
     this.port = makeGamePort(a, SCREEN_W, SCREEN_H);
@@ -133,6 +138,8 @@ export class App {
     this.menus.cancel();
     this.onInvalidate();
   }
+  /** A Shift / Option / Command change without pointer motion (the map cursor follows). */
+  modifiers(mods: Mods): void { if (!this.menus.open) this.wm.modifiers(mods); }
   /** true = a menu or a window used the key. While a menu is open keys go nowhere (MenuSelect
    *  is modal); Escape closes it. Command keys go to the menus first (MenuKey). */
   key(e: KeyEv): boolean {

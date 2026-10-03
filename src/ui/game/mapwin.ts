@@ -15,6 +15,8 @@ import { EMPTY } from '../../engine/armies';
 import { ARMY_EMBARKED_BIT, unitNaval } from '../../engine/move';
 import type { Army } from '../../engine/state';
 import type { Win } from '../wm';
+import type { KeyEv, MouseEv } from '../events';
+import { MapInput } from './mapinput';
 import type { GameController } from './controller';
 import { GROW, HBAR, MAP_CONTENT, MAP_VIEW_H, MAP_VIEW_W, SCROLLBAR, TURN_VIEW_W, VBAR } from './layout';
 
@@ -30,7 +32,7 @@ const onMap = (a: Army) => a.types[0] !== EMPTY && a.x >= 0 && a.y >= 0 && a.x <
 
 /** The map, clipped to the 776x710 view, in screen coordinates via the port origin. */
 export function drawMapView(p: Port, ctl: GameController): void {
-  const s = ctl.state, w = ctl.w, sc = w.scenario, v = ctl.view;
+  const s = ctl.drawState(), w = ctl.w, sc = w.scenario, v = ctl.view;
   const savedOrigin = p.origin, savedClip = p.clip;
   p.origin = { x: MAP_CONTENT.left, y: MAP_CONTENT.top };
   p.clip = rect(0, 0, MAP_VIEW_W, MAP_VIEW_H);
@@ -219,7 +221,12 @@ export function drawTurnStrip(p: Port, ctl: GameController): void {
 export class MapWindow implements Win {
   readonly name = 'map';
   readonly layer = 'document' as const;
-  constructor(readonly ctl: GameController) {}
+  readonly input: MapInput;
+  constructor(readonly ctl: GameController) { this.input = new MapInput(ctl); }
+  mouseDown(e: MouseEv): void { this.input.mouseDown(e); }
+  mouseMove(e: MouseEv, down: boolean): void { this.input.mouseMove(e, down); }
+  mouseUp(e: MouseEv): void { this.input.mouseUp(e); }
+  key(e: KeyEv): boolean { return this.input.key(e); }
   frame(): Rect { return docFrame(MAP_CONTENT); }
   draw(p: Port, active: boolean): void {
     drawDocWindow(p, MAP_CONTENT, 'untitled', active);
