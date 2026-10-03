@@ -4,6 +4,7 @@ import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { dice } from './rng';
 import type { AIBlock, AIFront, AIOrder, GameState } from './state';
+import { playerIncome, playerUpkeep } from './turnstart';
 
 export const AI_CITIES = 140;
 
@@ -32,6 +33,7 @@ export function blankAIBlock(): AIBlock {
     pRaze: 0, pPillage: 0, pSack: 0, pMulCity: 0, pLv0: 0, pLv1: 0, pLv2: 0, pHuman: 0, pPoor: 0,
     allyHumans: 0, minSlotStr: 0, clsAcnt: 0, clsBcnt: 0, clsCcnt: 0,
     warlordRaze: 0, dominancePct: 0, questCity: -1, passive: 0, frontCount: 0,
+    incomeAt: 0, upkeepAt: 0,
     role: zeros(AI_CITIES), turnsOwned: zeros(AI_CITIES), cflags: zeros(AI_CITIES),
     unitCount: zeros(AI_CITIES), poolCount: zeros(AI_CITIES),
     fronts: [blankFront(), blankFront(), blankFront(), blankFront()],
@@ -101,9 +103,22 @@ export function syncAIOrders(s: GameState): void {
   while (s.aiOrders.length < n) s.aiOrders.push(clearAIOrder());
 }
 
+const AI_FLAG_STAT = [16, 17, 18, 19, 13, 15];   // FUN_10025f98
+
+/** main.c AITypeFlag: the stat's low byte as a signed char. k 0..5, else 0. */
+export function aiTypeFlag(w: World, t: number, k: number): number {
+  const stat = AI_FLAG_STAT[k];
+  const u = w.units[t];
+  if (!u || stat === undefined) return 0;
+  return ((u.stats[stat]! & 0xff) << 24) >> 24;
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, _w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
   syncAIOrders(s);
+  const b = s.ai[p]!;
+  b.incomeAt = playerIncome(s, p);     // main.c AITurnTotals
+  b.upkeepAt = playerUpkeep(s, p);
   ev.push({ type: 'aiTurn', player: p });
 }

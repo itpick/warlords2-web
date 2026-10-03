@@ -337,8 +337,9 @@ export function newPathCache(): PathCacheEntry[] {
   return Array.from({ length: PATH_CACHE_N }, () => ({ state: 0, mode: 0, flags: 0, sx: 0, sy: 0, dx: 0, dy: 0, dirs: [] }));
 }
 
-/** main.c PathIntDist (FUN_1000a884): (int)sqrt of the squared distance. */
-function intDist(x1: number, y1: number, x2: number, y2: number): number {
+/** main.c AIDist / PathIntDist (FUN_1000a884): (int)sqrt of the squared distance.
+ *  Review A1-13's unread threshold is not applied: a point and itself is 0. */
+export function aiDist(x1: number, y1: number, x2: number, y2: number): number {
   const d2 = (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2);
   let r = 0;
   while ((r + 1) * (r + 1) <= d2) r++;
@@ -377,7 +378,7 @@ function cacheStore(s: GameState, m: PathMode, dirs: number[], dist: number, src
     for (let k = 1; k < PATH_CACHE_N; k++) {
       const c = s.pathCache[k]!;
       if (c.state === 0) { slot = k; break; }
-      const span = intDist(c.dx, c.dy, c.sx, c.sy);
+      const span = aiDist(c.dx, c.dy, c.sx, c.sy);
       if (span < minSpan) { minSpan = span; minSlot = k; }
     }
     if (slot < 0 && minSlot >= 0 && minSpan < dist) slot = minSlot;
@@ -397,7 +398,7 @@ function wavefront(s: GameState, w: World, m: PathMode, src: Point, dst: Point):
   if (src.x === dst.x && src.y === dst.y) return [];
   if (m.movers.length === 0) return null;
   const g = buildFlagGrid(s, w, m);
-  const dist = intDist(dst.x, dst.y, src.x, src.y);
+  const dist = aiDist(dst.x, dst.y, src.x, src.y);
   let hit = cacheHit(s, 0, m, src, dst);
   if (hit) return hit;
   if (dist > 14) for (let k = 1; k < PATH_CACHE_N; k++) if ((hit = cacheHit(s, k, m, src, dst))) return hit;

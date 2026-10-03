@@ -113,6 +113,9 @@ export interface AIBlock {
   questCity: number;
   passive: number;
   frontCount: number;
+  /** main.c AITurnTotals: PlayerIncome / PlayerUpkeep fixed for this computer turn. */
+  incomeAt: number;
+  upkeepAt: number;
   role: number[];
   turnsOwned: number[];
   cflags: number[];

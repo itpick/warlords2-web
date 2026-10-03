@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { initAIBlock } from '../../src/engine/ai';
+import { aiTypeFlag, initAIBlock } from '../../src/engine/ai';
+import { aiDist } from '../../src/engine/move';
+import { S } from '../../src/data/units';
 import { removeArmy } from '../../src/engine/armies';
 import { decodeSave, encodeSave } from '../../src/engine/save';
 import { dice } from '../../src/engine/rng';
@@ -150,3 +152,33 @@ describe('the first computer turns initialise the block once', () => {
     expect(kept.ai[1]!.biasA).toBe(played.ai[1]!.biasA);
   });
 });
+
+test('aiDist is the truncated Euclidean distance, and 0 for a point and itself', () => {
+  expect(aiDist(0, 0, 3, 4)).toBe(5);
+  expect(aiDist(0, 0, 0, 0)).toBe(0);          // A1-13's 10000 threshold is not invented
+  expect(aiDist(10, 10, 10, 12)).toBe(2);
+});
+
+test('aiTypeFlag reads stats 16, 17, 18, 19, 13, 15 as a signed low byte', () => {
+  const { w, s } = turn1();
+  const stats = [S.FLY, S.FOREST, S.HILLS, S.NAVAL, S.ALLY, S.SPECIAL];
+  for (let t = 0; t < w.units.length; t++) {
+    for (let k = 0; k < 6; k++) {
+      const raw = w.units[t]!.stats[stats[k]!]! & 0xff;
+      const signed = (raw << 24) >> 24;
+      expect(aiTypeFlag(w, t, k)).toBe(signed);
+    }
+  }
+  expect(aiTypeFlag(w, -1, 0)).toBe(0);
+  expect(aiTypeFlag(w, 0, 6)).toBe(0);
+  const r = apply(s, { type: 'endTurn' }, w).state;
+  for (let p = 1; p < 8; p++) {
+    // the snapshot is what playerIncome/playerUpkeep say at the AI turn, after turn start
+    expect(r.ai[p]!.incomeAt).toBeGreaterThan(0);
+    expect(typeof r.ai[p]!.upkeepAt).toBe('number');
+  }
+  const income = r.ai[1]!.incomeAt;
+  r.cities.find(c => c.owner === 1)!.income += 50;
+  expect(r.ai[1]!.incomeAt).toBe(income);      // later steps must not see the live recount
+});
+
