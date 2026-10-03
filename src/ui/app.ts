@@ -1,7 +1,8 @@
 // The app shell without the DOM: the 1024x768 game desktop Port, the menu bar, and the boot
 // flow picker -> Game Setup -> placeholder (main.c:35247 ShowScenarioSelection, main.c:8147
-// ShowGameSetup). Input goes only to the current screen, so one key press never reaches two
-// screens. src/main.ts connects it to the canvas, the pointer and the keyboard.
+// ShowGameSetup). The screens are modal windows in the window manager (src/ui/wm.ts); input
+// goes through it, so keys reach only the top modal and one key press never reaches two
+// windows. src/main.ts connects it to the canvas, the pointer and the keyboard.
 import { makeGamePort } from '../gfx/gameport';
 import { Port } from '../gfx/port';
 import { rect } from '../gfx/bitmap';
@@ -11,7 +12,8 @@ import { MenuBar } from './menubar';
 import { PickerScreen } from './picker';
 import { SetupScreen } from './setup';
 import { PlaceholderScreen } from './placeholder';
-import type { Screen } from './screen';
+import { WindowManager } from './wm';
+import { NO_MODS, type KeyEv, type MouseEv } from './events';
 
 export const SCREEN_W = 1024, SCREEN_H = 768;
 /** main.c:35132: at the picker Edit..History (menus 3-8) are disabled; File, Game stay enabled. */
@@ -32,9 +34,10 @@ export type ScreenName = 'boot' | 'picker' | 'setup' | 'placeholder';
 export class App {
   readonly port: Port;
   readonly menuBar: MenuBar;
-  screen: Screen | null = null;
-  screenName: ScreenName = 'boot';
-  /** The screen last drawn into the port (a screen takes keys once it has been drawn). */
+  readonly wm = new WindowManager();
+  /** The top modal's name last seen ('boot' before the first window). */
+  private lastName: ScreenName = 'boot';
+  /** The screen last drawn into the port (a window takes keys once it has been drawn). */
   drawnName: ScreenName = 'boot';
   setup: SetupState | null = null;
   /** Called whenever the port needs redrawing (main.ts schedules a frame). */
@@ -44,79 +47,75 @@ export class App {
     this.port = makeGamePort(a, SCREEN_W, SCREEN_H);
     this.menuBar = new MenuBar(a.menus);
     for (const id of MENU_IDS_DISABLED_MODAL) this.menuBar.setEnabled(id, false);
+    this.wm.onInvalidate = () => this.onInvalidate();
   }
 
-  private show(name: ScreenName, s: Screen) {
-    this.screen = s; this.screenName = name;
-    this.onInvalidate();
+  /** The current screen: the top modal window's name (the last one between two windows). */
+  get screenName(): ScreenName {
+    const m = this.wm.topModal();
+    if (m) this.lastName = m.name as ScreenName;
+    return this.lastName;
   }
 
   /** The boot flow; resolves when the placeholder is up. */
   async run(): Promise<void> {
     for (;;) {
       const picker = new PickerScreen(this.a);
-      this.show('picker', picker);
-      const r = await picker.done;
+      const r = await this.wm.run(picker, picker.done);
       // Escape at the picker quits the original; a page cannot quit, so the picker stays.
       if (r.kind === 'cancel') continue;
       if (r.kind === 'random') {
         // Random map generation is outside M1: straight to the placeholder.
         this.setup = null;
-        this.show('placeholder', new PlaceholderScreen(this.a, null));
+        this.wm.add(new PlaceholderScreen(this.a, null));
         return;
       }
       if (r.kind !== 'scenario') continue;
       const st = newSetup(this.a.scenarios[r.index]!, r.index);
       this.setup = st;
       const setup = new SetupScreen(this.a, st);
-      this.show('setup', setup);
-      const r2 = await setup.done;
+      const r2 = await this.wm.run(setup, setup.done);
       if (r2.kind === 'cancel') continue;   // Escape in Game Setup: back to the picker
-      this.show('placeholder', new PlaceholderScreen(this.a, st));
+      this.wm.add(new PlaceholderScreen(this.a, st));
       return;
     }
   }
 
-  /** The desktop, the menu bar, then the current screen. Outside the windows the desktop is
+  /** The desktop, the menu bar, then the windows back to front. Outside the windows the desktop is
    *  plain black: the original shows Mac OS's desktop there, which the replica leaves out. */
   render(): void {
     const p = this.port;
     p.origin = { x: 0, y: 0 }; p.clip = rect(0, 0, SCREEN_W, SCREEN_H);
     p.rgbForeColor(0, 0, 0); p.paintRect(p.clip);
     this.menuBar.draw(p);
-    this.screen?.draw(p);
+    this.wm.draw(p);
     p.origin = { x: 0, y: 0 }; p.clip = null;
     this.drawnName = this.screenName;
   }
 
-  mouseDown(x: number, y: number): void {
-    const s = this.screen;
-    if (!s) return;
-    void s.mouseDown(x, y);
-    this.onInvalidate();
-  }
-
-  key(k: string, info: { repeat?: boolean } = {}): void {
-    const s = this.screen;
-    if (!s) return;
-    s.key(k, info);
-    this.onInvalidate();
-  }
+  /** 'beep' for a press outside the modal window (SysBeep; sound is milestone 5). */
+  mouseDown(e: MouseEv): 'beep' | void { return this.wm.mouseDown(e); }
+  mouseMove(e: MouseEv): void { this.wm.mouseMove(e); }
+  mouseUp(e: MouseEv): void { this.wm.mouseUp(e); }
+  /** true = a window used the key. */
+  key(e: KeyEv): boolean { return this.wm.key(e); }
+  /** true while a text field owns the keyboard (app hotkeys such as F are off). */
+  takesText(): boolean { return this.wm.takesText(); }
 
   /** Dev/test hook: the picker's selected scenario name (null away from the picker). */
   selectedScenarioName(): string | null {
-    const s = this.screen;
+    const s = this.wm.topModal();
     return s instanceof PickerScreen ? this.a.scenarios[s.selected]?.name ?? null : null;
   }
 
   /** Dev/test hook: select a scenario in the picker by name. */
   selectScenario(name: string): void {
-    const s = this.screen;
+    const s = this.wm.topModal();
     if (!(s instanceof PickerScreen)) throw new Error('selectScenario: not at the picker');
     const i = this.a.scenarios.findIndex(sc => sc.name === name);
     if (i < 0) throw new Error(`no scenario ${name}`);
-    while (s.selected > i) s.key('ArrowUp');
-    while (s.selected < i) s.key('ArrowDown');
+    while (s.selected > i) s.key({ key: 'ArrowUp', repeat: false, mods: NO_MODS });
+    while (s.selected < i) s.key({ key: 'ArrowDown', repeat: false, mods: NO_MODS });
     this.onInvalidate();
   }
 }

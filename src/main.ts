@@ -5,6 +5,7 @@ import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
 import { App, fitScale, toGame, SCREEN_W, SCREEN_H } from './ui/app';
 import { speed } from './ui/speed';
+import type { Mods, MouseEv } from './ui/events';
 
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -43,17 +44,26 @@ async function boot() {
     requestAnimationFrame(() => { pending = false; frame(); });
   };
 
+  const mods = (e: MouseEvent | KeyboardEvent): Mods => ({ shift: e.shiftKey, option: e.altKey, command: e.metaKey || e.ctrlKey });
+  const at = (e: PointerEvent): MouseEv => ({ ...toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale), mods: mods(e), when: e.timeStamp });
   canvas.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     e.preventDefault();
-    const { x, y } = toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale);
-    if (x >= 0 && y >= 0 && x < SCREEN_W && y < SCREEN_H) app.mouseDown(x, y);
+    canvas.setPointerCapture(e.pointerId);
+    // 'beep': a press outside the modal window — the Mac's SysBeep, hooked up with sound (M5)
+    app.mouseDown(at(e));
   });
+  canvas.addEventListener('pointermove', e => app.mouseMove(at(e)));
+  canvas.addEventListener('pointerup', e => { if (e.button === 0) app.mouseUp(at(e)); });
   window.addEventListener('keydown', e => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if ((e.key === 'f' || e.key === 'F') && !e.repeat) { toggleFullScreen(); e.preventDefault(); return; }
-    if (e.key === 'Enter' || e.key === 'Escape' || e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
-    app.key(e.key, { repeat: e.repeat });
+    // F toggles full screen, except as a menu-key equivalent or while a text field owns the keyboard
+    if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !app.takesText()) {
+      if (!e.repeat) toggleFullScreen();
+      e.preventDefault();
+      return;
+    }
+    const used = app.key({ key: e.key, repeat: e.repeat, mods: mods(e) });
+    if (used || ['Enter', 'Escape', 'Tab', ' ', 'Backspace'].includes(e.key) || e.key.startsWith('Arrow')) e.preventDefault();
   });
 
   if (import.meta.env.DEV) {

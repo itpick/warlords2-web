@@ -5,7 +5,9 @@ import { rect, insetRect, type Rect } from '../gfx/bitmap';
 import { drawT3DButton, drawInactiveVScrollBar } from '../gfx/controls';
 import type { Assets } from '../data/assets';
 import { MBAR_HEIGHT } from './menubar';
-import { Done, type Screen, type ScreenResult } from './screen';
+import { Done, type ScreenResult } from './screen';
+import type { KeyEv, MouseEv } from './events';
+import type { Win } from './wm';
 
 const SCREEN_W = 1024, SCREEN_H = 768;
 /** View 3000 'lstg' row height (main.c:6230). */
@@ -27,7 +29,9 @@ function drawViewText(p: Port, r: Rect, s: string, just: number) {
   p.drawString(s);
 }
 
-export class PickerScreen implements Screen {
+export class PickerScreen implements Win {
+  readonly name = 'picker';
+  readonly layer = 'modal' as const;
   /** Default selection: last scenario (Tutoria), matching the original (main.c:6241). */
   selected: number;
   scrollOffset = 0;
@@ -44,7 +48,13 @@ export class PickerScreen implements Screen {
     this.origin = { x: left - 1, y: top - 1 };
   }
 
-  draw(p: Port): void {
+  /** plainDBox: the 482x362 content and its 1-px frame. */
+  frame(): Rect {
+    const { x: ox, y: oy } = this.origin;
+    return rect(ox - 1, oy - 1, ox + 483, oy + 363);
+  }
+
+  draw(p: Port, _active = true): void {
     const { x: ox, y: oy } = this.origin;
     // plainDBox: a 1-px black frame outside the 482x362 content
     p.origin = { x: 0, y: 0 }; p.clip = rect(ox - 1, oy - 1, ox + 483, oy + 363);
@@ -114,9 +124,9 @@ export class PickerScreen implements Screen {
   }
 
   /** main.c:6475-6518: list click (re-click of the selected row loads it), Star, Rand. */
-  mouseDown(x: number, y: number): void {
+  mouseDown(e: MouseEv): void {
     if (this.finish.finished) return;
-    const lx = x - this.origin.x, ly = y - this.origin.y;
+    const lx = e.x - this.origin.x, ly = e.y - this.origin.y;
     const inR = (r: Rect) => lx >= r.left && lx < r.right && ly >= r.top && ly < r.bottom;
     if (inR(LIST)) {
       const clicked = Math.trunc((ly - LIST.top) / LINE_HEIGHT) + this.scrollOffset;
@@ -130,8 +140,9 @@ export class PickerScreen implements Screen {
   }
 
   /** main.c:6520-6548: Enter loads, Escape cancels, up/down arrows move the selection. */
-  key(k: string): void {
-    if (this.finish.finished) return;
+  key(e: KeyEv): boolean {
+    if (this.finish.finished) return false;
+    const k = e.key;
     if (k === 'Enter') this.finish.resolve({ kind: 'scenario', index: this.selected });
     else if (k === 'Escape') this.finish.resolve({ kind: 'cancel' });
     else if (k === 'ArrowUp') {
@@ -140,7 +151,8 @@ export class PickerScreen implements Screen {
     } else if (k === 'ArrowDown') {
       if (this.selected < this.a.scenarios.length - 1) this.selected++;
       if (this.selected >= this.scrollOffset + this.visibleItems) this.scrollOffset = this.selected - this.visibleItems + 1;
-    }
+    } else return false;
+    return true;
   }
 
   /** GetIndString(id, index) with the C remake's ViewString fallback. */

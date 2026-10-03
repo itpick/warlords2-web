@@ -1,15 +1,17 @@
 // Milestone 1 ends here: a plain window saying the game would start, with the chosen
 // scenario and the Game Setup summary. Not a screen of the original.
 import type { Port } from '../gfx/port';
-import { rect } from '../gfx/bitmap';
+import { rect, type Rect } from '../gfx/bitmap';
 import type { Assets } from '../data/assets';
 import { setupRating, type SetupState } from '../engine/setup';
 import { MBAR_HEIGHT } from './menubar';
-import type { Screen } from './screen';
+import type { Win } from './wm';
 
 const W = 360, H = 200;
 
-export class PlaceholderScreen implements Screen {
+export class PlaceholderScreen implements Win {
+  readonly name = 'placeholder';
+  readonly layer = 'modal' as const;
   readonly origin = { x: Math.trunc((1024 - W) / 2), y: MBAR_HEIGHT + Math.trunc((768 - MBAR_HEIGHT - H) / 2) };
   constructor(private readonly a: Assets, readonly setup: SetupState | null) {}
 
@@ -24,7 +26,13 @@ export class PlaceholderScreen implements Screen {
       `Options: ${st.preset[0]!.toUpperCase()}${st.preset.slice(1)}`, `Difficulty Rating ${setupRating(st)}%`];
   }
 
-  draw(p: Port): void {
+  /** The window and its 1-px frame. */
+  frame(): Rect {
+    const { x: ox, y: oy } = this.origin;
+    return rect(ox - 1, oy - 1, ox + W + 1, oy + H + 1);
+  }
+
+  draw(p: Port, _active = true): void {
     const { x: ox, y: oy } = this.origin;
     p.origin = { x: 0, y: 0 }; p.clip = null;
     p.rgbForeColor(0, 0, 0); p.penSize(1, 1);
@@ -42,6 +50,6 @@ export class PlaceholderScreen implements Screen {
     p.textFace(0);
     p.origin = { x: 0, y: 0 }; p.clip = null;
   }
-  mouseDown(): void {}
-  key(): void {}
+  /** Milestone 1's end: takes no keys (so none is marked handled). */
+  key(): boolean { return false; }
 }

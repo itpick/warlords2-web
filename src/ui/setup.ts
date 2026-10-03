@@ -9,7 +9,9 @@ import {
 import type { Assets } from '../data/assets';
 import { setupRating, syncSetupLevels, type ComputerLevel, type SetupState } from '../engine/setup';
 import { MBAR_HEIGHT } from './menubar';
-import { Done, type Screen, type ScreenResult } from './screen';
+import { Done, type ScreenResult } from './screen';
+import type { KeyEv, MouseEv } from './events';
+import type { Win } from './wm';
 
 const SCREEN_W = 1024, SCREEN_H = 768;
 /** main.c:7488 */
@@ -31,7 +33,9 @@ const MORE_R = rect(13, 252, 13 + 132, 252 + 21);
 const GO_R = rect(204, 248, 204 + 140, 248 + 29);
 const GO_BTN = insetRect(GO_R, 4, 4);
 
-export class SetupScreen implements Screen {
+export class SetupScreen implements Win {
+  readonly name = 'setup';
+  readonly layer = 'modal' as const;
   private readonly finish = new Done();
   readonly done: Promise<ScreenResult> = this.finish.promise;
   /** Window content origin on screen: main.c:7507 (334,250) on 1024x768. */
@@ -50,7 +54,13 @@ export class SetupScreen implements Screen {
   /** main.c:7697 SetupSlotUnused */
   private unused(i: number): boolean { return !this.state.sides[i]?.used; }
 
-  draw(p: Port): void {
+  /** The content, its 1-px frame and the 2-px shadow (right and bottom). */
+  frame(): Rect {
+    const { x: ox, y: oy } = this.origin;
+    return rect(ox - 1, oy - 1, ox + EASY_W + 3, oy + EASY_H + 3);
+  }
+
+  draw(p: Port, _active = true): void {
     const { x: ox, y: oy } = this.origin, st = this.state;
     // altDBoxProc: a 1-px black frame outside the content and a 2-px shadow right and below,
     // starting 2px in from the frame's far corners (measured on setup_full.png).
@@ -127,10 +137,10 @@ export class SetupScreen implements Screen {
   }
 
   /** main.c:7611-7659 */
-  mouseDown(x: number, y: number): void {
+  mouseDown(e: MouseEv): void {
     if (this.finish.finished) return;
     const st = this.state;
-    const lx = x - this.origin.x, ly = y - this.origin.y;
+    const lx = e.x - this.origin.x, ly = e.y - this.origin.y;
     if (lx < 0 || ly < 0 || lx >= EASY_W || ly >= EASY_H) return;   // FindWindow: inContent only
     const inR = (r: Rect) => lx >= r.left && lx < r.right && ly >= r.top && ly < r.bottom;
     // T3DRadio views: the whole 16-tall row is the hit area
@@ -163,10 +173,12 @@ export class SetupScreen implements Screen {
   }
 
   /** main.c:7660-7664: Enter begins the game, Escape cancels. */
-  key(k: string, info?: { repeat?: boolean }): void {
-    if (this.finish.finished || !this.shown || info?.repeat) return;
-    if (k === 'Enter') this.finish.resolve({ kind: 'setup', state: this.state });
-    else if (k === 'Escape') this.finish.resolve({ kind: 'cancel' });
+  key(e: KeyEv): boolean {
+    if (this.finish.finished || !this.shown || e.repeat) return false;
+    if (e.key === 'Enter') this.finish.resolve({ kind: 'setup', state: this.state });
+    else if (e.key === 'Escape') this.finish.resolve({ kind: 'cancel' });
+    else return false;
+    return true;
   }
 
   /** GetIndString(id, index) with the C remake's ViewString fallback. */

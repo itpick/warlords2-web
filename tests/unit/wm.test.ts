@@ -1,0 +1,72 @@
+import { describe, expect, test } from 'vitest';
+import { WindowManager, type Win, type Layer } from '../../src/ui/wm';
+import { rect, type Rect } from '../../src/gfx/bitmap';
+import { ev, kev } from '../util/events';
+
+function win(name: string, layer: Layer, r: Rect, log: string[], text = false): Win {
+  return {
+    name, layer, frame: () => r,
+    draw: (_p, active) => log.push(`draw ${name}${active ? '*' : ''}`),
+    mouseDown: e => log.push(`down ${name} ${e.x},${e.y}`),
+    mouseMove: (e, down) => log.push(`move ${name} ${e.x},${e.y}${down ? ' drag' : ''}`),
+    mouseUp: e => log.push(`up ${name} ${e.x},${e.y}`),
+    key: e => (log.push(`key ${name} ${e.key}`), true),
+    takesText: () => text,
+  };
+}
+const fakePort = { origin: { x: 0, y: 0 }, clip: null } as never;
+
+describe('WindowManager', () => {
+  test('draw order: documents, floating, modals; active = top modal else front document', () => {
+    const log: string[] = [], wm = new WindowManager();
+    const map = win('map', 'document', rect(0, 20, 800, 768), log);
+    const over = win('over', 'floating', rect(800, 20, 1024, 350), log);
+    wm.add(over); wm.add(map);
+    wm.draw(fakePort);
+    expect(log).toEqual(['draw map*', 'draw over*']);
+    log.length = 0;
+    const dlg = win('dlg', 'modal', rect(300, 300, 500, 400), log);
+    wm.add(dlg);
+    wm.draw(fakePort);
+    expect(log).toEqual(['draw map', 'draw over', 'draw dlg*']);
+    expect(wm.active()).toBe(dlg);
+  });
+  test('a drag stays with the window it began in; release goes there too', () => {
+    const log: string[] = [], wm = new WindowManager();
+    wm.add(win('map', 'document', rect(0, 20, 800, 768), log));
+    wm.add(win('over', 'floating', rect(800, 20, 1024, 350), log));
+    wm.mouseDown(ev(100, 100)); wm.mouseMove(ev(900, 100)); wm.mouseUp(ev(900, 100));
+    expect(log).toEqual(['down map 100,100', 'move map 900,100 drag', 'up map 900,100']);
+  });
+  test('hover moves go to the window under the mouse', () => {
+    const log: string[] = [], wm = new WindowManager();
+    wm.add(win('map', 'document', rect(0, 20, 800, 768), log));
+    wm.mouseMove(ev(10, 30));
+    expect(log).toEqual(['move map 10,30']);
+  });
+  test('with a modal up, a press outside it beeps and reaches nobody', () => {
+    const log: string[] = [], wm = new WindowManager();
+    wm.add(win('map', 'document', rect(0, 20, 800, 768), log));
+    wm.add(win('dlg', 'modal', rect(300, 300, 500, 400), log));
+    expect(wm.mouseDown(ev(10, 30))).toBe('beep');
+    expect(log).toEqual([]);
+  });
+  test('keys go to the active window; takesText follows it', () => {
+    const log: string[] = [], wm = new WindowManager();
+    wm.add(win('map', 'document', rect(0, 20, 800, 768), log));
+    expect(wm.takesText()).toBe(false);
+    wm.add(win('hero', 'modal', rect(300, 300, 500, 400), log, true));
+    wm.key(kev('f'));
+    expect(log).toEqual(['key hero f']);
+    expect(wm.takesText()).toBe(true);
+  });
+  test('run() adds the window and removes it when done settles', async () => {
+    const log: string[] = [], wm = new WindowManager();
+    let finish!: (v: number) => void;
+    const p = wm.run(win('dlg', 'modal', rect(0, 0, 10, 10), log), new Promise<number>(r => { finish = r; }));
+    expect(wm.topModal()?.name).toBe('dlg');
+    finish(7);
+    expect(await p).toBe(7);
+    expect(wm.topModal()).toBe(null);
+  });
+});

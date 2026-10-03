@@ -4,6 +4,7 @@ import { present } from '../../src/gfx/present';
 import { displayLut } from '../../src/gfx/clut';
 import { testAssets } from '../util/harness';
 import { speedFor } from '../../src/ui/speed';
+import { ev, kev } from '../util/events';
 
 const tick = () => new Promise(r => setTimeout(r, 0));
 
@@ -26,18 +27,18 @@ test('the app boots to the drawn picker, menus 3-8 disabled', async () => {
 
 test('one Enter press on the picker does not also finish Game Setup', async () => {
   const app = boot();
-  app.key('Enter', { repeat: false });
+  app.key(kev('Enter', {}, false));
   await tick();
   expect(app.screenName).toBe('setup');
   // the same key held down: auto-repeats reach only the current screen, which ignores them
-  app.key('Enter', { repeat: true });
+  app.key(kev('Enter', {}, true));
   app.render();
-  app.key('Enter', { repeat: true });
+  app.key(kev('Enter', {}, true));
   await tick();
   expect(app.screenName).toBe('setup');
   expect(app.drawnName).toBe('setup');
   // a fresh press once Setup is up begins the game
-  app.key('Enter', { repeat: false });
+  app.key(kev('Enter', {}, false));
   await tick();
   expect(app.screenName).toBe('placeholder');
 });
@@ -46,11 +47,11 @@ test('setup is created for the chosen scenario index', async () => {
   const app = boot();
   const isles = testAssets().scenarios.findIndex(s => s.name === 'Isles of Sorcery');
   app.selectScenario('Isles of Sorcery');
-  app.key('Enter');
+  app.key(kev('Enter'));
   await tick();
   app.render();
   expect(app.setup?.scenario).toBe(isles);
-  app.key('Enter');
+  app.key(kev('Enter'));
   await tick();
   app.render();
   expect(app.drawnName).toBe('placeholder');
@@ -58,12 +59,12 @@ test('setup is created for the chosen scenario index', async () => {
 
 test('Use Random Map reaches the placeholder; Escape in Setup goes back to the picker', async () => {
   const app = boot();
-  app.mouseDown(271 + 100, 213 + 300);   // 'Rand' (15,292)-(187,312) in the picker window
+  app.mouseDown(ev(271 + 100, 213 + 300));   // 'Rand' (15,292)-(187,312) in the picker window
   await tick();
   expect(app.screenName).toBe('placeholder');
   const b = boot();
-  b.key('Enter'); await tick(); b.render();
-  b.key('Escape'); await tick();
+  b.key(kev('Enter')); await tick(); b.render();
+  b.key(kev('Escape')); await tick();
   expect(b.screenName).toBe('picker');
 });
 
