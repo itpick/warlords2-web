@@ -6,6 +6,7 @@ import { MemorySaveStore } from '../../src/ui/saves';
 import { GameFlow } from '../../src/ui/game/flow';
 import { commandEnabled } from '../../src/ui/game/menus';
 import { AskWindow } from '../../src/ui/game/askwin';
+import { LoadWindow } from '../../src/ui/game/loadwin';
 import { NO_MODS } from '../../src/ui/events';
 import { cityNamed, heroAt } from '../util/game';
 import { gameScreen } from '../util/gamescreen';
@@ -59,13 +60,13 @@ function makeFiles(opts: {
 }
 
 describe('MemorySaveStore', () => {
-  test('starts empty; write then list and read', () => {
+  test('starts empty; write then list and read', async () => {
     const store = new MemorySaveStore();
-    expect(store.list()).toEqual([]);
-    store.write('alpha', '{"v":1}');
-    expect(store.list()).toEqual(['alpha']);
-    expect(store.read('alpha')).toBe('{"v":1}');
-    expect(store.read('missing')).toBeUndefined();
+    expect(await store.list()).toEqual([]);
+    await store.write('alpha', '{"v":1}');
+    expect(await store.list()).toEqual(['alpha']);
+    expect(await store.read('alpha')).toBe('{"v":1}');
+    expect(await store.read('missing')).toBeUndefined();
   });
 });
 
@@ -80,7 +81,7 @@ describe('Files: Save, Save As, Open, Revert', () => {
     expect((ask as AskWindow).field).not.toBeNull();
     clickLocal(ask as AskWindow, 180, 180); // Cancel / No
     await expect(p).resolves.toBe(false);
-    expect(store.list()).toEqual([]);
+    expect(await store.list()).toEqual([]);
     expect(getName()).toBeNull();
 
     const p2 = files.save(false);
@@ -89,10 +90,10 @@ describe('Files: Save, Save As, Open, Revert', () => {
     ask2.field!.text = 'myre1';
     clickLocal(ask2, 280, 180); // OK / Yes
     await expect(p2).resolves.toBe(true);
-    expect(store.list()).toEqual(['myre1']);
+    expect(await store.list()).toEqual(['myre1']);
     expect(getName()).toBe('myre1');
     expect(g.ctl.saveName).toBe('myre1');
-    const back = decodeSave(store.read('myre1')!, w);
+    const back = decodeSave((await store.read('myre1'))!, w);
     expect(back.rng).toBe(g.ctl.state.rng);
     expect(back.pathCache.every(e => e.state === 0)).toBe(true);
   });
@@ -101,12 +102,12 @@ describe('Files: Save, Save As, Open, Revert', () => {
     const { s, w } = occupied();
     const store = new MemorySaveStore();
     const { g, files } = makeFiles({ s, w, store, name: 'slot' });
-    store.write('slot', 'stale');
+    await store.write('slot', 'stale');
     const ok = await files.save(false);
     expect(ok).toBe(true);
     expect(g.wm.topModal()).toBeNull();
-    expect(store.read('slot')).not.toBe('stale');
-    expect(decodeSave(store.read('slot')!, w).rng).toBe(g.ctl.state.rng);
+    expect(await store.read('slot')).not.toBe('stale');
+    expect(decodeSave((await store.read('slot'))!, w).rng).toBe(g.ctl.state.rng);
   });
 
   test('Save while a decision is up does not write', async () => {
@@ -116,7 +117,7 @@ describe('Files: Save, Save As, Open, Revert', () => {
     const { g, files, store, getName } = makeFiles({ s: fought, w: r.w });
     const ok = await files.save(true);
     expect(ok).toBe(false);
-    expect(store.list()).toEqual([]);
+    expect(await store.list()).toEqual([]);
     expect(getName()).toBeNull();
     expect(g.wm.topModal()).toBeNull();
   });
@@ -165,7 +166,7 @@ describe('Files: Save, Save As, Open, Revert', () => {
     const ask = g.wm.topModal() as AskWindow;
     clickLocal(ask, 180, 180); // Cancel
     await p;
-    expect(store.list()).toEqual([]);
+    expect(await store.list()).toEqual([]);
     expect(g.ctl.state.turn).toBe(turn0);
     expect(getName()).toBeNull();
 
@@ -178,18 +179,18 @@ describe('Files: Save, Save As, Open, Revert', () => {
     g2.ctl.controlsLive = true;
     await f2.saveAndEndTurn();
     expect(ended).toBe(true);
-    expect(st2.read('end')).toBeTruthy();
-    expect(decodeSave(st2.read('end')!, w2).pathCache.every(e => e.state === 0)).toBe(true);
+    expect(await st2.read('end')).toBeTruthy();
+    expect(decodeSave((await st2.read('end'))!, w2).pathCache.every(e => e.state === 0)).toBe(true);
     expect(g2.ctl.saveName).toBe('end');
   });
 
   test('Open loads the name the picker returns', async () => {
     const { s, w } = occupied();
     const store = new MemorySaveStore();
-    store.write('a', encodeSave(s));
+    await store.write('a', encodeSave(s));
     const s2 = structuredClone(s);
     s2.players[0]!.gold += 50;
-    store.write('b', encodeSave(s2));
+    await store.write('b', encodeSave(s2));
     let pick: string | null = 'b';
     const { g, files } = makeFiles({
       s, w, store,
@@ -235,3 +236,54 @@ describe('commandEnabled: file commands', () => {
   });
 });
 
+describe('LoadWindow', () => {
+  test('lists names; OK returns the selection; Cancel and empty OK return null', async () => {
+    const { w, s } = occupied();
+    const g = gameScreen(w, s, 'map_t1_full.png');
+    const lw = new LoadWindow(['alpha', 'beta'], 'Load Game');
+    expect(lw.content.right - lw.content.left).toBe(334);
+    expect(lw.content.bottom - lw.content.top).toBe(214);
+    g.wm.add(lw);
+    g.port.debugText = [];
+    g.draw();
+    expect(g.port.debugText!.map(t => t.s)).toContain('Load Game');
+    expect(lw.names).toEqual(['alpha', 'beta']);
+
+    // Cancel
+    const c1 = new LoadWindow(['alpha', 'beta']);
+    const p1 = c1.closed;
+    c1.mouseDown!({ x: c1.content.left + 180, y: c1.content.top + 180, mods: NO_MODS, when: 1 });
+    await expect(p1).resolves.toBeNull();
+
+    // OK with nothing selected
+    const c2 = new LoadWindow(['alpha', 'beta']);
+    const p2 = c2.closed;
+    c2.mouseDown!({ x: c2.content.left + 280, y: c2.content.top + 180, mods: NO_MODS, when: 1 });
+    await expect(p2).resolves.toBeNull();
+
+    // click second row then OK
+    const c3 = new LoadWindow(['alpha', 'beta']);
+    const p3 = c3.closed;
+    // LIST top 55, row 1 at 55+18=73
+    c3.mouseDown!({ x: c3.content.left + 40, y: c3.content.top + 55 + 18 + 4, mods: NO_MODS, when: 1 });
+    expect(c3.selected).toBe(1);
+    c3.mouseDown!({ x: c3.content.left + 280, y: c3.content.top + 180, mods: NO_MODS, when: 2 });
+    await expect(p3).resolves.toBe('beta');
+  });
+});
+
+describe('exportText and importText', () => {
+  test('export is encodeSave of the current state; import loads with no slot', async () => {
+    const { s, w } = occupied();
+    const { g, files, getName } = makeFiles({ s, w, name: 'kept' });
+    const text = files.exportText();
+    expect(decodeSave(text, w).rng).toBe(g.ctl.state.rng);
+    const gold0 = g.ctl.state.players[0]!.gold;
+    g.ctl.state.players[0]!.gold = gold0 + 7;
+    await files.importText(text);
+    expect(g.ctl.state.players[0]!.gold).toBe(gold0);
+    expect(getName()).toBeNull();
+    expect(g.ctl.saveName).toBeNull();
+    expect(g.ctl.selection).toBeNull();
+  });
+});

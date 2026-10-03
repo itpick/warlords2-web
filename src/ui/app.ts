@@ -106,7 +106,7 @@ export class App {
         this.saveName = n;
         if (this.game) this.game.ctl.saveName = n;
       },
-      pickOpen: opts.pickOpen ?? (async () => null),
+      pickOpen: opts.pickOpen,
     });
   }
 

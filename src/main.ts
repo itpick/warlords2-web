@@ -4,6 +4,7 @@ import { loadAssets } from './data/assets';
 import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
 import { App, fitScale, toGame, SCREEN_W, SCREEN_H } from './ui/app';
+import { IdbSaveStore } from './idbstore';
 import { speed } from './ui/speed';
 import type { Mods, MouseEv } from './ui/events';
 
@@ -36,7 +37,10 @@ async function boot() {
   const assets = await loadAssets(`${import.meta.env.BASE_URL}assets`);
   // ?seed=N pins the game's seed (development builds only); otherwise the clock (App.macSeed)
   const seedParam = import.meta.env.DEV ? params.get('seed') : null;
-  const app = new App(assets, seedParam !== null && /^\d+$/.test(seedParam) ? { seed: Number(seedParam) & 0x7fffffff } : {});
+  const app = new App(assets, {
+    store: new IdbSaveStore(),
+    ...(seedParam !== null && /^\d+$/.test(seedParam) ? { seed: Number(seedParam) & 0x7fffffff } : {}),
+  });
   const lut = displayLut();
   const frame = () => { app.render(); present(app.port, ctx, lut); };
   let pending = false;
@@ -107,17 +111,36 @@ async function boot() {
     if (used || ['Enter', 'Escape', 'Tab', ' ', 'Backspace'].includes(e.key) || e.key.startsWith('Arrow')) e.preventDefault();
   });
 
+  // Hidden .w2save file input (import); not a menu item.
+  const fileIn = document.createElement('input');
+  fileIn.type = 'file';
+  fileIn.accept = '.w2save,application/json,text/plain';
+  fileIn.style.display = 'none';
+  document.body.appendChild(fileIn);
+  fileIn.addEventListener('change', () => {
+    const f = fileIn.files?.[0];
+    fileIn.value = '';
+    if (!f) return;
+    void f.text().then(text => app.files.importText(text).then(() => frame()).catch(showError));
+  });
+
   if (import.meta.env.DEV) {
     // test hooks (development builds only): the last drawn screen, picker selection, the game's
-    // phase, whether the flow waits for the player (true outside a game: M2 preflight P25), seed
+    // phase, whether the flow waits for the player (true outside a game: M2 preflight P25), seed,
+    // save export/import, and RNG
     (window as unknown as { __wl: unknown }).__wl = {
       get screen() { return app.drawnName; },
       get phase() { return app.game?.ctl.phase ?? null; },
       get idle() { return app.game?.flow.idle ?? true; },
       get seed() { return app.seed; },
+      get rng() { return app.game?.ctl.state.rng ?? null; },
+      get rngCalls() { return app.game?.ctl.state.rngCalls ?? null; },
       speed: speed(),
       get selected() { return app.selectedScenarioName(); },
       selectScenario(name: string) { app.selectScenario(name); frame(); },
+      exportSave() { return app.files.exportText(); },
+      importSave(text: string) { return app.files.importText(text).then(() => frame()); },
+      openSaveFile() { fileIn.click(); },
     };
   }
   console.info(`Warlords II: speed ${speed()}`);

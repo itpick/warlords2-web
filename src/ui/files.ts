@@ -1,10 +1,11 @@
-// File menu flows: Open 20, Save 30, Save As 32, Revert 34, Save and End Turn 1907. The name
-// window and the Revert question are AskWindow (Views 3400 / 3410). Open uses pickOpen until
-// Task 14's Load Game window.
+// File menu flows: Open 20, Save 30, Save As 32, Revert 34, Save and End Turn 1907; plus
+// exportText / importText (not menu items). The name window and the Revert question are
+// AskWindow; Open uses the Load Game window (or a test-supplied pickOpen).
 import type { Assets } from '../data/assets';
 import { capitalXY } from '../engine/armies';
 import { encodeSave, decodeSave } from '../engine/save';
 import { AskWindow } from './game/askwin';
+import { LoadWindow } from './game/loadwin';
 import type { GameController } from './game/controller';
 import type { GameFlow } from './game/flow';
 import type { WindowManager } from './wm';
@@ -20,7 +21,8 @@ export type FilesDeps = {
   getFlow: () => GameFlow | null;
   getName: () => string | null;
   setName: (n: string | null) => void;
-  pickOpen: PickOpen;
+  /** Override Open's picker (unit tests). Default: the Load Game window. */
+  pickOpen?: PickOpen;
 };
 
 export class Files {
@@ -58,10 +60,10 @@ export class Files {
     return this.writeSlot(ctl, name);
   }
 
-  private writeSlot(ctl: GameController, name: string): boolean {
+  private async writeSlot(ctl: GameController, name: string): Promise<boolean> {
     try {
       ctl.send({ type: 'save' });
-      this.d.store.write(name, encodeSave(ctl.state));
+      await this.d.store.write(name, encodeSave(ctl.state));
       this.d.setName(name);
       ctl.saveName = name;
       ctl.onChange();
@@ -82,15 +84,22 @@ export class Files {
     return t.length > 0 ? t : null;
   }
 
+  private async pickOpen(names: string[]): Promise<string | null> {
+    if (this.d.pickOpen) return this.d.pickOpen(names);
+    const title = this.d.a.dat[319] ?? 'Load Game';
+    const lw = new LoadWindow(names, title);
+    return this.d.wm.run(lw, lw.closed);
+  }
+
   async open(): Promise<void> {
-    const names = this.d.store.list();
-    const chosen = await this.d.pickOpen(names);
+    const names = await this.d.store.list();
+    const chosen = await this.pickOpen(names);
     if (chosen === null) return;
     await this.loadName(chosen);
   }
 
   async loadName(name: string): Promise<void> {
-    const text = this.d.store.read(name);
+    const text = await this.d.store.read(name);
     if (text === undefined) return;
     await this.applyLoaded(text, name);
   }
@@ -131,5 +140,17 @@ export class Files {
     const ok = await this.save(false);
     if (!ok) return;
     await flow.endTurn();
+  }
+
+  /** encodeSave of the current state (no path-cache clear; not a menu command). */
+  exportText(): string {
+    const ctl = this.d.getCtl();
+    if (!ctl) throw new Error('export: no game');
+    return encodeSave(ctl.state);
+  }
+
+  /** Load from a .w2save string with no store slot. */
+  async importText(text: string): Promise<void> {
+    await this.applyLoaded(text, null);
   }
 }
