@@ -31,8 +31,10 @@ const onMap = (a: Army) => a.types[0] !== EMPTY && a.x >= 0 && a.y >= 0 && a.x <
 /** The map, clipped to the 776x710 view, in screen coordinates via the port origin. */
 export function drawMapView(p: Port, ctl: GameController): void {
   const s = ctl.state, w = ctl.w, sc = w.scenario, v = ctl.view;
+  const savedOrigin = p.origin, savedClip = p.clip;
   p.origin = { x: MAP_CONTENT.left, y: MAP_CONTENT.top };
   p.clip = rect(0, 0, MAP_VIEW_W, MAP_VIEW_H);
+  const parity = (v.x + v.y) & 1;   // view-local -> map pixel parity (ghost checkerboard)
   p.foreIndex(0xff); p.backIndex(0);   // the GWorld starts black on white (main.c:8470)
   const vx = Math.trunc(v.x / TILE), vy = Math.trunc(v.y / TILE);
   const tilesWide = Math.trunc(MAP_VIEW_W / TILE) + 2, tilesHigh = Math.trunc(MAP_VIEW_H / TILE) + 2;
@@ -157,7 +159,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
     p.rgbForeColor(0, 0, 0);
     pv.steps.forEach((st, k) => {
       const d = at(st.x, st.y);
-      if (k === pv.steps.length - 1) { drawArmyGhost(p, sel.owner, sel.sprite, d.x + 8, d.y + 7); return; }
+      if (k === pv.steps.length - 1) { drawArmyGhost(p, sel.owner, sel.sprite, d.x + 8, d.y + 7, parity); return; }
       const art = (pv.cum[k] ?? 0) <= sel.mp ? PATH_RING : PATH_RING_CROSSED;
       art.forEach((row, j) => { for (let q = 0; q < 14; q++) if (row[q] === '#') p.paintRect(rect(d.x + 17 + q, d.y + 13 + j, d.x + 18 + q, d.y + 14 + j)); });
     });
@@ -176,11 +178,11 @@ export function drawMapView(p: Port, ctl: GameController): void {
     // a pending order's destination without a preview: the ghost alone (main.c:9380)
     if (sel.orders !== 0 && !(pv && pv.steps.length > 0) && (sel.dest.x !== sel.x || sel.dest.y !== sel.y)) {
       const g = at(sel.dest.x, sel.dest.y);
-      if (visible(g.x, g.y)) drawArmyGhost(p, sel.owner, sel.sprite, g.x + 8, g.y + 7);
+      if (visible(g.x, g.y)) drawArmyGhost(p, sel.owner, sel.sprite, g.x + 8, g.y + 7, parity);
     }
   }
   p.foreIndex(0xff);
-  p.origin = { x: 0, y: 0 }; p.clip = null;
+  p.origin = savedOrigin; p.clip = savedClip;
 }
 
 /** main.c:9749 TTurnView: a white strip with a black top line, "Turn N" in Chicago 12 and the
@@ -189,6 +191,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
 export function drawTurnStrip(p: Port, ctl: GameController): void {
   const s = ctl.state;
   const W = MAP_CONTENT.right - MAP_CONTENT.left, H = MAP_CONTENT.bottom - MAP_CONTENT.top;
+  const savedOrigin = p.origin, savedClip = p.clip;
   p.origin = { x: MAP_CONTENT.left, y: MAP_CONTENT.top };
   p.clip = rect(0, 0, W, H);
   const top = H - SCROLLBAR;
@@ -210,7 +213,7 @@ export function drawTurnStrip(p: Port, ctl: GameController): void {
     slot++;
   }
   p.rgbForeColor(0, 0, 0);
-  p.origin = { x: 0, y: 0 }; p.clip = null;
+  p.origin = savedOrigin; p.clip = savedClip;
 }
 
 export class MapWindow implements Win {

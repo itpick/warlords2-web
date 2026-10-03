@@ -60,8 +60,11 @@ export function drawArmySprite(p: Port, a: Assets, owner: number, sprite: number
 }
 
 /** main.c DrawArmyGhostAt (a pending order's destination): black stays black, every other sprite
- *  pixel is white on a checkerboard ((x+i+y+j) even), the rest see-through. */
-export function drawArmyGhost(p: Port, owner: number, sprite: number, x: number, y: number): void {
+ *  pixel is white on a checkerboard ((x+i+y+j) even), the rest see-through. main.c draws the map
+ *  with SetOrigin(sViewPixX, sViewPixY) (main.c:8479), so the parity is that of MAP pixels:
+ *  `parity` is the offset from the caller's coordinates to map coordinates, mod 2
+ *  ((view.x + view.y) & 1 for the map view). */
+export function drawArmyGhost(p: Port, owner: number, sprite: number, x: number, y: number, parity = 0): void {
   const id = armySheet(owner), b = p.pictures(id), key = sheetKeyRgb(id, b), s = spriteSrc(sprite);
   const black = p.clut.color2Index([0, 0, 0]), white = p.clut.color2Index([255, 255, 255]);
   for (let j = 0; j < 29; j++) for (let i = 0; i < 32; i++) {
@@ -69,7 +72,7 @@ export function drawArmyGhost(p: Port, owner: number, sprite: number, x: number,
     const r = b.rgba[o]!, g = b.rgba[o + 1]!, bl = b.rgba[o + 2]!;
     if (r === key[0] && g === key[1] && bl === key[2]) continue;
     if ((r | g | bl) < 0x10) p.setCPixel(x + i, y + j, black);   // 16-bit (r|g|b) < 0x1000
-    else if (((x + i + y + j) & 1) === 0) p.setCPixel(x + i, y + j, white);
+    else if (((x + i + y + j + parity) & 1) === 0) p.setCPixel(x + i, y + j, white);
   }
 }
 
