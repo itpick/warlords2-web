@@ -134,7 +134,7 @@ export function plotCIconState(p: Port, id: number, left: number, top: number, e
 }
 
 /** main.c DrawT3DIconButton: bevel (or the disabled face) with the cicn centred. */
-function drawT3DIconButton(p: Port, r: Rect, icon: number, enabled: boolean): void {
+export function drawT3DIconButton(p: Port, r: Rect, icon: number, enabled: boolean): void {
   if (enabled) {
     drawT3DBevel(p, r);
     // the icon buttons' bevel has one more white pixel at (L+3, T+3), measured on every enabled
