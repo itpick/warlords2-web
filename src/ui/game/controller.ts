@@ -11,6 +11,7 @@ import type { StackSlot } from '../../engine/stack';
 import type { WindowManager } from '../wm';
 import { MAP_CONTENT, MAP_VIEW_H, MAP_VIEW_W } from './layout';
 import { MapWindow } from './mapwin';
+import { OverviewWindow } from './overview';
 
 export type Phase = 'play' | 'banner' | 'hero' | 'city' | 'ai' | 'busy';
 export type Selection = { lead: number; slots: StackSlot[] };
@@ -98,7 +99,9 @@ export class GameController {
   }
 }
 
-/** The game's windows (main.c:35700-35790): the map document; Tasks 12-13 add the floaters. */
+/** The game's windows (main.c:35700-35790): the map document and the overview floater;
+ *  Task 13 adds the control and info floaters. */
 export function openGameWindows(wm: WindowManager, ctl: GameController): void {
   wm.add(new MapWindow(ctl));
+  wm.add(new OverviewWindow(ctl));
 }

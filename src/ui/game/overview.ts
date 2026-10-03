@@ -1,0 +1,146 @@
+// The overview ("Stategy Map" floating window, TOverviewView): the whole map at 2 px per tile.
+// buildOverviewBase transliterates main.c BuildOverviewBase (PPC FUN_10063af8: the base is built
+// once per map, CODE_128 only copies it and draws the overlays); drawOverview transliterates
+// main.c DrawOverviewTo. Not ported: the remake's army dots (gated off: the original shows no
+// army markers), its selected-army crosshair and its fog on the overview (unverified; without
+// Hidden Map every tile is known anyway).
+import type { Assets } from '../../data/assets';
+import type { World } from '../../data/world';
+import { MAP_H, MAP_W, tileIndex } from '../../data/scenario';
+import { Clut } from '../../gfx/clut';
+import type { Port } from '../../gfx/port';
+import { rect, type Rect } from '../../gfx/bitmap';
+import { drawFloatWindow, floatFrame } from '../../gfx/chrome';
+import { drawKeyed } from '../../gfx/sprites';
+import { dice, type RngState } from '../../engine/rng';
+import type { Win } from '../wm';
+import type { GameController } from './controller';
+import { MAP_VIEW_H, MAP_VIEW_W, OVERVIEW } from './layout';
+
+export const OV_W = MAP_W * 2, OV_H = MAP_H * 2;   // 224 x 312
+/** The QuickDraw randSeed when the reference run rolled its hill pool (main.c BuildOverviewBase
+ *  comment). The original rolls the pool from the live randSeed, so the speckle varies between
+ *  its runs; the replica uses the reference run's pool, which the C remake validated on Erythea. */
+export const HILL_POOL_SEED = 0x2aa0d649;
+const WATER = 5, PLACEHOLDER = 15, WHITE = 0;          // pltt 1000 indices
+const HILL_FIRST = 80, HILL_LAST = 95;                 // hill/mountain tile indices
+
+/** True for tiles whose overview pixels come from the hill pool (no road, tile index 80..95). */
+export function isHillTile(w: World, x: number, y: number): boolean {
+  const idx = tileIndex(w.scenario, x, y);
+  return (w.scenario.roads[y * MAP_W + x]! & 0x1f) === 0 && idx >= HILL_FIRST && idx <= HILL_LAST;
+}
+
+/** main.c BuildOverviewBase / PPC FUN_10063af8: 224x312 pltt 1000 indices. PICT 1012 (the ocean
+ *  gradient) under, then each tile's four quadrant pixels (TL, TR, BL, BR) from MAPCOLOR
+ *  (DAT 30020): road tiles `[1120 + q*20 + rd-1]`, others `[q*256 + idx]`; values < 16 remap
+ *  through the little-endian short at `[1024 + col*2]`; non-road water (5) keeps the gradient;
+ *  15 (an explicit magenta placeholder in pltt 1000) shows as device entry 0, white. Hill and
+ *  mountain tiles take 256 x Dice(1,3,1) pool values in order; the 4th read can land one past the
+ *  pool (0, white). */
+export function buildOverviewBase(a: Assets, w: World): Uint8Array {
+  const out = new Uint8Array(OV_W * OV_H);
+  const clut = new Clut(a.pal), ocean = a.pict(1012);
+  for (let y = 0; y < OV_H; y++) for (let x = 0; x < OV_W; x++) {
+    const o = (y * ocean.width + x) * 4;
+    out[y * OV_W + x] = clut.color2Index([ocean.rgba[o]!, ocean.rgba[o + 1]!, ocean.rgba[o + 2]!]);
+  }
+  const rs: RngState = { rng: HILL_POOL_SEED, rngCalls: 0 };
+  const pool = new Uint8Array(257);
+  for (let i = 0; i < 256; i++) pool[i] = dice(rs, 1, 3, 1);
+  const mc = w.mapColor, sc = w.scenario;
+  let c = 0;
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const rd = sc.roads[y * MAP_W + x]! & 0x1f;
+    const idx = rd ? rd - 1 : tileIndex(sc, x, y);
+    const hill = !rd && idx >= HILL_FIRST && idx <= HILL_LAST;
+    for (let q = 0; q < 4; q++) {
+      let col: number;
+      if (hill) col = pool[c + q + 1]!;
+      else {
+        col = rd ? mc[1120 + q * 20 + idx]! : mc[q * 256 + idx]!;
+        if (col < 16) col = mc[1024 + col * 2]!;   // little-endian shorts: the low byte
+        if (!rd && col === WATER) continue;
+        if (col === PLACEHOLDER) col = WHITE;
+      }
+      out[(y * 2 + (q >> 1)) * OV_W + x * 2 + (q & 1)] = col;
+    }
+    if (hill && (c += 4) > 255) c = 0;
+  }
+  return out;
+}
+
+const baseCache = new WeakMap<World, Uint8Array>();
+/** The base for a world, built once (it never changes in M2; razing is milestone 3). */
+function overviewBase(a: Assets, w: World): Uint8Array {
+  let b = baseCache.get(w);
+  if (!b) { b = buildOverviewBase(a, w); baseCache.set(w, b); }
+  return b;
+}
+
+export type OverviewMode = 'window' | 'dialog' | 'cityPane';
+
+/** main.c DrawOverviewTo at (left, top): the base (srcCopy), then by mode
+ *  - window (kOvFrame | kOvOverlays): city shields, ruins, the viewport frame;
+ *  - dialog (kOvOverlays: hero offer, city Info/Build): shields and ruins;
+ *  - cityPane (flags 0: city Production/Vectoring): the 10x10 selection shield on each of the
+ *    current side's cities (main.c ShowCityWindow after DrawOverviewTo). */
+export function drawOverview(p: Port, ctl: GameController, left: number, top: number, mode: OverviewMode): void {
+  const s = ctl.state, base = overviewBase(ctl.a, ctl.w);
+  for (let y = 0; y < OV_H; y++) for (let x = 0; x < OV_W; x++) p.setCPixel(left + x, top + y, base[y * OV_W + x]!);
+  const onMap = (x: number, y: number) => x >= 0 && x < MAP_W && y >= 0 && y < MAP_H;
+  const white = p.clut.color2Index([255, 255, 255]);
+
+  if (mode === 'cityPane') {
+    // main.c DrawMinimapSelectionShield: PICT 30010 (96,94)-(106,104), mode 36, at (2x-2, 2y-1)
+    for (let i = 0; i < s.cities.length; i++) {
+      const c = s.cities[i]!;
+      if (c.sType >= 2 || c.owner !== s.current || !onMap(c.x, c.y)) continue;
+      const dx = left + c.x * 2 - 2, dy = top + c.y * 2 - 1;
+      drawKeyed(p, 30010, rect(96, 94, 106, 104), rect(dx, dy, dx + 10, dy + 10));
+    }
+    return;
+  }
+
+  // ruins and temples: 2x2 white at (2x, 2y); then the city shields over them (PICT 30010,
+  // mode 36: side p (p*16+7, 86) 8x8, neutral (131,54); CODE_128 FUN_00000d96: 8x8 at (2x-1, 2y-1)).
+  // Shields over ruins is measured on map_t1_full.png: Old Marspray's ruin is hidden under a
+  // neutral shield, Morphius' Tomb and Grimhold lose a corner to one.
+  p.foreIndex(white);
+  for (const c of s.cities)
+    if (c.sType >= 2 && onMap(c.x, c.y)) p.paintRect(rect(left + c.x * 2, top + c.y * 2, left + c.x * 2 + 2, top + c.y * 2 + 2));
+  for (const c of s.cities) {
+    if (c.sType >= 2 || !onMap(c.x, c.y)) continue;
+    const src: Rect = c.owner >= 0 && c.owner < 8 ? rect(c.owner * 16 + 7, 86, c.owner * 16 + 15, 94) : rect(131, 54, 139, 62);
+    const dx = left + c.x * 2 - 1, dy = top + c.y * 2 - 1;
+    drawKeyed(p, 30010, src, rect(dx, dy, dx + 8, dy + 8));
+  }
+
+  if (mode === 'window') {
+    // the viewport: a 2-px white frame of (px/20, py/20, (px+W+19)/20+1, (py+H+19)/20+1) inset -2
+    // (the window's port clips it to the content)
+    const v = ctl.view, savedClip = p.clip;
+    p.clip = rect(left, top, left + OV_W, top + OV_H);
+    const vr = rect(left + Math.trunc(v.x / 20) - 2, top + Math.trunc(v.y / 20) - 2,
+      left + Math.trunc((v.x + MAP_VIEW_W + 19) / 20) + 1 + 2, top + Math.trunc((v.y + MAP_VIEW_H + 19) / 20) + 1 + 2);
+    p.foreIndex(white);
+    p.penSize(2, 2);
+    p.frameRect(vr);
+    p.penSize(1, 1);
+    p.clip = savedClip;
+  }
+  p.foreIndex(0xff);
+}
+
+/** The overview floater (main.c:35700 sOverviewWindow, "Stategy Map"). */
+export class OverviewWindow implements Win {
+  readonly name = 'overview';
+  readonly layer = 'floating' as const;
+  constructor(readonly ctl: GameController) {}
+  frame(): Rect { return floatFrame(OVERVIEW); }
+  draw(p: Port, active: boolean): void {
+    void active;
+    drawFloatWindow(p, OVERVIEW, true);   // the floaters always look active in M2
+    drawOverview(p, this.ctl, OVERVIEW.left, OVERVIEW.top, 'window');
+  }
+}
