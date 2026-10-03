@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiStep0, aiTypeFlag, initAIBlock } from '../../src/engine/ai';
+import { aiStep0, aiTypeFlag, blankAIOrig, ensureAIOrig, initAIBlock } from '../../src/engine/ai';
 import { terrainAt } from '../../src/engine/terrain';
 import { aiDist } from '../../src/engine/move';
 import { S } from '../../src/data/units';
@@ -220,5 +220,44 @@ test('step 0 clears the self diplomacy nibble and resets roles 13 and 11', () =>
   t.ai[1]!.role[mine] = 5;
   aiStep0(t, w, 1);
   expect(t.ai[1]!.role[mine]).toBe(5);          // quick+hidden only rewrites on turns 1 and 2
+});
+
+test('the original owner of each city is taken once, on the first computer turn, and rolls nothing', () => {
+  const { w, s } = turn1();
+  expect(s.aiOrigValid).toBe(false);
+  expect(s.aiOrig).toEqual(blankAIOrig());
+  const t = structuredClone(s);
+  const calls = t.rngCalls;
+  ensureAIOrig(t, w);
+  expect(t.rngCalls).toBe(calls);
+  expect(t.aiOrigValid).toBe(true);
+  expect(t.aiOrig).toHaveLength(140);
+  for (let ci = 0; ci < 140; ci++) {
+    const c = t.cities[ci];
+    const real = ci < t.cityCount && !!c && c.sType < 2 && terrainAt(t, w, c.x, c.y) === 10;
+    const want = real && c!.owner >= 0 && c!.owner < 8 ? c!.owner : 0x0f;
+    expect(t.aiOrig[ci]).toBe(want);
+  }
+  const mine = t.aiOrig.findIndex(o => o === 1);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  t.cities[mine]!.owner = 4;          // the map may change; the snapshot may not
+  t.aiOrig[mine] = 3;
+  ensureAIOrig(t, w);
+  expect(t.aiOrig[mine]).toBe(3);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.aiOrigValid).toBe(true);
+  expect(played.aiOrig[mine]).toBe(s.cities[mine]!.owner);
+  played.cities[mine]!.owner = 4;
+  const again = apply(played, { type: 'endTurn' }, w).state;
+  expect(again.aiOrig[mine]).toBe(played.aiOrig[mine]);
+  const doc = JSON.parse(encodeSave(s)) as { v: number; state: Record<string, unknown> };
+  delete doc.state.aiOrig;
+  delete doc.state.aiOrigValid;
+  const back = decodeSave(JSON.stringify(doc), w);
+  expect(back.aiOrigValid).toBe(false);
+  expect(back.aiOrig).toEqual(blankAIOrig());
+  const kept = decodeSave(encodeSave(played), w);
+  expect(kept.aiOrigValid).toBe(true);
+  expect(kept.aiOrig[mine]).toBe(played.aiOrig[mine]);
 });
 

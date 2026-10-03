@@ -185,6 +185,10 @@ export interface GameState extends RngState {
   ai: AIBlock[];
   /** Parallel to armies (main.c sAIOrd). Shifted by removeArmy. */
   aiOrders: AIOrder[];
+  /** city+0x2f as the remake's sAIOrigOwner (main.c AIOrigEnsure): 140 slots, taken once
+   *  on the first computer turn. 0x0F where the slot is not a real city. Not AISetupZones. */
+  aiOrig: number[];
+  aiOrigValid: boolean;
   /** The game has stopped: 'noHuman' when the last human side fell (the original lets the
    *  computer sides play on: milestone 4). */
   over: 'noHuman' | null;

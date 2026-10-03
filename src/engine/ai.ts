@@ -47,6 +47,25 @@ export function blankAIBlocks(): AIBlock[] {
   return Array.from({ length: 8 }, () => blankAIBlock());
 }
 
+/** 140 slots of 0x0F. The original-owner table before AIOrigEnsure has run. */
+export function blankAIOrig(): number[] {
+  return Array<number>(AI_CITIES).fill(0x0f);
+}
+
+/** main.c AIOrigEnsure. Once per game, not per side. No dice. Not AISetupZones. */
+export function ensureAIOrig(s: GameState, w: World): void {
+  if (s.aiOrigValid) return;
+  const out = blankAIOrig();
+  const n = Math.min(s.cityCount, AI_CITIES);
+  for (let ci = 0; ci < n; ci++) {
+    const c = s.cities[ci];
+    if (!c || c.sType >= 2 || terrainAt(s, w, c.x, c.y) !== 10) continue;
+    if (c.owner >= 0 && c.owner < 8) out[ci] = c.owner;
+  }
+  s.aiOrig = out;
+  s.aiOrigValid = true;
+}
+
 export function clearAIOrder(): AIOrder {
   return { type: 0, target: 0, front: 0, home: 0xff, group: 0, flags: 0, destX: -1, destY: -1 };
 }
@@ -142,6 +161,7 @@ export function aiStep0(s: GameState, w: World, p: number): void {
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
+  ensureAIOrig(s, w);
   syncAIOrders(s);
   aiStep0(s, w, p);
   const b = s.ai[p]!;

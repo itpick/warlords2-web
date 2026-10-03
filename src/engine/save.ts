@@ -4,7 +4,7 @@ import type { World } from '../data/world';
 import { handle } from './registry';
 import { newPathCache } from './move';
 import type { GameState } from './state';
-import { blankAIBlocks } from './ai';
+import { blankAIBlocks, blankAIOrig } from './ai';
 
 /** JSON has no typed arrays: a Uint8Array rides as `{ u8: base64 }`. */
 function encodeValue(_k: string, val: unknown): unknown {
@@ -39,6 +39,10 @@ export function decodeSave(text: string, w: World): GameState {
   const s = revive(doc.state) as GameState;
   if (!Array.isArray(s.ai) || s.ai.length !== 8) s.ai = blankAIBlocks();
   if (!Array.isArray(s.aiOrders)) s.aiOrders = [];
+  if (!Array.isArray(s.aiOrig) || s.aiOrig.length !== 140) {
+    s.aiOrig = blankAIOrig();
+    s.aiOrigValid = false;
+  } else if (typeof s.aiOrigValid !== 'boolean') s.aiOrigValid = false;
   s.pathCache = newPathCache();
   if (s.scenario !== w.scenario.file) throw new Error('save: different scenario');
   return s;
