@@ -10,6 +10,7 @@ import './move';
 import './turn';
 import './attack';
 import './victory';
+import './save';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -26,7 +27,8 @@ export type Command =
   | { type: 'moveAll'; armies: number[] }                          // Move All Armies; armies = the selection
   | { type: 'endTurn' }
   | { type: 'answerTreaty'; yes: boolean }
-  | { type: 'answerVictory'; choice: number };          // Task 6 registers it; the union is added here
+  | { type: 'answerVictory'; choice: number }          // Task 6 registers it; the union is added here
+  | { type: 'save' };
 
 /** A notice line: a DAT index, and the name or number a `%s` in it takes. */
 export type Line = { dat: number; name?: string; n?: number };
@@ -59,7 +61,8 @@ export type GameEvent =
   | { type: 'noHumanLeft' }                                       // View 1020 two lines: DAT 215, 216
   | { type: 'occupy'; city: number }
   | { type: 'pillageReport'; sack: boolean; city: number; gold: number; types: number[]; kept: number }
-  | { type: 'razed'; city: number };
+  | { type: 'razed'; city: number }
+  | { type: 'saved' };
 
 export type Applied = { state: GameState; events: GameEvent[] };
 

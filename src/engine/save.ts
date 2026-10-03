@@ -1,0 +1,50 @@
+// This replica's save document, version 1 JSON. Not a Mac save file. encodeSave / decodeSave are
+// pure. The save command itself only clears the path cache (FUN_1001e3ec -> FUN_1004248c).
+import type { World } from '../data/world';
+import { handle } from './registry';
+import { newPathCache } from './move';
+import type { GameState } from './state';
+
+/** JSON has no typed arrays: a Uint8Array rides as `{ u8: base64 }`. */
+function encodeValue(_k: string, val: unknown): unknown {
+  if (val instanceof Uint8Array)
+    return { u8: btoa(Array.from(val, b => String.fromCharCode(b)).join('')) };
+  return val;
+}
+
+export function encodeSave(s: GameState): string {
+  return JSON.stringify({ v: 1, state: s }, encodeValue);
+}
+
+function revive(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(revive);
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    if (typeof o.u8 === 'string' && Object.keys(o).length === 1) {
+      const bin = atob(o.u8);
+      const u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      return u;
+    }
+    for (const k of Object.keys(o)) o[k] = revive(o[k]);
+    return o;
+  }
+  return v;
+}
+
+export function decodeSave(text: string, w: World): GameState {
+  const doc = JSON.parse(text) as { v?: number; state?: GameState };
+  if (doc.v !== 1 || !doc.state) throw new Error('save: unknown version');
+  const s = revive(doc.state) as GameState;
+  s.pathCache = newPathCache();
+  if (s.scenario !== w.scenario.file) throw new Error('save: different scenario');
+  return s;
+}
+
+handle('save', (s, _c, _w, ev) => {
+  if (s.over) throw new Error('save: the game is over');
+  if (s.pending) throw new Error('save: a decision waits');
+  if (s.decision) throw new Error('save: a decision waits');
+  s.pathCache = newPathCache();
+  ev.push({ type: 'saved' });
+});
