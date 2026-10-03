@@ -12,6 +12,8 @@ export class Port {
   private back = 0;
   private pen = { x: 0, y: 0, w: 1, h: 1 };
   pictures: (id: number) => Bitmap = () => { throw new Error('no picture source'); };
+  /** 'cicn' colour icons (mask as alpha), for PlotCIcon. */
+  cicons: (id: number) => Bitmap = () => { throw new Error('no cicn source'); };
   /** Captured smoothed glyph sets for a (family, size), one per colour pair; installed by the app. */
   smoothSet?: (family: string, size: number) => SmoothSet[];
   /** The Mac's measured smoothed-text blend for a fore colour: [dest index][level 0..15] -> index. */

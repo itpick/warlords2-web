@@ -10,6 +10,7 @@ import { attachFonts } from './text';
 export function makeGamePort(a: Assets, w = 1024, h = 768): Port {
   const p = new Port(w, h, new Clut(a.pal));
   p.pictures = id => a.pict(id);
+  p.cicons = id => a.cicn(id);
   attachFonts(p, a.font);
   p.smoothSet = a.smooth;
   p.smoothBlend = a.blend;

@@ -40,7 +40,9 @@ const spriteSrc = (idx: number): Rect => {
 
 /** main.c DrawArmySpriteAt (68k CODE_067 FUN_000001c4): sprite `sprite` of the owner's sheet at
  *  (x,y), 32x29, mode 36. `faded` (the stack panel's unselected slots): each non-key pixel goes
- *  half way to white, (c + 0xFFFF) / 2 per 16-bit channel, set through SetCPixel. */
+ *  half way to white, 0x80 + c/2 per 8-bit channel, set through SetCPixel. main.c's
+ *  (c + 0xFFFF) / 2 makes black 0x7F7F, which lands on the 0x77 grey; the original shows 0x87
+ *  (select_t1_full.png, Heavy Cav.), as for the disabled icons (ui/game/controlwin.ts). */
 export function drawArmySprite(p: Port, a: Assets, owner: number, sprite: number, x: number, y: number, faded = false): void {
   void a;
   const id = armySheet(owner), s = spriteSrc(sprite);
@@ -54,7 +56,7 @@ export function drawArmySprite(p: Port, a: Assets, owner: number, sprite: number
     const o = ((s.top + j) * b.width + s.left + i) * 4;
     const c: RGB = [b.rgba[o]!, b.rgba[o + 1]!, b.rgba[o + 2]!];
     if (c[0] === key[0] && c[1] === key[1] && c[2] === key[2]) continue;
-    const half = (v: number) => (Math.trunc((v * 257 + 0xffff) / 2) >> 8);
+    const half = (v: number) => 0x80 + (v >> 1);   // (v16 + 0x10000) / 2: see below
     p.setCPixel(x + i, y + j, p.clut.color2Index([half(c[0]), half(c[1]), half(c[2])]));
   }
 }

@@ -12,6 +12,8 @@ import type { WindowManager } from '../wm';
 import { MAP_CONTENT, MAP_VIEW_H, MAP_VIEW_W } from './layout';
 import { MapWindow } from './mapwin';
 import { OverviewWindow } from './overview';
+import { ControlWindow } from './controlwin';
+import { InfoWindow } from './infowin';
 
 export type Phase = 'play' | 'banner' | 'hero' | 'city' | 'ai' | 'busy';
 export type Selection = { lead: number; slots: StackSlot[] };
@@ -90,6 +92,15 @@ export class GameController {
     return ids.includes(sel.lead) ? [sel.lead, ...ids.filter(i => i !== sel.lead)] : ids;
   }
 
+  /** What the info window shows (main.c HandleUpdate, info area): the AI strip while a computer
+   *  side moves (sAITurnPlayer >= 0), else nothing while the controls are not live, the stack
+   *  panel with a selection, the treasury otherwise. */
+  panelState(): 'blank' | 'treasury' | 'stack' | 'ai' {
+    if (this.ai) return 'ai';
+    if (!this.controlsLive) return 'blank';
+    return this.selection && this.selection.slots.length > 0 ? 'stack' : 'treasury';
+  }
+
   /** apply() a command, keep the new state, return its events. */
   send(c: Command): GameEvent[] {
     const r = apply(this.state, c, this.w);
@@ -99,9 +110,11 @@ export class GameController {
   }
 }
 
-/** The game's windows (main.c:35700-35790): the map document and the overview floater;
- *  Task 13 adds the control and info floaters. */
+/** The game's windows (main.c:35700-35790): the map document and the overview, control and
+ *  info floaters. */
 export function openGameWindows(wm: WindowManager, ctl: GameController): void {
   wm.add(new MapWindow(ctl));
   wm.add(new OverviewWindow(ctl));
+  wm.add(new ControlWindow(ctl));
+  wm.add(new InfoWindow(ctl));
 }

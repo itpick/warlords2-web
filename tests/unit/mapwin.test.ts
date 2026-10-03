@@ -6,7 +6,7 @@ import { rect } from '../../src/gfx/bitmap';
 import { HERO } from '../../src/data/units';
 import { buildStack } from '../../src/engine/stack';
 import { previewPath } from '../../src/engine/move';
-import { MAP_CONTENT, MAP_VIEW_W, MAP_VIEW_H, TURN_VIEW_W, OVERVIEW, INFO } from '../../src/ui/game/layout';
+import { MAP_CONTENT, MAP_VIEW_W, MAP_VIEW_H, TURN_VIEW_W, VBAR } from '../../src/ui/game/layout';
 
 const VIEW = rect(MAP_CONTENT.left, MAP_CONTENT.top, MAP_CONTENT.left + MAP_VIEW_W, MAP_CONTENT.top + MAP_VIEW_H);
 
@@ -43,18 +43,14 @@ describe('map window vs the original', () => {
     const strip = rect(MAP_CONTENT.left, MAP_CONTENT.bottom - 15, MAP_CONTENT.left + TURN_VIEW_W, MAP_CONTENT.bottom);
     expect(g.diff(strip, [rect(0, 744, 17, 768)])).toBeLessThanOrEqual(0.005);   // the collapsed Control Strip tab, (0,744)-(16,767) in the shot
   });
-  // The v bar's right columns (x 796-801) lie under the floating windows down to their shadow
-  // (row 622). The overview floater (Task 12) draws, so the whole bar is compared down to the
-  // overview's shadow and gap (row 348); the control and info floaters are Task 13's, so below
-  // that the bar is compared where the map window shows: left of x 796, and below the info window.
+  // The v bar's right columns (x 796-801) lie under the floating windows; all three floaters
+  // draw (Tasks 12-13), so the whole bar (786,39)-(802,751) is compared.
   test('scroll bars and grow box, active (map_t1_full.png)', () => {
     const { w, s } = turn1();
-    const g = gameScreen(w, s, 'map_t1_full.png');
-    const floatLeft = OVERVIEW.left - 1, belowOverview = OVERVIEW.bottom + 3, belowFloats = INFO.bottom + 2;
+    const g = gameScreen(w, s, 'map_t1_full.png', c => { c.controlsLive = true; });
     expect(g.diff(rect(MAP_CONTENT.left + TURN_VIEW_W, MAP_CONTENT.bottom - 15, MAP_CONTENT.right, MAP_CONTENT.bottom + 1))).toBeLessThanOrEqual(0.005);
-    expect(g.diff(rect(MAP_CONTENT.right - 15, MAP_CONTENT.top - 1, MAP_CONTENT.right + 1, belowOverview))).toBeLessThanOrEqual(0.005);
-    expect(g.diff(rect(MAP_CONTENT.right - 15, belowOverview, floatLeft, MAP_CONTENT.bottom - 14))).toBeLessThanOrEqual(0.005);
-    expect(g.diff(rect(floatLeft, belowFloats, MAP_CONTENT.right + 1, MAP_CONTENT.bottom + 2))).toBeLessThanOrEqual(0.005);
+    expect(g.diff(VBAR)).toBeLessThanOrEqual(0.005);
+    expect(g.diff(rect(MAP_CONTENT.right - 15, MAP_CONTENT.bottom - 15, MAP_CONTENT.right + 1, MAP_CONTENT.bottom + 1))).toBeLessThanOrEqual(0.005);
   });
 });
 
