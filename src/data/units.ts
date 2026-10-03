@@ -3,8 +3,12 @@ import { cstr, le16, macRoman } from './bytes';
 
 /** Stat indices into UnitType.stats (LE shorts at entry +0x16; MEMORY unit-type-standard-ids).
  *  COST is the gold cost the city window shows ("Cost: 5"); the upkeep the game charges is
- *  Math.trunc(stats[S.COST] / 2). PRICE is the price of buying the type into a city slot. */
-export const S = { STRENGTH: 0, TURNS: 1, COST: 2, MOVE: 3, PRICE: 4, ALLY: 13, FLY: 16, FOREST: 17, HILLS: 18, NAVAL: 19 } as const;
+ *  Math.trunc(stats[S.COST] / 2). PRICE is the price of buying the type into a city slot.
+ *  SITE + class (0 site, 1 open, 2 forest, 3 hills): the unit's own terrain bonus; STACK + class:
+ *  the side's terrain bonus (the best one); PENALTY: the enemy side's bonus (the lowest); SPECIAL 1
+ *  cancels the enemy's site bonus and its special 4, 2 the enemy's leadership, 3 the enemy's stack
+ *  terrain bonus, 4 +1 in the open (FUN_100ac0cc). */
+export const S = { STRENGTH: 0, TURNS: 1, COST: 2, MOVE: 3, PRICE: 4, SITE: 5, STACK: 9, ALLY: 13, PENALTY: 14, SPECIAL: 15, FLY: 16, FOREST: 17, HILLS: 18, NAVAL: 19 } as const;
 export const HERO = 0x1c, NAVY = 5, SCOUTS = 0x0b;
 
 export type UnitType = { id: number; name: string; stats: number[] };

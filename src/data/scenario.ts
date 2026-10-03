@@ -93,3 +93,9 @@ export function scnStandardNames(scn: Uint8Array): string[] {
     return ok ? cstr(scn, o, 19) : 'Knight Standard';
   });
 }
+
+/** gs+0x112 (= SCN+0x111, the 1-byte SCN/gs shift) as the Mac reads it, a big-endian short: the
+ *  scenario's side-bonus cap, 5 in every shipped scenario (PPC_0004.c:12788/12801; no fallback). */
+export function scnMaxBonus(scn: Uint8Array): number { return (scn[0x111]! << 8) | scn[0x112]!; }
+/** gs+0x12E (= SCN+0x12D), big-endian: the tutorial flag (FUN_1002d654's spared hero). */
+export function scnTutorial(scn: Uint8Array): boolean { return ((scn[0x12d]! << 8) | scn[0x12e]!) !== 0; }

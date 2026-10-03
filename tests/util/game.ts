@@ -4,6 +4,8 @@ import { newSetup, type SetupState } from '../../src/engine/setup';
 import { newGame } from '../../src/engine/init';
 import { apply } from '../../src/engine/commands';
 import type { GameState } from '../../src/engine/state';
+import { newArmy } from '../../src/engine/armies';
+import { HERO } from '../../src/data/units';
 
 export const TEST_SEED = 1;
 export function erythea(): { w: World; setup: SetupState } {
@@ -16,4 +18,28 @@ export function turn1(seed = TEST_SEED): { w: World; s: GameState } {
   const { w, setup } = erythea();
   const start = newGame(w, setup, seed);
   return { w, s: apply(start.state, { type: 'answerHero', hire: true, name: 'Sir Gregor', female: false }, w).state };
+}
+
+export const MYRE = { x: 87, y: 14 };
+export const cityNamed = (s: GameState, name: string): number => s.cities.findIndex(c => c.name === name);
+/** Turn 1 with the Sirians' hero alone at (x, y) with `mp` moves (a clone the test may edit). */
+export function heroAt(x: number, y: number, mp = 15, seed = TEST_SEED): { w: World; s: GameState; hero: number } {
+  const { w, s } = turn1(seed);
+  const t = structuredClone(s);
+  const hero = t.armies.findIndex(a => a.owner === 0 && a.types[0] === HERO);
+  Object.assign(t.armies[hero]!, { x, y, mp, group: 0 });
+  return { w, s: t, hero };
+}
+/** A new record of `owner` on (x, y) with `types` (strengths from the unit table unless given). */
+export function addRecord(s: GameState, w: World, owner: number, x: number, y: number, types: number[], strength?: number[]): number {
+  const a = newArmy();
+  Object.assign(a, { x, y, owner, originOwner: owner, sprite: types[0]! });
+  types.forEach((t, k) => {
+    a.types[k] = t;
+    a.strength[k] = strength?.[k] ?? (w.units[t]!.stats[0]! & 0xff);
+    a.baseMove[k] = w.units[t]!.stats[3]! & 0xff;
+  });
+  a.mp = a.baseMove[0]!;
+  s.armies.push(a);
+  return s.armies.length - 1;
 }
