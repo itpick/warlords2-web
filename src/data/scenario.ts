@@ -10,7 +10,9 @@ export interface ScenarioData { file: string; scn: Uint8Array; map: Uint8Array; 
 export type ScnSide = { name: string; used: boolean; gold: number; capX: number; capY: number };
 /** One SCN city record. The per-slot arrays are indexed alike: an empty slot (0xFF) is -1 in
  *  `slots` and keeps its place, so slots[i] and turns[i] always describe the same slot. */
-export type ScnCity = { x: number; y: number; name: string; defence: number; owner: number; slots: number[]; turns: number[]; strength: number[]; move: number[]; cost: number[]; income: number };
+export type ScnCity = { x: number; y: number; name: string; defence: number; owner: number; slots: number[]; turns: number[]; strength: number[]; move: number[];
+  /** +0x26, 4 bytes per slot: meaning unverified (main.c never reads it; Mirea's 4,6,16,8 match no unit stat). */
+  unk26: number[]; income: number };
 export type ScnSite = { x: number; y: number; name: string; type: number };
 
 const TERRAIN_TYPE_OFS = 0x710;   // main.c TERRAIN_TYPE_OFS
@@ -51,7 +53,7 @@ export function scnSides(scn: Uint8Array): ScnSide[] {
 /** main.c GameInit "Rebuild city records": LE count at SCN+0x157B (capped at 99), records of 0x41
  *  bytes from SCN+0x157D; stop at (0,0) or off-map coordinates. Fields: +0 x, +2 y (LE shorts),
  *  +4 name[16], +0x14 defence, +0x15 owner, +0x16..0x19 slots, +0x1A turns[4], +0x1E strength[4],
- *  +0x22 move[4], +0x26 cost[4], +0x2A income. */
+ *  +0x22 move[4], +0x26 unk26[4] (unverified), +0x2A income. */
 export function scnCities(scn: Uint8Array): ScnCity[] {
   let n = le16(scn, 0x157b);
   if (n < 0 || n > 99) n = 99;
@@ -63,7 +65,7 @@ export function scnCities(scn: Uint8Array): ScnCity[] {
     out.push({
       x, y, name: cstr(scn, o + 4, 16), defence: scn[o + 0x14]!, owner: scn[o + 0x15]!,
       slots: four(0x16).map(t => (t === 0xff ? -1 : t)),
-      turns: four(0x1a), strength: four(0x1e), move: four(0x22), cost: four(0x26), income: scn[o + 0x2a]!,
+      turns: four(0x1a), strength: four(0x1e), move: four(0x22), unk26: four(0x26), income: scn[o + 0x2a]!,
     });
   }
   return out;

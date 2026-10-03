@@ -15,6 +15,8 @@ export function loadWorld(a: Assets, scenarioFile: string): World {
     units: parseUnitTable(a.bin('terrain/Grasslands/DAT30000.bin')),
     heroNames: Array.from({ length: 8 }, (_, p) => parseHeroNames(a.bin(`terrain/Grasslands/DAT${30010 + p}.bin`))),
     mapColor: a.bin('terrain/Grasslands/DAT30020.bin'),
+    // The original reads 'ITM ' 10000 from each scenario file (PPC FUN_10039180). The app's DAT 1011
+    // stands in for it only because every shipped scenario's ITM 10000 is byte-equal to it (verified).
     items: parseItemDefs(a.bin('data/DAT1011.bin')),
   };
 }

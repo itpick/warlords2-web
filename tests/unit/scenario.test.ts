@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { testAssets } from '../util/harness';
 import { loadWorld } from '../../src/data/world';
 import { scnCities, scnSides, scnSites, scnStandardNames, terrainType, roadTile, tileIndex, T } from '../../src/data/scenario';
-import { HERO, S } from '../../src/data/units';
+import { HERO, S, parseItemDefs } from '../../src/data/units';
 
 const w = loadWorld(testAssets(), 'Erythea Campaign');
 
@@ -23,7 +23,7 @@ describe('Erythea SCN', () => {
   test('empty slots stay in place as -1, aligned with the per-slot arrays (P7)', () => {
     const c = scnCities(w.scenario.scn);
     expect(c[4]).toMatchObject({ name: 'Myre', slots: [2, 11, -1, -1], turns: [1, 1, 0, 0], strength: [3, 1, 0, 0] });
-    expect(c.every(x => [x.slots, x.turns, x.strength, x.move, x.cost].every(a => a.length === 4))).toBe(true);
+    expect(c.every(x => [x.slots, x.turns, x.strength, x.move, x.unk26].every(a => a.length === 4))).toBe(true);
   });
   test('sites start with the Lich Temple (type 1)', () => {
     expect(scnSites(w.scenario.scn)[0]).toEqual({ x: 32, y: 7, name: 'Lich Temple', type: 1 });
@@ -74,6 +74,12 @@ describe('Grasslands unit table (DAT 30000, reindexed by sprite)', () => {
     expect(w.items[0]).toEqual({ name: 'Firesword', type: 1, value: 1 });
     expect(w.items[2]).toEqual({ name: 'Spear of Ank', type: 1, value: 1 });
     expect(w.items[38]).toEqual({ name: 'Horn of Plenty', type: 7, value: 6 });
+  });
+  test('item names stop at 19 bytes; a non-numeric count throws (PPC FUN_10039180)', () => {
+    const line = (n: string) => n.padEnd(20, ' ') + ' 1 2\r\n';
+    const enc = (t: string) => new Uint8Array([...t].map(c => c.charCodeAt(0)));
+    expect(parseItemDefs(enc('01\r\n' + line('ABCDEFGHIJKLMNOPQRST')))).toEqual([{ name: 'ABCDEFGHIJKLMNOPQRS', type: 1, value: 2 }]);
+    expect(() => parseItemDefs(enc('xx\r\n' + line('A')))).toThrow();
   });
 });
 

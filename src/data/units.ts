@@ -46,17 +46,19 @@ export function parseHeroNames(dat: Uint8Array): HeroName[] {
 export type ItemDef = { name: string; type: number; value: number };
 
 /** PPC FUN_10039180 (reads the scenario's 'ITM ' 10000, byte-equal to the app's DAT 1011): a
- *  2-digit count and CR LF, then per entry a 20-byte name, a separator, the type digit, a
+ *  2-digit count and CR LF (non-numeric throws), then per entry a 20-byte name field (19 chars kept), a separator, the type digit, a
  *  separator, the value digit and CR LF (26 bytes). In the name the first space ends it and '_'
  *  reads as ' '. (main.c LoadDATItemDefs expects Pascal strings and parses nothing from this
  *  text; the remake runs on its hardcoded sItemTable, in another order.) */
 export function parseItemDefs(dat: Uint8Array): ItemDef[] {
-  const n = parseInt(macRoman(dat.subarray(0, 2)), 10);
+  const head = macRoman(dat.subarray(0, 2));
+  if (!/^\s*\d+$/.test(head)) throw new Error(`item list: bad count ${JSON.stringify(head)}`);
+  const n = parseInt(head, 10);
   const out: ItemDef[] = [];
   for (let i = 0; i < n; i++) {
     const o = 4 + i * 26;
     if (o + 26 > dat.length) break;
-    const raw = macRoman(dat.subarray(o, o + 20));
+    const raw = macRoman(dat.subarray(o, o + 19));   // the original NULs byte 0x13: 19 chars at most
     const name = raw.split(/[\0 ]/, 1)[0]!.replace(/_/g, ' ');
     out.push({ name, type: dat[o + 21]! - 0x30, value: dat[o + 23]! - 0x30 });
   }
