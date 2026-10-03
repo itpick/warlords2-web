@@ -22,6 +22,9 @@ export interface Win {
   /** `down` = the button is held (a drag that began in this window). */
   mouseMove?(e: MouseEv, down: boolean): void;
   mouseUp?(e: MouseEv): void;
+  /** Modal only: any press anywhere goes to this window's mouseDown instead of beeping (the turn
+   *  banner waits with WaitNextEvent(mDownMask | keyDownMask), main.c ShowTurnSplash). */
+  readonly takesAnyPress?: boolean;
   /** true = handled. */
   key?(e: KeyEv): boolean;
   /** true while a text field in the window owns the keyboard (app hotkeys such as F are off). */
@@ -84,7 +87,12 @@ export class WindowManager {
   mouseDown(e: MouseEv): 'beep' | void {
     const modal = this.topModal();
     const w = this.hit(e.x, e.y);
-    if (modal && w !== modal) return 'beep';
+    if (modal && w !== modal) {
+      if (!modal.takesAnyPress) return 'beep';
+      modal.mouseDown?.(e);
+      this.onInvalidate();
+      return;
+    }
     if (!w) return;
     if (w.layer === 'document') this.select(w);
     this.capture = w; this.last = e; this.pointer = e;

@@ -17,6 +17,8 @@ const RED: [number, number, number] = [0xffff, 0, 0];   // TxSt 1014
 export class BannerWindow implements Win {
   readonly name = 'banner';
   readonly layer = 'modal' as const;
+  /** main.c ShowTurnSplash waits for any mouse press, anywhere. */
+  readonly takesAnyPress = true;
   private settle!: () => void;
   readonly done: Promise<void> = new Promise(res => { this.settle = res; });
 

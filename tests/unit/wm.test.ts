@@ -117,4 +117,17 @@ describe('WindowManager', () => {
     wm.key(kev('Enter', {}, true));          // and once it has a fresh press, its repeats too
     expect(log).toEqual(['key map Enter', 'key map Enter']);
   });
+
+  test('a banner-style modal takes a press anywhere; a normal modal still beeps', () => {
+    const log: string[] = [], wm = new WindowManager();
+    wm.add(win('map', 'document', rect(0, 20, 800, 768), log));
+    const banner = { ...win('banner', 'modal', rect(341, 158, 680, 489), log), takesAnyPress: true };
+    wm.add(banner);
+    expect(wm.mouseDown(ev(10, 10))).toBeUndefined();
+    expect(log).toContain('down banner 10,10');
+    expect(log.some(l => l.startsWith('down map'))).toBe(false);
+    wm.remove(banner);
+    wm.add(win('dlg', 'modal', rect(341, 158, 680, 489), log));
+    expect(wm.mouseDown(ev(10, 30))).toBe('beep');
+  });
 });

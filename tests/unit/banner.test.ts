@@ -23,6 +23,15 @@ test('a click closes it', async () => {
   await expect(b.done).resolves.toBeUndefined();
 });
 
+test('a press anywhere through the WindowManager (menu bar, map) resolves done', async () => {
+  const { w, s } = turn1();
+  const g = gameScreen(w, s, 'banner_t1_full.png', c => { c.controlsLive = false; });
+  const b = new BannerWindow(testAssets(), 'Sirians', 1);
+  g.wm.add(b);
+  g.press(10, 10);
+  await expect(b.done).resolves.toBeUndefined();
+});
+
 test('a key closes it once it has been drawn; a key before the first draw is ignored', async () => {
   const { w, s } = turn1();
   const g = gameScreen(w, s, 'banner_t1_full.png', c => { c.controlsLive = false; });
