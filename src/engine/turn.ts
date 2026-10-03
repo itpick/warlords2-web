@@ -1,5 +1,5 @@
 // End Turn: the human's End Turn handler (main.c AdvanceToNextPlayer), the round boundary, every
-// next side's start of turn, the computer sides' (stubbed) turns, and the next human's turn start.
+// next side's start of turn, the computer sides' turns (the AI prelude), and the next human's turn start.
 import type { World } from '../data/world';
 import { terrainAt } from './terrain';
 import type { GameEvent } from './commands';
@@ -11,7 +11,7 @@ import { processStartOfTurn, techFlag } from './turnstart';
 import { citySlotStat, slotUpkeep } from './production';
 import { heroOfferCheck } from './heroes';
 import { fogUpdatePlayer } from './fog';
-import { aiTurnStub } from './ai';
+import { aiTurn } from './ai';
 
 /** main.c ProcessNeutralCities (PPC FUN_1002ce38), at the round boundary, only with Active
  *  neutrals (gs+0x11a > 1): a neutral city on terrain 10 whose attacked-by mask (ext+0x50) is
@@ -119,9 +119,10 @@ export function beginHumanTurn(s: GameState, w: World, p: number, ev: GameEvent[
 }
 
 /** main.c AdvanceToNextPlayer's loop: at a round end the round boundary; the next side in the
- *  order becomes current; a living one gets its start of turn, then a computer side plays (the M2
- *  stub) and a human ends the loop (true). With no living human the original lets the computer
- *  sides play on (4000-turn guard): milestone 4; here the game stops (false, 'noHumanLeft'). */
+ *  order becomes current; a living one gets its start of turn, then a computer side plays (the AI
+ *  prelude: the block and the orders; no steps yet) and a human ends the loop (true). With no
+ *  living human the original lets the computer sides play on (4000-turn guard): milestone 4; here
+ *  the game stops (false, 'noHumanLeft'). */
 export function advanceToNextPlayer(s: GameState, w: World, ev: GameEvent[]): boolean {
   for (;;) {
     if (s.orderIndex > 7) roundBoundary(s, w, ev);        // gs+0x118, set when the index passed 7
@@ -137,7 +138,7 @@ export function advanceToNextPlayer(s: GameState, w: World, ev: GameEvent[]): bo
     if (!pl.alive) continue;
     processStartOfTurn(s, w, next);
     if (pl.human) return true;
-    aiTurnStub(s, w, next, ev);
+    aiTurn(s, w, next, ev);
   }
 }
 

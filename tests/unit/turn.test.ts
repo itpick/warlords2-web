@@ -35,8 +35,8 @@ describe('end of turn 1 (AI stubbed)', () => {
     expect(r.state.armies[hero]!.mp).toBe(15);
     expect(r.state.armies.find(a => a.owner === 0 && a.types[0] === 4)!.mp).toBe(18);
   });
-  test('Random() on End Turn: the 7 computer heroes\' names, then the turn-2 hero cost roll (268 gold < 301: no offer)', () => {
-    expect(r.state.rngCalls - s.rngCalls).toBe(8);
+  test('Random() on End Turn: 7 hero names, 7 x 3 Knight bias dice, then the turn-2 cost roll (268 gold < 301: no offer)', () => {
+    expect(r.state.rngCalls - s.rngCalls).toBe(29);
     expect(r.events.some(e => e.type === 'heroOffer')).toBe(false);
   });
   test('AI income was collected on their turns', () => {

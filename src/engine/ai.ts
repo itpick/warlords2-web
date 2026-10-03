@@ -1,11 +1,109 @@
-// Milestone 4 replaces this with the port of ExecuteAITurn (main.c ExecuteAITurn, the 20-step
-// pipeline AIStep0-19). M2 stub: the AI side's start of turn has already run (income, upkeep,
-// production, moves); the stub only tells the UI to show the side's progress strip. It calls
-// no Random(), so from the first AI turn on the RNG differs from the C remake's.
-import type { GameState } from './state';
+// The computer side (main.c ExecuteAITurn, PPC FUN_1000c9c8 .. FUN_1000d808).
+// Task 1 is the block and the orders only: AIInitBlock + AIOrdSync. No step runs, no stack moves.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
+import { dice } from './rng';
+import type { AIBlock, AIFront, AIOrder, GameState } from './state';
 
-export function aiTurnStub(_s: GameState, _w: World, p: number, ev: GameEvent[]): void {
+export const AI_CITIES = 140;
+
+const zeros = (n: number) => Array<number>(n).fill(0);
+
+function blankFront(): AIFront {
+  return {
+    active: 0, targetPlayer: -1, staging: -1, minMoves: 8, flags: 0,
+    feeders: [-1, -1, -1, -1], stacks: [-1, -1, -1, -1],
+    targets: [-1, -1, -1, -1, -1, -1],
+    targetDist: [0, 0, 0, 0, 0, 0],
+    targetNeigh: [0, 0, 0, 0, 0, 0],
+    visited: [-1, -1, -1, -1, -1, -1],
+  };
+}
+
+/** An uninited block. No dice. newGame and a pre-field save use eight of these. */
+export function blankAIBlock(): AIBlock {
+  return {
+    inited: false,
+    rolesPassCount: 0,
+    ownCities: 0, enemyCities: 0, neutralCities: 0, enemyUnexplored: 0,
+    pPersonality: 0, flags: 0, heroCount: 0, lastBoughtType: -1, releasedFlyers: -1, boughtCount: 0,
+    biasA: 0, biasB: 0, biasC: 0, biasD: 0, winSamples: 10,
+    releasedLand: 0, releasedOther: 0,
+    pRaze: 0, pPillage: 0, pSack: 0, pMulCity: 0, pLv0: 0, pLv1: 0, pLv2: 0, pHuman: 0, pPoor: 0,
+    allyHumans: 0, minSlotStr: 0, clsAcnt: 0, clsBcnt: 0, clsCcnt: 0,
+    warlordRaze: 0, dominancePct: 0, questCity: -1, passive: 0, frontCount: 0,
+    role: zeros(AI_CITIES), turnsOwned: zeros(AI_CITIES), cflags: zeros(AI_CITIES),
+    unitCount: zeros(AI_CITIES), poolCount: zeros(AI_CITIES),
+    fronts: [blankFront(), blankFront(), blankFront(), blankFront()],
+    battleMem: Array.from({ length: 6 }, () => zeros(8)),
+  };
+}
+
+export function blankAIBlocks(): AIBlock[] {
+  return Array.from({ length: 8 }, () => blankAIBlock());
+}
+
+export function clearAIOrder(): AIOrder {
+  return { type: 0, target: 0, front: 0, home: 0xff, group: 0, flags: 0, destX: -1, destY: -1 };
+}
+
+// main.c AIPersonality (FUN_10020640). Knight 0, Lord 1, Warlord 2.
+function personality(s: GameState, b: AIBlock, level: number): void {
+  if (level === 0) {
+    b.pPersonality = 30; b.passive = 1;
+    b.biasA = dice(s, 1, 4, 0); b.biasD = dice(s, 1, 4, 0); b.biasB = dice(s, 1, 4, 0);
+    b.frontCount = 1; b.allyHumans = 0;
+    b.lastBoughtType = -1; b.releasedFlyers = -1;
+    b.pRaze = 0; b.pPillage = 0; b.pSack = 0; b.pMulCity = 0;
+    b.pLv0 = 0; b.pLv1 = 0; b.pLv2 = 0; b.pHuman = 0; b.pPoor = 0;
+    b.warlordRaze = 0; b.dominancePct = 80;
+  } else if (level === 1) {
+    b.pPersonality = 20; b.passive = 0;
+    b.biasA = dice(s, 1, 4, 0); b.biasD = dice(s, 1, 4, 0); b.biasC = dice(s, 1, 8, 0);
+    b.flags |= 1; b.allyHumans = 0; b.frontCount = 2;
+    b.lastBoughtType = -1; b.releasedFlyers = -1;
+    b.pRaze = 5; b.pPillage = 10; b.pSack = 20; b.pMulCity = 1;
+    b.pLv0 = 5; b.pLv1 = 0; b.pLv2 = 0; b.pHuman = 0; b.pPoor = 0;
+    b.warlordRaze = 0; b.dominancePct = 35;
+  } else {
+    b.pPersonality = 10; b.passive = 0;
+    b.biasA = dice(s, 1, 10, 0);          // PPC bytes 0x100208b0: r4 still holds 10
+    b.biasB = dice(s, 1, 8, 0); b.biasC = dice(s, 1, 6, 0);
+    b.frontCount = 4; b.allyHumans = 1; b.flags |= 1;
+    b.lastBoughtType = -1; b.releasedFlyers = -1;
+    b.pRaze = 5; b.pPillage = 10; b.pSack = 20; b.pMulCity = 5;
+    b.pLv0 = 50; b.pLv1 = 0; b.pLv2 = 0; b.pHuman = 0; b.pPoor = 50;
+    b.warlordRaze = 1; b.dominancePct = 35;
+  }
+}
+
+/** main.c AIInitBlock. Rolls. Call only when the block is not yet inited. */
+export function initAIBlock(s: GameState, p: number): void {
+  const b = blankAIBlock();
+  const pl = s.players[p]!;
+  const roleInit = s.options.quickStart ? 4 : 0;
+  const cfInit = s.options.hiddenMap ? 1 : 0;
+  b.role.fill(roleInit);
+  b.cflags.fill(cfInit);
+  // gs+0xD0 == 0 is a human: the AI plays that side as a Warlord.
+  let level: number;
+  if (pl.human) level = 2;
+  else level = pl.level === 0 || pl.level === 1 ? pl.level : 2;
+  personality(s, b, level);
+  b.inited = true;
+  s.ai[p] = b;
+}
+
+/** main.c AIOrdSync: records that did not exist last time get a cleared order.
+ *  Capped at 100 (the record table; 80c0b12 is rejected). Does not shrink. */
+export function syncAIOrders(s: GameState): void {
+  const n = Math.min(s.armies.length, 100);
+  while (s.aiOrders.length < n) s.aiOrders.push(clearAIOrder());
+}
+
+/** The computer turn so far (main.c ExecuteAITurn's prelude only). */
+export function aiTurn(s: GameState, _w: World, p: number, ev: GameEvent[]): void {
+  if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
+  syncAIOrders(s);
   ev.push({ type: 'aiTurn', player: p });
 }

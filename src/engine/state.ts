@@ -74,6 +74,66 @@ export interface Player {
   nextRef: Point;                    // Next Group reference (FUN_100558f8: the capital at turn start)
 }
 
+/** One front, the original's 0x5C bytes at block+0x24c (main.c AIFront). */
+export interface AIFront {
+  active: number;            // +0x00
+  targetPlayer: number;      // +0x02
+  staging: number;           // +0x04
+  feeders: number[];         // +0x06, length 4
+  targets: number[];         // +0x0e, length 6
+  targetDist: number[];      // +0x26, length 6
+  targetNeigh: number[];     // +0x32, length 6
+  stacks: number[];          // +0x3e, length 4
+  visited: number[];         // +0x46, length 6
+  minMoves: number;          // +0x58
+  flags: number;             // +0x5a
+}
+
+/** Per side, the original's _DAT_3be00000 (main.c AIBlock). role/turnsOwned/cflags/unitCount/poolCount
+ *  are 140 long: the remake's AI_MAX_CITIES, because city records run to 139. */
+export interface AIBlock {
+  inited: boolean;
+  rolesPassCount: number;
+  ownCities: number; enemyCities: number; neutralCities: number; enemyUnexplored: number;
+  pPersonality: number;
+  flags: number;
+  heroCount: number;
+  lastBoughtType: number;
+  releasedFlyers: number;
+  boughtCount: number;
+  biasA: number; biasB: number; biasC: number; biasD: number;
+  winSamples: number;
+  releasedLand: number; releasedOther: number;
+  pRaze: number; pPillage: number; pSack: number; pMulCity: number;
+  pLv0: number; pLv1: number; pLv2: number; pHuman: number; pPoor: number;
+  allyHumans: number;
+  minSlotStr: number; clsAcnt: number; clsBcnt: number; clsCcnt: number;
+  warlordRaze: number;
+  dominancePct: number;
+  questCity: number;
+  passive: number;
+  frontCount: number;
+  role: number[];
+  turnsOwned: number[];
+  cflags: number[];
+  unitCount: number[];
+  poolCount: number[];
+  fronts: AIFront[];
+  /** [field][attacker], field = heroes, units, battles, wins, cityBattles, cityWins. */
+  battleMem: number[][];
+}
+
+/** Per army record (main.c AIOrder): the original's orders word, not Army.orders. */
+export interface AIOrder {
+  type: number;              // 0 none, 1 city, 2 item, 3 ruin, 4 free-roam
+  target: number;
+  front: number;             // front id + 1, 0 = none
+  home: number;
+  group: number;
+  flags: number;
+  destX: number; destY: number;
+}
+
 /** One entry of the original's path cache (PPC FUN_100424e4 family, main.c sPathCache): 0xd6
  *  bytes {state, mode, flags, src x/y, dest x/y, 200 directions (0xFF ends)}. */
 export interface PathCacheEntry { state: number; mode: number; flags: number; sx: number; sy: number; dx: number; dy: number; dirs: number[] }
@@ -118,6 +178,10 @@ export interface GameState extends RngState {
    *  local table), rolled from the game stream when the scenario loads, before Begin Game
    *  (newGame). Kept so the overview replays and survives save/load. */
   hillPool: number[];
+  /** Eight AI blocks (main.c sAIBlocks). Uninited until that side's first computer turn. */
+  ai: AIBlock[];
+  /** Parallel to armies (main.c sAIOrd). Shifted by removeArmy. */
+  aiOrders: AIOrder[];
   /** The game has stopped: 'noHuman' when the last human side fell (the original lets the
    *  computer sides play on: milestone 4). */
   over: 'noHuman' | null;

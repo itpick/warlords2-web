@@ -31,7 +31,7 @@ describe('computer sides get their free hero on their own turn 1 (PPC FUN_100651
       expect(h[0]!.mp).toBe(16);
       expect(w.heroNames[p]!.slice(0, 8).map(n => n.name)).toContain(h[0]!.name);
     }
-    expect(r.state.rngCalls - s.rngCalls).toBe(8);   // 7 names, then the Sirians' turn-2 hero cost roll
+    expect(r.state.rngCalls - s.rngCalls).toBe(29);   // 7 names, 7 x 3 Knight bias dice, then the Sirians' turn-2 hero cost roll
   });
   test('two humans (sides 0 and 3): the second human\'s turn-1 hire makes no computer hero', () => {
     const { w, setup } = erythea();

@@ -60,10 +60,10 @@ export function capitalOf(s: GameState, p: number): number {
   return -1;
 }
 
-/** main.c RemoveArmy (the M2 part): a hero's items drop on its tile (DropHeroItemsAt: sunk on
- *  water, terrain 2), the later records shift down and the carried items' carrier indices follow.
- *  (The hero instance record, the name slots, the AI orders, quests and battle entries come with
- *  the milestones that model them.) */
+/** main.c RemoveArmy: a hero's items drop on its tile (DropHeroItemsAt: sunk on water, terrain
+ *  2), the later records shift down and the carried items' carrier indices follow. The AI orders
+ *  shift with them (AIOrdOnRemove). The hero instance record, the name slots, quests and battle
+ *  entries are still later. */
 export function removeArmy(s: GameState, w: World, i: number): void {
   const a = s.armies[i];
   if (!a) return;
@@ -78,5 +78,6 @@ export function removeArmy(s: GameState, w: World, i: number): void {
     }
   }
   s.armies.splice(i, 1);
+  if (i < s.aiOrders.length) s.aiOrders.splice(i, 1);     // main.c AIOrdOnRemove
   for (const it of s.items) if (it.status === 3 && it.carrier > i) it.carrier--;   // ITEM_ST_CARRIED
 }

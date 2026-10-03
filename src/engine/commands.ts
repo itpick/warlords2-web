@@ -44,7 +44,7 @@ export type GameEvent =
   | { type: 'heroOffer'; offer: HeroOffer }                        // waits for answerHero
   | { type: 'heroHired'; army: number; allies: number }
   | { type: 'cityProduction'; city: number }                       // turn-1 production windows, one per owned city
-  | { type: 'aiTurn'; player: number }                             // AI progress strip (stub: no moves)
+  | { type: 'aiTurn'; player: number }                             // one event per computer side; no steps yet
   | { type: 'moved'; armies: number[]; path: Point[] }             // committed steps, for animation
   | { type: 'moveRefused'; reason: 'noPath' | 'noMoves' }          // noPath beeps SND_CHORD
   | { type: 'stoppedShort'; armies: number[] }                     // moved, stopped before the target, orders kept

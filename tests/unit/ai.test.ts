@@ -1,0 +1,152 @@
+import { describe, expect, test } from 'vitest';
+import { apply } from '../../src/engine/commands';
+import { initAIBlock } from '../../src/engine/ai';
+import { removeArmy } from '../../src/engine/armies';
+import { decodeSave, encodeSave } from '../../src/engine/save';
+import { dice } from '../../src/engine/rng';
+import { turn1 } from '../util/game';
+import type { GameState } from '../../src/engine/state';
+
+const biases = (s: GameState, p: number) => {
+  const b = s.ai[p]!;
+  return [b.biasA, b.biasB, b.biasC, b.biasD];
+};
+
+describe('AIInitBlock (FUN_10020ae8 / FUN_10020640)', () => {
+  test('a Knight rolls biasA, biasD, biasB as Dice(1,4) and nothing else', () => {
+    const { s } = turn1();
+    const t = structuredClone(s);
+    t.rng = 1; t.rngCalls = 0;
+    t.players[1]!.level = 0; t.players[1]!.human = false;
+    // roll order is biasA, biasD, biasB; biasC stays 0
+    const again = { rng: 1, rngCalls: 0 };
+    const a = dice(again, 1, 4, 0), d = dice(again, 1, 4, 0), b = dice(again, 1, 4, 0);
+    initAIBlock(t, 1);
+    const k = t.ai[1]!;
+    expect(t.rngCalls).toBe(3);
+    expect(t.rng).toBe(again.rng);
+    expect([k.biasA, k.biasB, k.biasC, k.biasD]).toEqual([a, b, 0, d]);
+    expect(k.pPersonality).toBe(30);
+    expect(k.passive).toBe(1);
+    expect(k.frontCount).toBe(1);
+    expect(k.allyHumans).toBe(0);
+    expect(k.flags).toBe(0);
+    expect([k.pRaze, k.pPillage, k.pSack, k.pMulCity, k.pPoor, k.warlordRaze, k.dominancePct])
+      .toEqual([0, 0, 0, 0, 0, 0, 80]);
+    expect(k.lastBoughtType).toBe(-1);
+    expect(k.releasedFlyers).toBe(-1);
+    expect(k.winSamples).toBe(10);
+    expect(k.questCity).toBe(-1);
+    expect(k.inited).toBe(true);
+    expect(k.role.every(r => r === 0)).toBe(true);
+    expect(k.cflags.every(c => c === 0)).toBe(true);
+    expect(k.role).toHaveLength(140);
+    expect(k.fronts).toHaveLength(4);
+    expect(k.fronts.every(f => f.active === 0 && f.minMoves === 8 && f.staging === -1 && f.targetPlayer === -1)).toBe(true);
+    expect(k.fronts[0]!.targets).toEqual([-1, -1, -1, -1, -1, -1]);
+    expect(k.battleMem).toEqual(Array.from({ length: 6 }, () => [0, 0, 0, 0, 0, 0, 0, 0]));
+  });
+
+  test('a Lord rolls Dice(1,4), Dice(1,4), Dice(1,8); a Warlord Dice(1,10), Dice(1,8), Dice(1,6)', () => {
+    const { s } = turn1();
+    const lord = structuredClone(s);
+    lord.rng = 1; lord.rngCalls = 0;
+    lord.players[2]!.level = 1; lord.players[2]!.human = false;
+    initAIBlock(lord, 2);
+    const L = lord.ai[2]!;
+    expect(lord.rngCalls).toBe(3);
+    expect(L.pPersonality).toBe(20);
+    expect(L.passive).toBe(0);
+    expect(L.frontCount).toBe(2);
+    expect(L.flags).toBe(1);
+    expect(L.biasB).toBe(0);
+    expect(L.biasA).toBeGreaterThanOrEqual(1); expect(L.biasA).toBeLessThanOrEqual(4);
+    expect(L.biasD).toBeGreaterThanOrEqual(1); expect(L.biasD).toBeLessThanOrEqual(4);
+    expect(L.biasC).toBeGreaterThanOrEqual(1); expect(L.biasC).toBeLessThanOrEqual(8);
+    expect([L.pRaze, L.pPillage, L.pSack, L.pMulCity, L.pLv0, L.dominancePct]).toEqual([5, 10, 20, 1, 5, 35]);
+
+    const war = structuredClone(s);
+    war.rng = 1; war.rngCalls = 0;
+    war.players[3]!.level = 2; war.players[3]!.human = false;
+    initAIBlock(war, 3);
+    const W = war.ai[3]!;
+    expect(war.rngCalls).toBe(3);
+    expect(W.pPersonality).toBe(10);
+    expect(W.frontCount).toBe(4);
+    expect(W.allyHumans).toBe(1);
+    expect(W.flags).toBe(1);
+    expect(W.biasD).toBe(0);
+    expect(W.biasA).toBeGreaterThanOrEqual(1); expect(W.biasA).toBeLessThanOrEqual(10);
+    expect(W.biasB).toBeGreaterThanOrEqual(1); expect(W.biasB).toBeLessThanOrEqual(8);
+    expect(W.biasC).toBeGreaterThanOrEqual(1); expect(W.biasC).toBeLessThanOrEqual(6);
+    expect([W.pRaze, W.pPillage, W.pSack, W.pMulCity, W.pLv0, W.pPoor, W.warlordRaze, W.dominancePct])
+      .toEqual([5, 10, 20, 5, 50, 50, 1, 35]);
+  });
+
+  test('a human side is a Warlord whatever its level word is; quick start and the hidden map set the city bytes', () => {
+    const { s } = turn1();
+    const t = structuredClone(s);
+    t.rng = 1; t.rngCalls = 0;
+    t.players[0]!.human = true; t.players[0]!.level = 0;
+    initAIBlock(t, 0);
+    expect(t.ai[0]!.pPersonality).toBe(10);
+    expect(t.ai[0]!.frontCount).toBe(4);
+    const q = structuredClone(s);
+    q.rng = 1; q.rngCalls = 0;
+    q.options.quickStart = true; q.options.hiddenMap = true;
+    q.players[1]!.human = false; q.players[1]!.level = 0;
+    initAIBlock(q, 1);
+    expect(q.ai[1]!.role.every(r => r === 4)).toBe(true);
+    expect(q.ai[1]!.cflags.every(c => c === 1)).toBe(true);
+  });
+});
+
+describe('the first computer turns initialise the block once', () => {
+  test('End Turn rolls 21 personality dice on top of the 8 already counted, and does not move', () => {
+    const { w, s } = turn1();
+    const placed = s.armies.map(a => [a.x, a.y, a.owner]);
+    const r = apply(s, { type: 'endTurn' }, w);
+    expect(r.state.rngCalls - s.rngCalls).toBe(29);
+    expect(r.state.players[0]!.gold).toBe(268);
+    for (let p = 1; p < 8; p++) {
+      expect(r.state.ai[p]!.inited).toBe(true);
+      expect(r.state.ai[p]!.pPersonality).toBe(30);
+      expect(r.state.ai[p]!.frontCount).toBe(1);
+    }
+    expect(r.state.ai[0]!.inited).toBe(false);
+    expect(r.state.aiOrders).toHaveLength(r.state.armies.length);
+    expect(r.state.aiOrders.every(o => o.type === 0 && o.home === 0xff && o.destX === -1 && o.destY === -1)).toBe(true);
+    placed.forEach((xy, i) => expect([r.state.armies[i]!.x, r.state.armies[i]!.y, r.state.armies[i]!.owner]).toEqual(xy));
+    const again = apply(r.state, { type: 'endTurn' }, w);
+    for (let p = 1; p < 8; p++) expect(biases(again.state, p)).toEqual(biases(r.state, p));
+    expect(again.state.rngCalls - r.state.rngCalls).toBeLessThan(21);
+  });
+
+  test('removeArmy shifts the order of the records above it', () => {
+    const { w, s } = turn1();
+    const t = apply(s, { type: 'endTurn' }, w).state;
+    const i = t.armies.findIndex((a, idx) => a.owner === 1 && a.types[0] !== 0x1c && idx + 1 < t.aiOrders.length);
+    expect(i).toBeGreaterThan(0);
+    t.aiOrders[i]!.destX = 3;
+    t.aiOrders[i + 1]!.destX = 4;
+    const before = t.aiOrders.length;
+    removeArmy(t, w, i);
+    expect(t.aiOrders).toHaveLength(before - 1);
+    expect(t.aiOrders[i]!.destX).toBe(4);
+  });
+
+  test('a save from before the field decodes as eight uninited blocks', () => {
+    const { w, s } = turn1();
+    const doc = JSON.parse(encodeSave(s)) as { v: number; state: Record<string, unknown> };
+    delete doc.state.ai;
+    delete doc.state.aiOrders;
+    const back = decodeSave(JSON.stringify(doc), w);
+    expect(back.ai).toHaveLength(8);
+    expect(back.ai.every(b => !b.inited)).toBe(true);
+    expect(back.aiOrders).toEqual([]);
+    const played = apply(s, { type: 'endTurn' }, w).state;
+    const kept = decodeSave(encodeSave(played), w);
+    expect(kept.ai[1]!.inited).toBe(true);
+    expect(kept.ai[1]!.biasA).toBe(played.ai[1]!.biasA);
+  });
+});

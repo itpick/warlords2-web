@@ -4,6 +4,7 @@ import type { World } from '../data/world';
 import { handle } from './registry';
 import { newPathCache } from './move';
 import type { GameState } from './state';
+import { blankAIBlocks } from './ai';
 
 /** JSON has no typed arrays: a Uint8Array rides as `{ u8: base64 }`. */
 function encodeValue(_k: string, val: unknown): unknown {
@@ -36,6 +37,8 @@ export function decodeSave(text: string, w: World): GameState {
   const doc = JSON.parse(text) as { v?: number; state?: GameState };
   if (doc.v !== 1 || !doc.state) throw new Error('save: unknown version');
   const s = revive(doc.state) as GameState;
+  if (!Array.isArray(s.ai) || s.ai.length !== 8) s.ai = blankAIBlocks();
+  if (!Array.isArray(s.aiOrders)) s.aiOrders = [];
   s.pathCache = newPathCache();
   if (s.scenario !== w.scenario.file) throw new Error('save: different scenario');
   return s;
