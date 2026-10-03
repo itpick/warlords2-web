@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -757,4 +757,98 @@ test('the production switch sets an idle city, stops a full one, and does not bu
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
   expect(played.cities[hi]!.production).toBe(s.cities[hi]!.production);
+});
+
+test('buying a flyer takes the first affordable non-ally flyer and does not roll', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  const owned = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 1 && c.sType < 2);
+  expect(owned).toBeGreaterThanOrEqual(0);
+  const other = t.cities.findIndex((c, i) => i !== owned && i < t.cityCount && c.sType < 2);
+  expect(other).toBeGreaterThanOrEqual(0);
+  const price = (i: number) => w.units[i]!.stats[S.PRICE]!;
+  const firstAt = (gold: number) => {
+    for (let i = 0; i <= 0x1c; i++) {
+      if (aiTypeFlag(w, i, 0) === 0 || aiTypeFlag(w, i, 4) !== 0) continue;
+      if ((((price(i) + 30) << 16) >> 16) <= ((gold << 16) >> 16)) return i;
+    }
+    return -1;
+  };
+  const pegasi = firstAt(1030), bats = firstAt(60);
+  expect(price(pegasi)).toBe(1000);
+  expect(price(bats)).toBe(30);
+  expect(firstAt(0)).toBe(-1);                 // ally flyers have a negative price and must not match
+  expect(aiTypeFlag(w, pegasi, 4)).toBe(0);
+  const elephants = w.units.findIndex((u, i) => price(i) === 1500 && aiTypeFlag(w, i, 0) === 0);
+  const navy = w.units.findIndex((_u, i) => i !== 0x1c && price(i) < 0 && aiTypeFlag(w, i, 0) === 0);
+  expect(elephants).toBeGreaterThanOrEqual(0);
+  expect(navy).toBeGreaterThanOrEqual(0);
+  const c = t.cities[owned]!;
+  const o = t.cities[other]!;
+  o.slots = [elephants, navy, -1, -1];
+  o.slotStrength = [9, 7, 0, 0];
+  const arm = (slots: number[], str: number[]) => {
+    c.slots = slots;
+    c.slotStrength = str;
+    c.slotTurns = [4, 4, 4, 4];
+    c.slotMove = [16, 30, 0, 0];
+    c.slotCost = [15, 20, 0, 0];
+    c.production = elephants;
+    c.progress = 9;
+    c.defence = 5;
+  };
+  arm([elephants, navy, -1, -1], [9, 7, 3, 0]);
+  t.ai[1]!.cflags[owned] = 1;
+  t.players[1]!.gold = 0;                      // a negative price must not be taken
+  const calls = t.rngCalls;
+  aiBuyFlyerSlot(t, w, 1, owned);
+  expect(c.slots).toEqual([elephants, navy, -1, -1]);
+  expect(t.players[1]!.gold).toBe(0);
+  expect(c.progress).toBe(9);
+  expect(t.ai[1]!.cflags[owned]).toBe(1);
+  t.players[1]!.gold = 59;                     // Giant Bats need 60
+  aiBuyFlyerSlot(t, w, 1, owned);
+  expect(c.slots).toEqual([elephants, navy, -1, -1]);
+  expect(t.players[1]!.gold).toBe(59);
+  t.players[1]!.gold = 60;                     // Bats, not Pegasi
+  c.slots = [-1, -1, -1, -1];
+  c.slotStrength = [0, 0, 0, 0];
+  c.slotTurns = [0, 0, 0, 0];
+  c.slotMove = [0, 0, 0, 0];
+  c.slotCost = [0, 0, 0, 0];
+  aiBuyFlyerSlot(t, w, 1, owned);
+  expect(c.slots).toEqual([bats, -1, -1, -1]);
+  expect(c.slotStrength[0]).toBe(w.units[bats]!.stats[S.STRENGTH]! & 0xff);
+  expect(c.slotTurns[0]).toBe(w.units[bats]!.stats[S.TURNS]! & 0xff);
+  expect(c.slotMove[0]).toBe(w.units[bats]!.stats[S.MOVE]! & 0xff);
+  expect(c.slotCost[0]).toBe((w.units[bats]!.stats[S.COST]! << 24) >> 24);
+  expect(c.defence).toBe(1);
+  expect(t.players[1]!.gold).toBe(30);
+  expect(c.progress).toBe(0);
+  expect(c.production).toBe(elephants);
+  expect(t.ai[1]!.cflags[owned]).toBe(3);      // bit 1 set, the old bit kept
+  t.players[1]!.gold = 1030;                   // Pegasi, and the slots re-sort by |price|
+  arm([elephants, navy, -1, -1], [9, 7, 3, 0]);
+  t.ai[1]!.cflags[owned] = 1;
+  aiBuyFlyerSlot(t, w, 1, owned);
+  expect(c.slots).toEqual([navy, pegasi, elephants, -1]);
+  expect(c.slotStrength.slice(0, 3)).toEqual([7, w.units[pegasi]!.stats[S.STRENGTH]! & 0xff, 9]);
+  expect(c.slotMove.slice(0, 3)).toEqual([30, w.units[pegasi]!.stats[S.MOVE]! & 0xff, 16]);
+  expect(c.defence).toBe(2);
+  expect(t.players[1]!.gold).toBe(30);
+  expect(c.progress).toBe(0);
+  expect(c.production).toBe(elephants);
+  expect(o.slots).toEqual([elephants, navy, -1, -1]);
+  expect(o.slotStrength).toEqual([9, 7, 0, 0]);
+  c.slots = [elephants, elephants, elephants, elephants];
+  c.slotStrength = [10, 10, 10, 10];
+  t.players[1]!.gold = 1030;
+  aiBuyFlyerSlot(t, w, 1, owned);              // no slot scores below 10
+  expect(c.slots).toEqual([elephants, elephants, elephants, elephants]);
+  expect(t.players[1]!.gold).toBe(1030);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.cities[owned]!.slots).toEqual(s.cities[owned]!.slots);
 });

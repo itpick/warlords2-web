@@ -4,9 +4,10 @@
 // NotorietyOnStanceDrop, the ally-flag copy, the hero census, AIMayAllyHuman,
 // the dry production scorers (AIChooseProduction, AICityGoodSlot,
 // AIWeakestSlot, AICityProducing), AISetProduction, and the production
-// switch (AIStepProduction's per-city loop only). No stack moves.
-// AINeighbourEnsure (24f7a29) is not ported. No feeder pass, no flyer buy,
-// no AIRolesNoNeutral. aiTurn does not set production.
+// switch (AIStepProduction's per-city loop only), and AIBuyFlyerSlot.
+// No stack moves. AINeighbourEnsure (24f7a29) is not ported. No feeder
+// pass, no AIRolesNoNeutral. The switch does not buy a flyer yet.
+// aiTurn does not set production.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -15,6 +16,7 @@ import type { AIBlock, AIFront, AIOrder, GameState } from './state';
 import { aiDist } from './move';
 import { terrainAt } from './terrain';
 import { citySlotStat } from './production';
+import { S } from '../data/units';
 import { playerIncome, playerUpkeep, techFlag } from './turnstart';
 
 export const AI_CITIES = 140;
@@ -479,6 +481,91 @@ export function aiStepProduction(s: GameState, w: World, p: number): void {
       : role === 4 ? 2
       : 3;
     aiApplyProduction(s, w, p, ci, mode);
+  }
+}
+
+
+/** main.c AIBuyFlyerSlot (FUN_1001eaa4). The first type from 0..0x1C that flies
+ *  (flag 0) and whose flag 4 is 0. Flag 4 is stat 13, the ally byte, not naval,
+ *  so a negative-price flyer is not bought. The afford check and the gold read
+ *  are signed shorts; the spend clamps to 0..30000. The weakest slot takes the
+ *  type and that type's base stats, then this city's slots are re-sorted by
+ *  |price| with each slot's stats riding along. Defence is 1 below 3 filled
+ *  slots, else 2. cflags bit 1 is set and progress becomes 0. No jitter, no
+ *  naval drop, no vector field, no dice. Not called from aiStepProduction or
+ *  from aiTurn. */
+export function aiBuyFlyerSlot(s: GameState, w: World, p: number, ci: number): void {
+  const c = s.cities[ci];
+  if (!c) return;
+  const slot = aiWeakestSlot(s, w, ci);
+  if (slot < 0) return;
+  const gold = (s.players[p]!.gold << 16) >> 16;
+  for (let t = 0; t <= 0x1c; t++) {
+    if (aiTypeFlag(w, t, 0) === 0 || aiTypeFlag(w, t, 4) !== 0) continue;
+    const u = w.units[t];
+    if (!u) continue;
+    const price = u.stats[S.PRICE]!;
+    if ((((price + 30) << 16) >> 16) > gold) continue;
+    c.slots[slot] = t;
+    c.slotStrength[slot] = u.stats[S.STRENGTH]! & 0xff;
+    c.slotTurns[slot] = u.stats[S.TURNS]! & 0xff;
+    c.slotCost[slot] = (u.stats[S.COST]! << 24) >> 24;
+    c.slotMove[slot] = u.stats[S.MOVE]! & 0xff;
+    let next = gold - price;
+    if (next < 0) next = 0;
+    if (next > 30000) next = 30000;
+    s.players[p]!.gold = next;
+    let filled = 0;
+    for (let k = 0; k < 4; k++) if ((c.slots[k] ?? -1) >= 0) filled++;
+    c.defence = filled < 3 ? 1 : 2;
+    sortCitySlotsByPrice(c, w);
+    const b = s.ai[p]!;
+    b.cflags[ci] = (b.cflags[ci] ?? 0) | 2;
+    c.progress = 0;
+    return;
+  }
+}
+
+/** FUN_100496c8's city-slot half, this city only: stable by |stat 4|, empties
+ *  last, stats riding with the slot. Not the new-game jitter, and not the
+ *  naval filter. */
+function sortCitySlotsByPrice(c: { slots: number[]; slotStrength: number[]; slotTurns: number[]; slotMove: number[]; slotCost: number[] }, w: World): void {
+  const idx = [0, 1, 2, 3];
+  const keyOf = (k: number): [number, number] => {
+    const t = c.slots[k] ?? -1;
+    if (t < 0) return [1, k];
+    return [0, Math.abs(w.units[t]!.stats[S.PRICE]!)];
+  };
+  for (let i = 1; i < 4; i++) {
+    const key = idx[i]!;
+    const kk = keyOf(key);
+    let j = i - 1;
+    while (j >= 0) {
+      const a = idx[j]!;
+      const ak = keyOf(a);
+      const before = kk[0] < ak[0] || (kk[0] === ak[0] && kk[1] < ak[1]) || (kk[0] === ak[0] && kk[1] === ak[1] && key < a);
+      if (!before) break;
+      idx[j + 1] = a;
+      j--;
+    }
+    idx[j + 1] = key;
+  }
+  const slots = idx.map(k => c.slots[k]!);
+  const str = idx.map(k => c.slotStrength[k]!);
+  const turns = idx.map(k => c.slotTurns[k]!);
+  const move = idx.map(k => c.slotMove[k]!);
+  const cost = idx.map(k => c.slotCost[k]!);
+  for (let k = 0; k < 4; k++) {
+    if (slots[k]! < 0) {
+      c.slots[k] = -1;
+      c.slotStrength[k] = c.slotTurns[k] = c.slotMove[k] = c.slotCost[k] = 0;
+    } else {
+      c.slots[k] = slots[k]!;
+      c.slotStrength[k] = str[k]!;
+      c.slotTurns[k] = turns[k]!;
+      c.slotMove[k] = move[k]!;
+      c.slotCost[k] = cost[k]!;
+    }
   }
 }
 
