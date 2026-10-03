@@ -4,6 +4,7 @@ import { SetupScreen } from '../../src/ui/setup';
 import { newSetup } from '../../src/engine/setup';
 import { rect } from '../../src/gfx/bitmap';
 import { ev, kev } from '../util/events';
+import { WindowManager } from '../../src/ui/wm';
 
 type H = ReturnType<typeof screenHarness>;
 const erythea = (h: H) => h.assets.scenarios.findIndex(s => s.name.startsWith('Erythea'));
@@ -142,12 +143,15 @@ test('More Choices and Edit Options do nothing in M1', async () => {
 });
 
 test('one Enter cannot resolve two screens: keys before the screen is shown, and auto-repeats, are ignored', async () => {
+  // the guard lives in the window manager (controller ruling, Task 3 fix round 1)
   const h = screenHarness('setup');
   const s = new SetupScreen(h.assets, newSetup(h.assets.scenarios[erythea(h)]!, erythea(h)));
-  s.key(kev('Enter'));                    // the Enter that finished the picker, delivered before the first draw
-  h.drawScreen(s);
-  s.key(kev('Enter', {}, true));  // the same key held down
+  const wm = new WindowManager();
+  wm.add(s);
+  wm.key(kev('Enter'));                    // the Enter that finished the picker, delivered before the first draw
+  wm.draw(h.port);
+  wm.key(kev('Enter', {}, true));  // the same key held down
   expect(await Promise.race([s.done, Promise.resolve('pending')])).toBe('pending');
-  s.key(kev('Enter'));                    // a fresh press after the screen is up
+  wm.key(kev('Enter'));                    // a fresh press after the screen is up
   await expect(s.done).resolves.toMatchObject({ kind: 'setup' });
 });

@@ -97,6 +97,8 @@ export class App {
   mouseDown(e: MouseEv): 'beep' | void { return this.wm.mouseDown(e); }
   mouseMove(e: MouseEv): void { this.wm.mouseMove(e); }
   mouseUp(e: MouseEv): void { this.wm.mouseUp(e); }
+  /** The pointer was cancelled: end the drag (WindowManager.cancelDrag). */
+  cancelDrag(): void { this.wm.cancelDrag(); }
   /** true = a window used the key. */
   key(e: KeyEv): boolean { return this.wm.key(e); }
   /** true while a text field owns the keyboard (app hotkeys such as F are off). */

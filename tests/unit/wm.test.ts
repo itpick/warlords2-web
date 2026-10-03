@@ -56,6 +56,7 @@ describe('WindowManager', () => {
     wm.add(win('map', 'document', rect(0, 20, 800, 768), log));
     expect(wm.takesText()).toBe(false);
     wm.add(win('hero', 'modal', rect(300, 300, 500, 400), log, true));
+    wm.draw(fakePort); log.length = 0;
     wm.key(kev('f'));
     expect(log).toEqual(['key hero f']);
     expect(wm.takesText()).toBe(true);
@@ -68,5 +69,52 @@ describe('WindowManager', () => {
     finish(7);
     expect(await p).toBe(7);
     expect(wm.topModal()).toBe(null);
+  });
+  test('a cancelled drag ends: the window gets its release, later moves are hovers again', () => {
+    const log: string[] = [], wm = new WindowManager();
+    wm.add(win('map', 'document', rect(0, 20, 800, 768), log));
+    wm.add(win('over', 'floating', rect(800, 20, 1024, 350), log));
+    wm.mouseDown(ev(100, 100)); wm.mouseMove(ev(120, 100));
+    wm.cancelDrag();
+    wm.mouseMove(ev(900, 100));
+    expect(log).toEqual(['down map 100,100', 'move map 120,100 drag', 'up map 120,100', 'move over 900,100']);
+  });
+  test('a release outside every window goes to the window the press began in', () => {
+    const log: string[] = [], wm = new WindowManager();
+    wm.add(win('dlg', 'modal', rect(300, 300, 500, 400), log));
+    wm.mouseDown(ev(310, 310)); wm.mouseUp(ev(5, 5));
+    expect(log).toEqual(['down dlg 310,310', 'up dlg 5,5']);
+  });
+  test('removing the window mid-drag drops the capture', () => {
+    const log: string[] = [], wm = new WindowManager();
+    const map = win('map', 'document', rect(0, 20, 800, 768), log);
+    const over = win('over', 'floating', rect(800, 20, 1024, 350), log);
+    wm.add(map); wm.add(over);
+    wm.mouseDown(ev(100, 100)); wm.remove(map);
+    wm.mouseMove(ev(900, 100)); wm.mouseUp(ev(900, 100));
+    expect(log).toEqual(['down map 100,100', 'move over 900,100']);
+  });
+  test('a newly added window ignores keys until it has been drawn', () => {
+    const log: string[] = [], wm = new WindowManager();
+    wm.add(win('dlg', 'modal', rect(300, 300, 500, 400), log));
+    expect(wm.key(kev('Enter'))).toBe(false);
+    wm.draw(fakePort); log.length = 0;
+    expect(wm.key(kev('Enter'))).toBe(true);
+    expect(log).toEqual(['key dlg Enter']);
+  });
+  test('after a modal closes on Enter, the repeat of that Enter does not reach the window below', () => {
+    const log: string[] = [], wm = new WindowManager();
+    const map = win('map', 'document', rect(0, 20, 800, 768), log);
+    const dlg = win('dlg', 'modal', rect(300, 300, 500, 400), log);
+    wm.add(map); wm.add(dlg);
+    wm.draw(fakePort); log.length = 0;
+    wm.key(kev('Enter'));
+    wm.remove(dlg);
+    wm.draw(fakePort); log.length = 0;
+    expect(wm.key(kev('Enter', {}, true))).toBe(false);
+    expect(log).toEqual([]);
+    wm.key(kev('Enter'));                    // a fresh press reaches it
+    wm.key(kev('Enter', {}, true));          // and once it has a fresh press, its repeats too
+    expect(log).toEqual(['key map Enter', 'key map Enter']);
   });
 });

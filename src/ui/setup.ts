@@ -41,7 +41,6 @@ export class SetupScreen implements Win {
   /** Window content origin on screen: main.c:7507 (334,250) on 1024x768. */
   readonly origin: { x: number; y: number };
   /** Keys count only once the window is up (main.c:7526 ShowWindow + FlushEvents). */
-  private shown = false;
 
   constructor(private readonly a: Assets, readonly state: SetupState) {
     this.origin = {
@@ -116,7 +115,6 @@ export class SetupScreen implements Win {
     drawT3DPopup(p, POP_R.left, POP_R.top, PRESET_ITEMS[st.preset]);
 
     p.origin = { x: 0, y: 0 }; p.clip = null;
-    this.shown = true;
   }
 
   /** main.c:4676 DrawSmallShieldIcon: the default armies' 11x14 shield from PICT 30010
@@ -174,7 +172,7 @@ export class SetupScreen implements Win {
 
   /** main.c:7660-7664: Enter begins the game, Escape cancels. */
   key(e: KeyEv): boolean {
-    if (this.finish.finished || !this.shown || e.repeat) return false;
+    if (this.finish.finished) return false;   // the key guard is the WM's (wm.ts key)
     if (e.key === 'Enter') this.finish.resolve({ kind: 'setup', state: this.state });
     else if (e.key === 'Escape') this.finish.resolve({ kind: 'cancel' });
     else return false;

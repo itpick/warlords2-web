@@ -2,7 +2,10 @@
 // layer (the overview, control and info windows; main.c IsFloatWin, KeepFloatsInFront) and
 // modal dialogs (MacApp PoseModally). A press goes to the window under it and the drag/release
 // stay with that window (TrackMouse). With a modal up, a press outside it only beeps (the
-// Mac's modal filter).
+// Mac's modal filter). Keys go to the active window, guarded so that one key press never
+// acts in two windows (the C remake's 1-second key guard after a dialog closes, main.c
+// ShowScenarioSelection/RunEasyGameSetup): a window takes no keys before it has been drawn,
+// and the window that just became the key window drops auto-repeats until a fresh press.
 import type { Port } from '../gfx/port';
 import type { Rect } from '../gfx/bitmap';
 import type { KeyEv, MouseEv } from './events';
@@ -32,6 +35,13 @@ export class WindowManager {
   onInvalidate: () => void = () => {};
   private wins: Win[] = [];
   private capture: Win | null = null;
+  /** Last position seen during a drag (the release point of a cancelled drag). */
+  private last: MouseEv | null = null;
+  /** Windows drawn at least once since they were added. */
+  private drawn = new Set<Win>();
+  /** The window that received the last key, and whether it has had a fresh (non-repeat) press. */
+  private keyWin: Win | null = null;
+  private keyFresh = false;
 
   /** Back-to-front: documents, then floating windows, then modals (MacApp floating layer;
    *  main.c KeepFloatsInFront). Within a layer, the order of add/select. */
@@ -39,6 +49,7 @@ export class WindowManager {
   add(w: Win): void { this.wins = [...this.wins.filter(x => x !== w), w]; this.onInvalidate(); }
   remove(w: Win): void {
     this.wins = this.wins.filter(x => x !== w);
+    this.drawn.delete(w);
     if (this.capture === w) this.capture = null;
     this.onInvalidate();
   }
@@ -58,6 +69,7 @@ export class WindowManager {
       p.origin = { x: 0, y: 0 }; p.clip = null;
       // floating windows look active unless a modal dialog is up (Mac OS 8 floating layer)
       w.draw(p, w === act || (w.layer === 'floating' && !modal));
+      this.drawn.add(w);
     }
     p.origin = { x: 0, y: 0 }; p.clip = null;
   }
@@ -73,21 +85,37 @@ export class WindowManager {
     if (modal && w !== modal) return 'beep';
     if (!w) return;
     if (w.layer === 'document') this.select(w);
-    this.capture = w;
+    this.capture = w; this.last = e;
     w.mouseDown?.(e);
     this.onInvalidate();
   }
   mouseMove(e: MouseEv): void {
-    if (this.capture) { this.capture.mouseMove?.(e, true); this.onInvalidate(); return; }
+    if (this.capture) { this.last = e; this.capture.mouseMove?.(e, true); this.onInvalidate(); return; }
     const modal = this.topModal(), w = this.hit(e.x, e.y);
     if (w && (!modal || w === modal)) w.mouseMove?.(e, false);
   }
   mouseUp(e: MouseEv): void {
     const w = this.capture;
-    this.capture = null;
+    this.capture = null; this.last = null;
     w?.mouseUp?.(e);
     this.onInvalidate();
   }
-  key(e: KeyEv): boolean { const r = this.active()?.key?.(e) ?? false; this.onInvalidate(); return r; }
+  /** The pointer was cancelled (pointercancel, lost capture): the drag ends with a release at
+   *  the last position, and later moves are hovers again. */
+  cancelDrag(): void {
+    const w = this.capture, e = this.last;
+    this.capture = null; this.last = null;
+    if (w && e) { w.mouseUp?.(e); this.onInvalidate(); }
+  }
+  key(e: KeyEv): boolean {
+    const w = this.active();
+    if (!w || !this.drawn.has(w)) return false;
+    if (w !== this.keyWin) { this.keyWin = w; this.keyFresh = false; }
+    if (e.repeat && !this.keyFresh) return false;
+    if (!e.repeat) this.keyFresh = true;
+    const r = w.key?.(e) ?? false;
+    this.onInvalidate();
+    return r;
+  }
   takesText(): boolean { return this.active()?.takesText?.() ?? false; }
 }

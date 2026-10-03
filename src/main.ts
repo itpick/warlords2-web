@@ -44,6 +44,7 @@ async function boot() {
     requestAnimationFrame(() => { pending = false; frame(); });
   };
 
+  canvas.style.touchAction = 'none';   // pointer events, not browser panning/zooming, on the desktop
   const mods = (e: MouseEvent | KeyboardEvent): Mods => ({ shift: e.shiftKey, option: e.altKey, command: e.metaKey || e.ctrlKey });
   const at = (e: PointerEvent): MouseEv => ({ ...toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale), mods: mods(e), when: e.timeStamp });
   canvas.addEventListener('pointerdown', e => {
@@ -55,6 +56,10 @@ async function boot() {
   });
   canvas.addEventListener('pointermove', e => app.mouseMove(at(e)));
   canvas.addEventListener('pointerup', e => { if (e.button === 0) app.mouseUp(at(e)); });
+  // a cancelled pointer (touch scroll, system gesture, lost capture) ends the drag; after a
+  // normal release the capture is already gone and this does nothing
+  canvas.addEventListener('pointercancel', () => app.cancelDrag());
+  canvas.addEventListener('lostpointercapture', () => app.cancelDrag());
   window.addEventListener('keydown', e => {
     // F toggles full screen, except as a menu-key equivalent or while a text field owns the keyboard
     if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !app.takesText()) {
