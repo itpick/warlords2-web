@@ -1,8 +1,10 @@
 // The computer side (main.c ExecuteAITurn, PPC FUN_1000c9c8 .. FUN_1000d808).
 // So far: AIInitBlock, AIOrdSync, AIStep0 without the neighbour table,
 // AIStepRoles without the neighbour rewrite, the orphan-city claim, AITurnTotals,
-// NotorietyOnStanceDrop, the ally-flag copy, the hero census, AIMayAllyHuman.
-// No stack moves. AINeighbourEnsure (24f7a29) is not ported.
+// NotorietyOnStanceDrop, the ally-flag copy, the hero census, AIMayAllyHuman,
+// and the dry production scorers (AIChooseProduction, AICityGoodSlot,
+// AIWeakestSlot, AICityProducing). No stack moves. AINeighbourEnsure (24f7a29)
+// is not ported. Production is not set from here.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -10,7 +12,8 @@ import { dice } from './rng';
 import type { AIBlock, AIFront, AIOrder, GameState } from './state';
 import { aiDist } from './move';
 import { terrainAt } from './terrain';
-import { playerIncome, playerUpkeep } from './turnstart';
+import { citySlotStat } from './production';
+import { playerIncome, playerUpkeep, techFlag } from './turnstart';
 
 export const AI_CITIES = 140;
 
@@ -324,6 +327,102 @@ export function aiHeroCensus(s: GameState, p: number): void {
     if (!a.types.some(t => t === 0x1c)) continue;
     b.heroCount++;
   }
+}
+
+// main.c kAIWmove / kAIWstr / kAIWtime (PEF 0xadd0 / 0xade0 / 0xadf0).
+const W_MOVE = [0, 1, 1, 1, 1, 1, 10, 0];
+const W_STR = [0, 4, 10, 10, 10, 10, 1, 0];
+const W_TIME = [0, 10, 10, 5, 5, 5, 10, 0];
+
+/** The slot's own strength (ext+0x44+k). A blank slot (strength and moves both 0)
+ *  falls back to the army set, as CitySlotStat does. Indexed by slot: two slots
+ *  may share a type, and CitySlotStat would return only the first. */
+function slotStrengthAt(s: GameState, w: World, ci: number, k: number): number {
+  const c = s.cities[ci];
+  if (!c) return 0;
+  const t = c.slots[k] ?? -1;
+  if (t < 0) return 0;
+  if ((c.slotStrength[k] ?? 0) !== 0 || (c.slotMove[k] ?? 0) !== 0) return c.slotStrength[k] ?? 0;
+  return (w.units[t]?.stats[0] ?? 0) & 0xff;
+}
+
+/** main.c AICityProducing (FUN_1001e4b0). False when production is idle, the
+ *  countdown has not started, or progress still equals the slot's full turn
+ *  count (just set). No dice. */
+export function aiCityProducing(s: GameState, w: World, ci: number): boolean {
+  const c = s.cities[ci];
+  if (!c) return false;
+  const cur = c.production;
+  const turns = c.progress;
+  if (cur < 0 || turns <= 0) return false;
+  if (turns === citySlotStat(s, w, ci, cur, 1)) return false;
+  return true;
+}
+
+/** main.c AIWeakestSlot (FUN_1001e9d0). The first empty slot wins at once;
+ *  else the slot of least strength, class 1 (AITypeFlag 5) adding 2. bestS
+ *  starts at 10, so a city of four filled slots returns -1 only when none
+ *  scored below 10. No dice. */
+export function aiWeakestSlot(s: GameState, w: World, ci: number): number {
+  const c = s.cities[ci];
+  if (!c) return -1;
+  let best = -1;
+  let bestS = 10;
+  for (let k = 0; k < 4; k++) {
+    const t = c.slots[k] ?? -1;
+    if (t < 0) return k;
+    let str = slotStrengthAt(s, w, ci, k);
+    if (aiTypeFlag(w, t, 5) === 1) str += 2;
+    if (str < bestS) { bestS = str; best = k; }
+  }
+  return best;
+}
+
+/** main.c AIChooseProduction (FUN_1001e794), dry only. Walks slots 3..0.
+ *  Strength is citySlotStat 0, plus 2 with the tech flag, capped at 9, plus 2
+ *  for class 1. Turns are citySlotStat 1, plus 1 when mode is not 6 and that
+ *  strength is below 3, capped at 10. Mode 4 keeps flyers only. Score is
+ *  (10-turns)*Wtime + strength*Wstr + trunc(moves*Wmove/2), weights at mode&7.
+ *  Strictly greater replaces; a tie keeps the earlier (higher-index) winner.
+ *  Returns the type, or -1. Does not set production. No dice. */
+export function aiChooseProduction(s: GameState, w: World, p: number, ci: number, mode: number): number {
+  const c = s.cities[ci];
+  if (!c) return -1;
+  const mi = mode & 7;
+  const tech = techFlag(w, p);
+  let best = -1;
+  let bestScore = 0;
+  for (let k = 3; k >= 0; k--) {
+    const t = c.slots[k] ?? -1;
+    if (t < 0) continue;
+    let str = citySlotStat(s, w, ci, t, 0) + (tech ? 2 : 0);
+    if (str > 9) str = 9;
+    if (aiTypeFlag(w, t, 5) === 1) str += 2;
+    let turns = citySlotStat(s, w, ci, t, 1);
+    if (mode !== 6 && str < 3) turns++;
+    if (turns > 10) turns = 10;
+    if (mode === 4 && aiTypeFlag(w, t, 0) === 0) continue;
+    const mv = citySlotStat(s, w, ci, t, 3) * W_MOVE[mi]!;
+    let score = (10 - turns) * W_TIME[mi]! + str * W_STR[mi]! + Math.trunc(mv / 2);
+    score = (score << 16) >> 16;
+    if (bestScore < score) { bestScore = score; best = t; }
+  }
+  return best;
+}
+
+/** main.c AICityGoodSlot (FUN_1001f648), the boolean only. Dry-chooses mode 3.
+ *  False when that is -1. Strength of the winning type, plus 2 for class 1:
+ *  false when ownCities >= 9 and strength <= 3, or ownCities >= 5 and
+ *  strength <= 2. The slot index is not returned. No dice. */
+export function aiCityGoodSlot(s: GameState, w: World, p: number, ci: number): boolean {
+  const best = aiChooseProduction(s, w, p, ci, 3);
+  if (best === -1) return false;
+  let str = citySlotStat(s, w, ci, best, 0);
+  if (aiTypeFlag(w, best, 5) === 1) str += 2;
+  const own = s.ai[p]?.ownCities ?? 0;
+  if (own >= 9 && str <= 3) return false;
+  if (own >= 5 && str <= 2) return false;
+  return true;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

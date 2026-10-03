@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiClaimOrphan, aiHeroCensus, aiMayAllyHuman, aiStep0, aiStep7, aiTurn, aiTypeFlag, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
+import { aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiHeroCensus, aiMayAllyHuman, aiStep0, aiStep7, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -574,3 +574,55 @@ test('AIMayAllyHuman is true only for a computer Warlord shielding a human ally 
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
 });
+
+test('dry production scoring picks by mode weights and does not set production', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  const owned = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 1 && c.sType < 2);
+  expect(owned).toBeGreaterThanOrEqual(0);
+  const c = t.cities[owned]!;
+  // four known types: weak slow, strong slow, flyer, empty
+  const land = w.units.findIndex((_u, i) => i !== 0x1c && aiTypeFlag(w, i, 0) === 0 && (w.units[i]!.stats[0]! & 0xff) >= 1);
+  const fly = w.units.findIndex((_u, i) => aiTypeFlag(w, i, 0) !== 0);
+  expect(land).toBeGreaterThanOrEqual(0);
+  expect(fly).toBeGreaterThanOrEqual(0);
+  c.slots = [land, land, fly, -1];
+  c.slotStrength = [2, 6, 4, 0];
+  c.slotTurns = [4, 4, 5, 0];
+  c.slotMove = [10, 10, 16, 0];
+  c.slotCost = [4, 8, 10, 0];
+  c.production = land;
+  c.progress = c.slotTurns[0]!;                 // just set: not yet producing
+  const before = { production: c.production, progress: c.progress, slots: c.slots.slice() };
+  const calls = t.rngCalls;
+  expect(aiCityProducing(t, w, owned)).toBe(false);
+  c.progress = c.slotTurns[0]! - 1;
+  expect(aiCityProducing(t, w, owned)).toBe(true);
+  expect(aiWeakestSlot(t, w, owned)).toBe(3);   // empty first
+  c.slots[3] = land;
+  c.slotStrength[3] = 1;
+  c.slotTurns[3] = 4;
+  c.slotMove[3] = 10;
+  expect(aiWeakestSlot(t, w, owned)).toBe(3);   // strength 1
+  const mode3 = aiChooseProduction(t, w, 1, owned, 3);
+  expect(mode3).toBeGreaterThanOrEqual(0);
+  const mode4 = aiChooseProduction(t, w, 1, owned, 4);
+  expect(mode4).toBe(fly);                      // flyers only
+  expect(c.production).toBe(before.production);
+  expect(c.progress).toBe(c.slotTurns[0]! - 1);
+  expect(c.slots).toEqual([land, land, fly, land]);
+  expect(t.rngCalls).toBe(calls);
+  t.ai[1]!.ownCities = 5;
+  c.slots = [land, -1, -1, -1];
+  c.slotStrength = [2, 0, 0, 0];
+  c.slotTurns = [4, 0, 0, 0];
+  c.slotMove = [10, 0, 0, 0];
+  expect(aiCityGoodSlot(t, w, 1, owned)).toBe(false);  // ownCities >= 5 and s <= 2
+  c.slotStrength[0] = 6;
+  expect(aiCityGoodSlot(t, w, 1, owned)).toBe(true);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.cities[owned]!.production).toBe(s.cities[owned]!.production);
+});
+
