@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickTypeToBuy, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -947,3 +947,55 @@ test('picking a type to buy rolls the score and does not spend', () => {
   expect(played.ai[1]!.lastBoughtType).toBe(-1);
 });
 
+
+test('the city for a bought type is the longest-held weak city that lacks it', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  const real = (i: number) => i < t.cityCount && t.cities[i]!.sType < 2 && terrainAt(t, w, t.cities[i]!.x, t.cities[i]!.y) === 10;
+  const donor = t.cities.findIndex((c, i) => real(i) && c.owner !== 1);
+  expect(donor).toBeGreaterThanOrEqual(0);
+  t.cities[donor]!.owner = 1;
+  const mine = t.cities.map((c, i) => real(i) && c.owner === 1 ? i : -1).filter(i => i >= 0);
+  expect(mine.length).toBeGreaterThanOrEqual(2);
+  const lo = mine[0]!;
+  const hi = mine[mine.length - 1]!;
+  const arm = (ci: number, slots: number[]) => {
+    const c = t.cities[ci]!;
+    c.slots = slots;
+    c.slotStrength = [1, 0, 0, 0];
+    c.slotTurns = [1, 0, 0, 0];
+    c.slotMove = [8, 0, 0, 0];
+    c.slotCost = [1, 0, 0, 0];
+  };
+  arm(hi, [-1, -1, -1, -1]);
+  arm(lo, [-1, -1, -1, -1]);
+  t.ai[1]!.role[hi] = 4;
+  t.ai[1]!.role[lo] = 4;
+  t.ai[1]!.turnsOwned[hi] = 2;
+  t.ai[1]!.turnsOwned[lo] = 9;          // held longer, but seen second; 9 wins
+  t.ai[1]!.ownCities = 1;               // a strength-1 slot is not a good slot
+  const calls = t.rngCalls;
+  expect(aiPickCityForType(t, w, 1, 7)).toBe(lo);
+  t.ai[1]!.turnsOwned[hi] = 9;
+  t.ai[1]!.turnsOwned[lo] = 9;          // tie: the higher index, scanned first
+  expect(aiPickCityForType(t, w, 1, 7)).toBe(hi);
+  t.ai[1]!.role[hi] = 2;                // interior is never the city
+  expect(aiPickCityForType(t, w, 1, 7)).toBe(lo);
+  t.ai[1]!.role[hi] = 4;
+  t.cities[hi]!.slots[0] = 7;           // already has the type
+  expect(aiPickCityForType(t, w, 1, 7)).toBe(lo);
+  t.cities[hi]!.slots[0] = -1;
+  t.ai[1]!.ownCities = 1;
+  t.cities[hi]!.slots = [4, -1, -1, -1];
+  t.cities[hi]!.slotStrength = [9, 0, 0, 0];
+  t.cities[hi]!.slotTurns = [3, 0, 0, 0];
+  t.cities[hi]!.slotMove = [16, 0, 0, 0];
+  // mode 3 of a strong slot is a good slot: not eligible
+  expect(aiCityGoodSlot(t, w, 1, hi)).toBe(true);
+  expect(aiPickCityForType(t, w, 1, 7)).toBe(lo);
+  expect(t.rngCalls).toBe(calls);
+  expect(t.ai[1]!.lastBoughtType).toBe(-1);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});

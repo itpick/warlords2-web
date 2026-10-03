@@ -6,9 +6,10 @@
 // AIWeakestSlot, AICityProducing), AISetProduction, and the production
 // switch (AIStepProduction's per-city loop only), and AIBuyFlyerSlot
 // for roles 2 and 13 when cflags bit 1 is clear. AIPickTypeToBuy rolls
-// a type and does not spend. No stack moves. AINeighbourEnsure (24f7a29)
-// is not ported. No feeder pass, no AIRolesNoNeutral. aiTurn does not
-// set production and does not pick a type to buy.
+// a type and does not spend. AIPickCityForType is the longest-held weak
+// own city that lacks the type. No dice. No stack moves. AINeighbourEnsure
+// (24f7a29) is not ported. No feeder pass, no AIRolesNoNeutral. aiTurn does
+// not set production, does not pick a type to buy, and does not pick a city.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -624,6 +625,34 @@ export function aiPickTypeToBuy(s: GameState, w: World, big: boolean): number {
     minStr--;
     if (minStr < 1) minStr = 1;
   }
+}
+
+
+/** main.c AIPickCityForType (FUN_1000cf78). Real cities from cityCount-1
+ *  down to 0. Not own: leave it. A city that already has the type in any
+ *  slot is not lacking it. An empty slot is -1, so a search for -1 does
+ *  not treat an empty slot as lacking. Role 2 is skipped. A city whose
+ *  aiCityGoodSlot is true is skipped, including a dry mode-3 choice of -1
+ *  (that test is false, so the city stays eligible). Among the rest, the
+ *  turnsOwned byte strictly greater than the best wins. The best starts
+ *  at -1, so a byte of 0 wins. A tie keeps the higher index. Returns -1
+ *  when none qualify. Writes nothing. No dice. Not called from aiTurn. */
+export function aiPickCityForType(s: GameState, w: World, p: number, type: number): number {
+  const b = s.ai[p];
+  if (!b) return -1;
+  let best = -1;
+  let bestOwned = -1;
+  for (let ci = s.cityCount - 1; ci >= 0; ci--) {
+    if (!realCity(s, w, ci) || s.cities[ci]!.owner !== p) continue;
+    const slots = s.cities[ci]!.slots;
+    let lacks = true;
+    for (let k = 3; k >= 0; k--) if ((slots[k] ?? -1) === type) lacks = false;
+    if (!lacks || (b.role[ci] ?? 0) === 2) continue;
+    if (aiCityGoodSlot(s, w, p, ci)) continue;
+    const owned = (b.turnsOwned[ci] ?? 0) & 0xff;
+    if (owned > bestOwned) { best = ci; bestOwned = owned; }
+  }
+  return best;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
