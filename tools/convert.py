@@ -15,7 +15,7 @@ DEC = os.environ['WL2_DECOMPILE']
 GAME = os.path.join(DEC, 'Warlords II')
 APP = os.path.join(GAME, 'Warlords II.app')
 TERRAIN = os.path.join(GAME, 'Terrain', 'Grasslands')   # the default terrain set
-OUT = os.path.join(ROOT, 'assets')
+OUT = os.path.join(ROOT, 'assets')   # set by main()
 
 
 def mac(b: bytes) -> str:
@@ -123,7 +123,12 @@ def menus(app: dict) -> list:
     return out
 
 
-def main():
+def main(argv=None):
+    import argparse
+    global OUT
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--out', default=os.environ.get('WL2_ASSETS_OUT') or os.path.join(ROOT, 'assets'))
+    OUT = ap.parse_args(argv).out
     for d in ('pict', 'cicn', 'icons', 'data'):
         os.makedirs(os.path.join(OUT, d), exist_ok=True)
     app = read_fork(APP)

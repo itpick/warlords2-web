@@ -72,11 +72,12 @@ def lookup(forks: list, fam: str, size: int):
 def main():
     load_dotenv(os.path.join(ROOT, '.env'))
     ap = argparse.ArgumentParser()
+    ap.add_argument('--out', default=os.environ.get('WL2_ASSETS_OUT') or os.path.join(ROOT, 'assets'))
     ap.add_argument('--require', action='append', help='Family:size, repeatable (default: the M1 set)')
     args = ap.parse_args()
     required = args.require or REQUIRED
     game = read_fork(os.path.join(os.environ['WL2_DECOMPILE'], 'Warlords II', 'Warlords II.app'))
-    out = os.path.join(ROOT, 'assets', 'fonts'); os.makedirs(out, exist_ok=True)
+    out = os.path.join(args.out, 'fonts'); os.makedirs(out, exist_ok=True)
     disks = []           # lazily loaded disk fork lists, in DISKS order
     missing, written = [], []
     for spec in required:
@@ -96,9 +97,10 @@ def main():
     if missing:
         print('missing bitmap font sizes: ' + ', '.join(missing), file=sys.stderr); sys.exit(1)
     # manifest.json is shared with tools/convert.py: this tool owns only "fonts"
-    mpath = os.path.join(ROOT, 'assets', 'manifest.json')
+    mpath = os.path.join(args.out, 'manifest.json')
     manifest = json.load(open(mpath)) if os.path.exists(mpath) else {}
     manifest['fonts'] = sorted(set(manifest.get('fonts', [])) | set(written)) if args.require else sorted(written)
+    os.makedirs(args.out, exist_ok=True)
     json.dump(manifest, open(mpath, 'w'), ensure_ascii=False)
 
 if __name__ == '__main__':

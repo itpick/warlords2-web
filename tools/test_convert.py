@@ -1,28 +1,44 @@
-import json, os, subprocess, sys
+import filecmp, hashlib, json, os, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-A = os.path.join(ROOT, 'assets')
+COMMITTED = os.path.join(ROOT, 'assets')
+A = tempfile.mkdtemp(prefix='wl2-convert-')
 MANIFEST = os.path.join(A, 'manifest.json')
-_saved_fonts = None
+
+def _committed_hashes():
+    files = [os.path.join(COMMITTED, 'manifest.json')]
+    d = os.path.join(COMMITTED, 'data')
+    files += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith('.json')]
+    return {f: hashlib.sha256(open(f, 'rb').read()).hexdigest() for f in files}
+
+_before = None
 
 def setup_module(_):
-    global _saved_fonts
+    global _before
+    _before = _committed_hashes()
     # convert.py shares manifest.json with fonts.py: plant a foreign key to check it survives
-    m = json.load(open(MANIFEST)) if os.path.exists(MANIFEST) else {}
-    _saved_fonts = m.get('fonts')
-    m['fonts'] = _saved_fonts if _saved_fonts is not None else '__probe__'
-    os.makedirs(A, exist_ok=True)
-    json.dump(m, open(MANIFEST, 'w'))
-    try:
-        subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'convert.py')], check=True, cwd=ROOT)
-    except Exception:
-        teardown_module(None)   # pytest skips teardown when setup fails
-        raise
+    json.dump({'fonts': ['__probe__']}, open(MANIFEST, 'w'))
+    subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'convert.py'), '--out', A], check=True, cwd=ROOT)
 
-def teardown_module(_):
+def test_writes_only_into_out_dir():
+    assert os.path.exists(os.path.join(A, 'data', 'pltt1000.json'))
+    assert _committed_hashes() == _before   # the committed assets were not touched
+
+def test_output_equals_committed_assets():
+    """A converter change must not silently alter the committed assets: regenerate with
+    `npm run assets` and commit both together."""
+    for f in ('pltt1000', 'strings', 'dat1000', 'views', 'txst', 'scenarios', 'menus'):
+        assert open(os.path.join(A, 'data', f'{f}.json'), 'rb').read() == \
+               open(os.path.join(COMMITTED, 'data', f'{f}.json'), 'rb').read(), f
+    ours, theirs = json.load(open(MANIFEST)), json.load(open(os.path.join(COMMITTED, 'manifest.json')))
+    for k in ('pict', 'cicn', 'icon'):
+        assert ours[k] == theirs[k], k
+    for d, k in (('pict', 'pict'), ('cicn', 'cicn')):
+        for i in ours[k]:
+            assert filecmp.cmp(os.path.join(A, d, f'{i}.png'), os.path.join(COMMITTED, d, f'{i}.png'), shallow=False), f'{d} {i}'
+
+def test_manifest_keeps_foreign_keys():
     m = json.load(open(MANIFEST))
-    if _saved_fonts is None:
-        m.pop('fonts', None)
-    json.dump(m, open(MANIFEST, 'w'))
+    assert m['fonts'] == ['__probe__'] and 3000 in m['pict'] and 1001 in m['pict']
 
 def test_palette_has_256_entries_and_known_greys():
     pal = json.load(open(os.path.join(A, 'data', 'pltt1000.json')))
@@ -54,10 +70,6 @@ def test_txst_1011_is_illuria_17_teal():
     t = json.load(open(os.path.join(A, 'data', 'txst.json')))
     assert t['1011'] == {'font': 'Illuria', 'size': 17, 'face': 0, 'color': [0x12, 0x88, 0xD0]}
     assert t['1002']['font'] == 'Chicago'
-
-def test_manifest_keeps_foreign_keys():
-    m = json.load(open(MANIFEST))
-    assert 'fonts' in m and 3000 in m['pict'] and 1001 in m['pict']
 
 def test_manifest_has_every_pict_and_cicn_in_the_source_forks():
     sys.path.insert(0, ROOT)
