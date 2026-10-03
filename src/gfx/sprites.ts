@@ -61,21 +61,20 @@ export function drawArmySprite(p: Port, a: Assets, owner: number, sprite: number
   }
 }
 
-/** main.c DrawArmyGhostAt (a pending order's destination): black stays black, every other sprite
- *  pixel is white on a checkerboard ((x+i+y+j) even), the rest see-through. main.c draws the map
- *  with SetOrigin(sViewPixX, sViewPixY) (main.c:8479), so the parity is that of MAP pixels:
- *  `parity` is the offset from the caller's coordinates to map coordinates, mod 2
- *  ((view.x + view.y) & 1 for the map view). */
-export function drawArmyGhost(p: Port, owner: number, sprite: number, x: number, y: number, parity = 0): void {
-  const id = armySheet(owner), b = p.pictures(id), key = sheetKeyRgb(id, b), s = spriteSrc(sprite);
-  const black = p.clut.color2Index([0, 0, 0]), white = p.clut.color2Index([255, 255, 255]);
-  for (let j = 0; j < 29; j++) for (let i = 0; i < 32; i++) {
-    const o = ((s.top + j) * b.width + s.left + i) * 4;
-    const r = b.rgba[o]!, g = b.rgba[o + 1]!, bl = b.rgba[o + 2]!;
-    if (r === key[0] && g === key[1] && bl === key[2]) continue;
-    if ((r | g | bl) < 0x10) p.setCPixel(x + i, y + j, black);   // 16-bit (r|g|b) < 0x1000
-    else if (((x + i + y + j + parity) & 1) === 0) p.setCPixel(x + i, y + j, white);
-  }
+/** The ghost sheet: PICT 30009, ready-made outlines of every army sprite (black outline, a baked
+ *  0xEEEEEE checkerboard, white key), drawn on a 32-px row grid. */
+export const GHOST_SHEET = 30009;
+
+/** A pending order's destination (the original's ghost; main.c DrawArmyGhostAt synthesises one
+ *  from the army sheet with a checkerboard instead): PICT 30009 copied mode 36 on its white key
+ *  with the army sheets' cell rect (32x29 on a 30-px row stride), to (x, y - 2) for a sprite
+ *  drawn at (x, y). Measured on hover_t2_full.png (hero ghost on (89,11), view (3072,0)): the
+ *  figure of 30009's cell (384,32) sits at (506,487) pixel for pixel with its last row (sheet
+ *  y 59) not drawn, which is what the 30-px stride rect (384,30)-(416,59) placed at (506,485)
+ *  gives; no other cell of PICTs 30000-30009 matches (M2 Task 18 review). The rect is pinned by
+ *  that one row-1 sprite; row-0 sprites are unmeasured. */
+export function drawArmyGhost(p: Port, sprite: number, x: number, y: number): void {
+  drawKeyed(p, GHOST_SHEET, spriteSrc(sprite), rect(x, y - 2, x + 32, y + 27));
 }
 
 /** main.c DrawSmallShieldIcon (default armies): side f's 11x14 shield from PICT 30010 at

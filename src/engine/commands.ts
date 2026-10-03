@@ -36,6 +36,7 @@ export type GameEvent =
   | { type: 'attackDeferred'; armies: number[]; at: Point }        // combat is milestone 3
   | { type: 'boatsDeferred'; armies: number[]; at: Point }         // boarding/landing is milestone 3
   | { type: 'nextGroupSelected'; armies: number[] }
+  | { type: 'moveAllGroup'; armies: number[]; from: Point }        // Move All selects this group (on `from`), its moves follow
   | { type: 'nothingToSelect' };
 
 export type Applied = { state: GameState; events: GameEvent[] };

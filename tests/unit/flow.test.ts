@@ -170,5 +170,50 @@ describe('a selected stack with orders shows its remaining path (main.c:9357; sc
     expect(pv.steps.length).toBeGreaterThan(1);
     ctl.preview = { steps: [{ x: 87, y: 8 }], cum: [1] };
     expect(ctl.pendingPath()).toBeNull();
+    ctl.preview = null;
+    ctl.anim = { armies: [lead], at: { x: 86, y: 9 } };          // no pending path while a move animates
+    expect(ctl.pendingPath()).toBeNull();
+    ctl.anim = null;
   });
+});
+
+describe('Move All Armies in the app (main.c MoveAllArmies: one group after the other)', () => {
+  test('while group 1 walks, group 2 stands on its start; each group\'s start tile is revealed first', async () => {
+    const app = await toPlay();
+    const ctl = app.game!.ctl;
+    const hero = ctl.state.armies.findIndex(a => a.owner === ctl.state.current && a.types[0] === 28);
+    const cav = ctl.state.armies.findIndex(a => a.owner === ctl.state.current && a.types[0] === 4);
+    ctl.send({ type: 'setPath', armies: [hero], to: { x: 86, y: 11 } });
+    ctl.send({ type: 'setPath', armies: [cav], to: { x: 86, y: 10 } });
+    ctl.setView(0, 0);                                           // far from Mirea
+    const snaps: { anim: number[] | null; lead: number; view: { x: number; y: number }; pos: Record<number, [number, number]> }[] = [];
+    const prev = ctl.onChange;
+    ctl.onChange = () => {
+      const d = ctl.drawState();
+      snaps.push({ anim: ctl.anim?.armies ?? null, lead: ctl.selection?.lead ?? -1, view: { ...ctl.view },
+        pos: { [hero]: [d.armies[hero]!.x, d.armies[hero]!.y], [cav]: [d.armies[cav]!.x, d.armies[cav]!.y] } });
+      prev();
+    };
+    app.command(1403); await settle(app);
+    const firstAnim = snaps.find(s => s.anim !== null)!;
+    const first = firstAnim.anim![0]!, other = first === hero ? cav : hero;
+    expect(firstAnim.pos[other]).toEqual([86, 8]);              // not yet moved: drawn on its start
+    // before each group walks, the view shows its start tile (86,8)
+    for (const lead of [first, other]) {
+      const sel = snaps.find(s => s.lead === lead && s.anim === null)!;
+      expect(sel).toBeDefined();
+      const tx = 86 * 40, ty = 8 * 40;
+      expect(tx >= sel.view.x && tx + 40 <= sel.view.x + 776 && ty >= sel.view.y && ty + 40 <= sel.view.y + 710).toBe(true);
+    }
+    expect([ctl.state.armies[hero]!.y, ctl.state.armies[cav]!.y]).toEqual([11, 10]);
+  });
+});
+
+test('a failing flow reaches App.onError (main.ts: showError)', async () => {
+  const app = await toPlay();
+  const errs: unknown[] = [];
+  app.onError = e => errs.push(e);
+  app.game!.flow.spawn(Promise.reject(new Error('boom')));
+  await tick();
+  expect(errs).toHaveLength(1);
 });

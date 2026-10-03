@@ -64,6 +64,7 @@ async function boot() {
     }
     return css;
   };
+  app.onError = showError;
   app.onCursor = id => { canvas.style.cursor = cssFor(id); };
 
   // The selected stack's halo (PICT 1002, 4 frames; main.c sHaloFrame) advances every 6 ticks

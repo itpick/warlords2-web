@@ -69,6 +69,8 @@ export class App {
    *  turns it into a CSS cursor; the game's controller reports through setCursor (Task 18 sets
    *  GameController.onCursor = id => app.setCursor(id)). */
   onCursor: (id: number) => void = () => {};
+  /** A game flow failed (main.ts shows it like a boot error). */
+  onError: (err: unknown) => void = err => { console.error(err); };
   setCursor(id: number): void { this.onCursor(id); }
 
   constructor(private readonly a: Assets, private readonly opts: AppOptions = {}) {
@@ -109,7 +111,8 @@ export class App {
     const flow = new GameFlow(this.a, this.wm, ctl);
     this.game = { ctl, flow };
     this.onInvalidate();
-    void flow.play(start.events);
+    flow.onError = err => this.onError(err);
+    flow.spawn(flow.play(start.events));
   }
 
   /** The boot flow; resolves when the game (or the random-map placeholder) is up. */

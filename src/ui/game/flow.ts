@@ -6,6 +6,7 @@
 // alive when the main loop runs again (sControlsLive).
 import type { Assets } from '../../data/assets';
 import type { GameEvent } from '../../engine/commands';
+import type { Point } from '../../engine/state';
 import { buildStack } from '../../engine/stack';
 import { wait } from '../speed';
 import type { Win, WindowManager } from '../wm';
@@ -31,11 +32,13 @@ export class GameFlow {
   beeps = 0;
   /** Screens and notices of later milestones the flow was asked for (placeholders). */
   readonly placeholders: string[] = [];
+  /** A flow that failed (an engine throw): main.ts shows it on the canvas. */
+  onError: (err: unknown) => void = err => { console.error(err); };
   /** Test hook: each computer side's strip progress as it is set. */
   onAiProgress: (player: number, progress: number) => void = () => {};
 
   constructor(private readonly a: Assets, private readonly wm: WindowManager, readonly ctl: GameController) {
-    ctl.onEndTurn = () => { void this.endTurn(); };
+    ctl.onEndTurn = () => this.spawn(this.endTurn());
     ctl.onUi = u => this.ui(u);
   }
 
@@ -160,8 +163,8 @@ export class GameFlow {
   command(cmd: number): void {
     if (!commandEnabled(this.ctl, cmd)) { this.beep(); return; }
     switch (cmd) {
-      case CMD.endTurn: void this.endTurn(); return;
-      case CMD.moveAll: void this.moveAll(); return;
+      case CMD.endTurn: this.spawn(this.endTurn()); return;
+      case CMD.moveAll: this.spawn(this.moveAll()); return;
       case CMD.moveGroup: case CMD.cancelPath: case CMD.nextGroup: case CMD.deselect:
         this.ctl.command(cmd);
         return;
@@ -169,29 +172,47 @@ export class GameFlow {
     }
   }
 
-  /** Orders > Move All Armies (PPC FUN_10041cf8): the engine runs every group's orders; each
-   *  group the engine selects (nextGroupSelected) is selected here, revealed (FUN_1005cc8c) and its
-   *  steps animated. */
+  /** Orders > Move All Armies (PPC FUN_10041cf8, main.c MoveAllArmies): the engine runs every
+   *  group's orders (the selected stack first, then nearest-first from the Next Group reference,
+   *  FUN_1005619c); the screen plays them one group after the other: each group is selected, its
+   *  start tile revealed (RevealTile before MoveAllRunOrders), its steps animated, while the
+   *  groups still to come stand on their start tiles (GameController.held). */
   private async moveAll(): Promise<void> {
     const c = this.ctl;
-    const events = c.send({ type: 'moveAll', armies: c.selectedArmies() });
+    const before = c.state, first = c.selectedArmies();
+    const events = c.send({ type: 'moveAll', armies: first });
+    type Seg = { armies: number[]; from: Point | null; events: GameEvent[] };
+    const segs: Seg[] = [{ armies: first, from: null, events: [] }];
+    for (const e of events) {
+      if (e.type === 'moveAllGroup') segs.push({ armies: e.armies, from: e.from, events: [] });
+      else segs.at(-1)!.events.push(e);
+    }
+    // every record that moves is held on its start until its group plays
+    c.held = new Map();
+    for (const sg of segs)
+      for (const e of sg.events)
+        if (e.type === 'moved')
+          for (const i of e.armies) {
+            const a0 = before.armies[i];
+            if (a0 && !c.held.has(i)) c.held.set(i, sg.from ?? { x: a0.x, y: a0.y });
+          }
     this.running++;
     try {
-      let seg: GameEvent[] = [];
-      const flush = async () => { if (seg.length) await c.playMoveEvents(seg); seg = []; };
-      for (const e of events) {
-        if (e.type !== 'nextGroupSelected') { seg.push(e); continue; }
-        await flush();
-        const lead = e.armies[0]!;
-        c.selection = { lead, slots: buildStack(c.state, c.w, lead) };
-        c.preview = null;
-        const a = c.state.armies[lead];
-        if (a) c.reveal(a.x, a.y);
-        c.onChange();
+      for (const sg of segs) {
+        if (sg.from) {
+          const lead = sg.armies[0]!;
+          c.selection = { lead, slots: buildStack(c.state, c.w, lead) };
+          c.preview = null;
+          c.reveal(sg.from.x, sg.from.y);
+          c.onChange();
+        }
+        for (const e of sg.events) if (e.type === 'moved') for (const i of e.armies) c.held.delete(i);
+        if (sg.events.length) await c.playMoveEvents(sg.events);
       }
-      await flush();
     } finally {
+      c.held = new Map();
       this.running--;
+      c.onChange();
     }
   }
 
@@ -201,7 +222,7 @@ export class GameFlow {
       case 'beep': this.beep(); return;
       case 'command': this.command(u.id); return;
       case 'cityProduction':
-        if (this.ctl.phase === 'play') void this.play([{ type: 'cityProduction', city: u.city }]);
+        if (this.ctl.phase === 'play') this.spawn(this.play([{ type: 'cityProduction', city: u.city }]));
         return;
       // milestone 3 (combat, boats), milestone 5 (city Info pane, site info, the Military Advisor,
       // the help screens): placeholders that beep
@@ -215,6 +236,9 @@ export class GameFlow {
     this.placeholders.push(what);
     if (this.placeholders.length > 50) this.placeholders.shift();
   }
+
+  /** Runs a flow started by an event handler; a failure goes to onError. */
+  spawn(p: Promise<void>): void { p.catch(err => this.onError(err)); }
 
   /** SysBeep (sound is milestone 5). */
   private beep(): void { this.beeps++; }

@@ -219,9 +219,10 @@ describe('Move All Armies (PPC FUN_10041cf8)', () => {
   const o1 = apply(s, { type: 'setPath', armies: [hero], to: { x: 86, y: 11 } }, w).state;
   const o2 = apply(o1, { type: 'setPath', armies: [cav], to: { x: 86, y: 10 } }, w).state;
   const r = apply(o2, { type: 'moveAll', armies: [] }, w);
-  test('every own record with orders runs them once, each group selected first', () => {
-    const sel = r.events.filter(e => e.type === 'nextGroupSelected');
+  test('every own record with orders runs them once, each group selected first (with its start tile)', () => {
+    const sel = r.events.filter(e => e.type === 'moveAllGroup');
     expect(sel).toHaveLength(2);
+    for (const e of sel) expect(e).toMatchObject({ from: { x: 86, y: 8 } });
     expect([r.state.armies[hero]!.x, r.state.armies[hero]!.y]).toEqual([86, 11]);
     expect([r.state.armies[cav]!.x, r.state.armies[cav]!.y]).toEqual([86, 10]);
     expect(r.state.armies[hero]!.orders).toBe(0);

@@ -70,6 +70,9 @@ export class GameController {
   /** While a move animates: the moving records are drawn on `at` (main.c PathAnimateStep draws
    *  the map after each step). */
   anim: { armies: number[]; at: Point } | null = null;
+  /** Records whose moves the engine has made but the screen has not played yet (Move All's later
+   *  groups): drawn on their start tile until their turn comes. */
+  held = new Map<number, Point>();
   /** Screens and sounds the interaction asks for (city windows, advisor, beep, ...). */
   onUi: (u: UiRequest) => void = () => {};
   /** Return / Enter and the End Turn slot (Task 18 wires it). */
@@ -105,9 +108,16 @@ export class GameController {
 
   /** The state the map draws: during a step animation the moving records stand on the step. */
   drawState(): GameState {
-    const an = this.anim;
-    if (!an) return this.state;
-    return { ...this.state, armies: this.state.armies.map((a, i) => (an.armies.includes(i) ? { ...a, x: an.at.x, y: an.at.y } : a)) };
+    const an = this.anim, held = this.held;
+    if (!an && held.size === 0) return this.state;
+    return {
+      ...this.state,
+      armies: this.state.armies.map((a, i) => {
+        if (an && an.armies.includes(i)) return { ...a, x: an.at.x, y: an.at.y };
+        const h = held.get(i);
+        return h ? { ...a, x: h.x, y: h.y } : a;
+      }),
+    };
   }
 
   /** Selects the stack led by `lead` (main.c: sSelectedArmy, BuildStackArrays, SelectGroupFlags
@@ -130,7 +140,7 @@ export class GameController {
    *  screens2 t3sel). Recomputed only when the state or the selection changes. */
   pendingPath(): { steps: Point[]; cum: number[] } | null {
     const sel = this.selection, a = sel ? this.state.armies[sel.lead] : undefined;
-    if (!sel || !a || this.preview || this.ai || a.orders === 0 || a.dest.x < 0) return null;
+    if (!sel || !a || this.preview || this.ai || this.anim || a.orders === 0 || a.dest.x < 0) return null;
     const c = this.pendingCache;
     if (c && c.state === this.state && c.sel === sel) return c.pv;
     const pv = previewPath(this.state, this.w, this.selectedArmies(), a.dest);

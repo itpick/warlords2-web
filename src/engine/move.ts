@@ -838,7 +838,7 @@ function moveAllPick(s: GameState, p: number): number {
 /** Orders > Move All Armies (command 1403; PPC FUN_10041cf8, main.c MoveAllArmies): the selected
  *  stack runs its orders when it has a destination (FUN_100419b0(dest, 1)); then each record
  *  FUN_1005619c picks is marked visited and, with a destination, its group is selected
- *  (FUN_10055c64: `nextGroupSelected`) and runs its orders once. */
+ *  (FUN_10055c64: `moveAllGroup`, with the tile it starts from) and runs its orders once. */
 handle('moveAll', (s, c, w, ev) => {
   const p = s.current;
   const sel = s.armies[c.armies[0] ?? -1];
@@ -848,7 +848,7 @@ handle('moveAll', (s, c, w, ev) => {
     a.visited = true;
     if (a.dest.x < 0) continue;
     const group = selectGroupOf(s, w, p, i);
-    ev.push({ type: 'nextGroupSelected', armies: group });
+    ev.push({ type: 'moveAllGroup', armies: group, from: { x: a.x, y: a.y } });
     moveAllRun(s, w, group, ev);
   }
 });

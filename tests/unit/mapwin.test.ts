@@ -6,6 +6,7 @@ import { rect } from '../../src/gfx/bitmap';
 import { HERO } from '../../src/data/units';
 import { buildStack } from '../../src/engine/stack';
 import { previewPath } from '../../src/engine/move';
+import { apply } from '../../src/engine/commands';
 import { MAP_CONTENT, MAP_VIEW_W, MAP_VIEW_H, TURN_VIEW_W, VBAR } from '../../src/ui/game/layout';
 
 const VIEW = rect(MAP_CONTENT.left, MAP_CONTENT.top, MAP_CONTENT.left + MAP_VIEW_W, MAP_CONTENT.top + MAP_VIEW_H);
@@ -82,31 +83,15 @@ describe('selection and path preview', () => {
   });
 });
 
-describe('ghost checkerboard', () => {
-  // main.c draws the map with SetOrigin(sViewPixX, sViewPixY) (main.c:8479), so DrawArmyGhostAt's
-  // (x+i+y+j)&1 is anchored to map pixels: its white pixels sit where the MAP pixel's x+y is even,
-  // whatever the view origin. Centring on (89,11) gives view.y = 105 (odd).
-  test('white ghost pixels sit on even map-pixel parity with an odd view origin', () => {
+describe('the destination ghost (PICT 30009)', () => {
+  // hover_t2_full.png: the hero at (88,11) selected with its turn-1 order to (89,11); the ghost's
+  // cell at (506,487) = tile (89,11) at view (3072,0) + (8,7).
+  test('the ghost of a pending order matches the original pixel for pixel', () => {
     const { w, s } = turn1();
     const hero = s.armies.findIndex(a => a.types[0] === HERO && a.owner === s.current);
-    const prep = (sel: boolean) => (c: import('../../src/ui/game/controller').GameController) => {
-      if (sel) {
-        c.selection = { lead: hero, slots: buildStack(c.state, w, hero) };
-        c.preview = previewPath(c.state, w, c.selectedArmies(), { x: 89, y: 11 });
-      }
-      c.centerOn(89, 11);
-    };
-    const g = gameScreen(w, s, 'map_t1_full.png', prep(true)), plain = gameScreen(w, s, 'map_t1_full.png', prep(false));
-    expect((g.ctl.view.x + g.ctl.view.y) & 1).toBe(1);
-    const white = g.port.clut.color2Index([255, 255, 255]);
-    const L = MAP_CONTENT.left + 89 * 40 - g.ctl.view.x + 8, T = MAP_CONTENT.top + 11 * 40 - g.ctl.view.y + 7;
-    let even = 0, odd = 0;
-    for (let y = T; y < T + 29; y++) for (let x = L; x < L + 32; x++) {
-      if (g.port.getPixel(x, y) !== white || plain.port.getPixel(x, y) === white) continue;
-      const mx = x - MAP_CONTENT.left + g.ctl.view.x, my = y - MAP_CONTENT.top + g.ctl.view.y;
-      if ((mx + my) & 1) odd++; else even++;
-    }
-    expect(even).toBeGreaterThan(20);
-    expect(odd).toBe(0);
+    const t = apply(apply(s, { type: 'move', armies: [hero], to: { x: 88, y: 11 } }, w).state, { type: 'setPath', armies: [hero], to: { x: 89, y: 11 } }, w).state;
+    const g = gameScreen(w, t, 'hover_t2_full.png', c => { c.controlsLive = true; c.selection = { lead: hero, slots: buildStack(c.state, w, hero) }; });
+    expect(g.ctl.view).toEqual({ x: 3072, y: 0 });
+    expect(g.diff(rect(506, 487, 538, 516))).toBe(0);
   });
 });
