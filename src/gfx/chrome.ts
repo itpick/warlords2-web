@@ -202,3 +202,19 @@ export function scrollBarHit(r: Rect, vertical: boolean, s: ScrollState, x: numb
 export function drawGrowBox(p: Port, r: Rect, active: boolean): void {
   drawPaletteArt(p, active ? GROW_BOX : GROW_BOX_INACTIVE, r.left, r.top);
 }
+
+/** An altDBoxProc window's whole structure for `content`: a 1-px frame outside it and the 2-px
+ *  shadow right and below (measured on setup_full.png and the turn banner). */
+export function altDBoxFrame(content: Rect): Rect {
+  return rect(content.left - 1, content.top - 1, content.right + 3, content.bottom + 3);
+}
+
+/** altDBoxProc: a 1-px black frame outside the content and a 2-px shadow right and below,
+ *  starting 2px in from the frame's far corners. Leaves origin and clip at the screen. */
+export function drawAltDBox(p: Port, c: Rect): void {
+  p.origin = { x: 0, y: 0 }; p.clip = null;
+  p.rgbForeColor(0, 0, 0); p.penSize(1, 1);
+  p.frameRect(rect(c.left - 1, c.top - 1, c.right + 1, c.bottom + 1));
+  p.paintRect(rect(c.right + 1, c.top + 1, c.right + 3, c.bottom + 3));
+  p.paintRect(rect(c.left + 1, c.bottom + 1, c.right + 3, c.bottom + 3));
+}

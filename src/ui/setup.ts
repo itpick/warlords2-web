@@ -8,6 +8,7 @@ import {
 } from '../gfx/controls';
 import type { Assets } from '../data/assets';
 import { applySetup, setupRating, type ComputerLevel, type SetupState } from '../engine/setup';
+import { drawAltDBox, altDBoxFrame } from '../gfx/chrome';
 import { MBAR_HEIGHT } from './menubar';
 import { Done, type ScreenResult } from './screen';
 import type { KeyEv, MouseEv } from './events';
@@ -60,18 +61,12 @@ export class SetupScreen implements Win {
   /** The content, its 1-px frame and the 2-px shadow (right and bottom). */
   frame(): Rect {
     const { x: ox, y: oy } = this.origin;
-    return rect(ox - 1, oy - 1, ox + EASY_W + 3, oy + EASY_H + 3);
+    return altDBoxFrame(rect(ox, oy, ox + EASY_W, oy + EASY_H));
   }
 
   draw(p: Port, _active = true): void {
     const { x: ox, y: oy } = this.origin, st = this.state;
-    // altDBoxProc: a 1-px black frame outside the content and a 2-px shadow right and below,
-    // starting 2px in from the frame's far corners (measured on setup_full.png).
-    p.origin = { x: 0, y: 0 }; p.clip = null;
-    p.rgbForeColor(0, 0, 0); p.penSize(1, 1);
-    p.frameRect(rect(ox - 1, oy - 1, ox + EASY_W + 1, oy + EASY_H + 1));
-    p.paintRect(rect(ox + EASY_W + 1, oy + 1, ox + EASY_W + 3, oy + EASY_H + 3));
-    p.paintRect(rect(ox + 1, oy + EASY_H + 1, ox + EASY_W + 3, oy + EASY_H + 3));
+    drawAltDBox(p, rect(ox, oy, ox + EASY_W, oy + EASY_H));
     p.origin = { x: ox, y: oy }; p.clip = rect(0, 0, EASY_W, EASY_H);
     p.rgbBackColor(0xffff, 0xffff, 0xffff);
 
