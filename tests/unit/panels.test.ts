@@ -96,3 +96,34 @@ describe('enable rules (PPC FUN_1003d734)', () => {
     expect(BUTTON_COMMANDS[Btn.Dele]).toEqual({ kind: 'command', id: 0x057c });
   });
 });
+
+// FUN_100419b0 (PPC_0002.c:5213-5217) / FUN_10018180 (PPC_0001.c:12520-12523): on its
+// destination the stack's +0x12/+0x14 go to -1, so the cancel-path button goes dim.
+describe('destination after a move', () => {
+  const live = (w: ReturnType<typeof turn1>['w'], t: ReturnType<typeof turn1>['s'], lead: number) =>
+    gameScreen(w, t, 'map_t1_full.png', c => { c.controlsLive = true; c.selection = { lead, slots: buildStack(c.state, w, lead) }; });
+  test('arrived: destination cleared, Delete and Move dim', () => {
+    const { w, s } = turn1();
+    const lead = stackLeadAt(s, w, 86, 8, 0);
+    const t = apply(s, { type: 'move', armies: [lead], to: { x: 86, y: 11 } }, w).state;
+    const a = t.armies[lead]!;
+    expect([a.x, a.y]).toEqual([86, 11]);
+    expect(a.dest).toEqual({ x: -1, y: -1 });
+    expect(a.orders).toBe(0);
+    const g = live(w, t, lead);
+    expect(buttonEnabled(g.ctl, Btn.Dele)).toBe(false);
+    expect(buttonEnabled(g.ctl, Btn.Move)).toBe(false);
+  });
+  test('stopped short: destination kept, Delete and Move lit', () => {
+    const { w, s } = turn1();
+    const lead = stackLeadAt(s, w, 86, 8, 0);
+    let t = s;
+    for (const [x, y] of [[86, 11], [87, 11], [88, 11], [89, 11]] as const) t = apply(t, { type: 'move', armies: [lead], to: { x, y } }, w).state;
+    const a = t.armies[lead]!;
+    expect([a.x, a.y]).toEqual([88, 11]);
+    expect(a.dest).toEqual({ x: 89, y: 11 });
+    const g = live(w, t, lead);
+    expect(buttonEnabled(g.ctl, Btn.Dele)).toBe(true);
+    expect(buttonEnabled(g.ctl, Btn.Move)).toBe(true);
+  });
+});

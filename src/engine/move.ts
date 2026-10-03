@@ -618,9 +618,9 @@ function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[]): 
   if (result !== 3 && result !== 5) out.block = null;
   if (committed === 0) return out;
 
-  // reached the stored target: the orders are done (FUN_100419b0 / FUN_10018180)
-  if (lead.x === lead.dest.x && lead.y === lead.dest.y)
-    for (const i of m.movers) s.armies[i]!.orders = 0;
+  // reached the stored target: the orders are done and the destination cleared
+  // (FUN_100419b0 PPC_0002.c:5213-5217 / FUN_10018180 PPC_0001.c:12520-12523: unit[9]/[10] = -1)
+  if (lead.x === lead.dest.x && lead.y === lead.dest.y) arrived(s, m.movers);
   return out;
 }
 
@@ -678,6 +678,16 @@ function navalRefused(m: PathMode, at: Point, ev: GameEvent[]): boolean {
   return true;
 }
 
+/** The stack stands on its destination: orders done, destination -1/-1 (FUN_100419b0 /
+ *  FUN_10018180 after FUN_10017cb4: `if (unit[0]==unit[9] && unit[1]==unit[10]) unit[9] =
+ *  unit[10] = -1`). */
+function arrived(s: GameState, movers: number[]): void {
+  for (const i of movers) {
+    const a = s.armies[i];
+    if (a && a.x === a.dest.x && a.y === a.dest.y) { a.orders = 0; a.dest = { x: -1, y: -1 }; }
+  }
+}
+
 function setOrders(s: GameState, movers: number[], to: Point): void {
   for (const i of movers) {
     const a = s.armies[i]!;
@@ -692,7 +702,7 @@ function runStoredPath(s: GameState, w: World, movers: number[], ev: GameEvent[]
   const a = s.armies[movers[0] ?? -1];
   if (!a || a.orders === 0) return;
   const t = { x: a.dest.x, y: a.dest.y };
-  if (a.x === t.x && a.y === t.y) { a.orders = 0; return; }
+  if (a.x === t.x && a.y === t.y) { arrived(s, movers); return; }
   const m = pathBuildStack(s, w, movers);
   if (navalRefused(m, t, ev)) return;
   const dirs = wavefront(s, w, m, { x: a.x, y: a.y }, t);
@@ -727,7 +737,7 @@ handle('move', (s, c, w, ev) => {
   }
   if (dirs.length === 0) return;
   runPath(s, w, m, dirs, c.to, ev);
-  if (lead.x === c.to.x && lead.y === c.to.y) lead.orders = 0;
+  if (lead.x === c.to.x && lead.y === c.to.y) arrived(s, m.movers);
 });
 
 /** Command-click (map cursor 11): the orders only. */
