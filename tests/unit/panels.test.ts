@@ -127,3 +127,14 @@ describe('destination after a move', () => {
     expect(buttonEnabled(g.ctl, Btn.Move)).toBe(true);
   });
 });
+
+test('after Cancel Path the destination is cleared and Delete dims', () => {
+  const { w, s } = turn1();
+  const lead = stackLeadAt(s, w, 86, 8, 0);
+  const p = apply(s, { type: 'setPath', armies: [lead], to: { x: 89, y: 11 } }, w).state;
+  const t = apply(p, { type: 'cancelPath', armies: [lead] }, w).state;
+  expect(t.armies[lead]!.dest).toEqual({ x: -1, y: -1 });
+  const g = gameScreen(w, t, 'map_t1_full.png', c => { c.controlsLive = true; c.selection = { lead, slots: buildStack(c.state, w, lead) }; });
+  expect(buttonEnabled(g.ctl, Btn.Dele)).toBe(false);
+  expect(buttonEnabled(g.ctl, Btn.Move)).toBe(false);
+});

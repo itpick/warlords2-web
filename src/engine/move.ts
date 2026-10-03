@@ -752,9 +752,17 @@ handle('runOrders', (s, c, w, ev) => {
   runStoredPath(s, w, c.armies, ev);
 });
 
-/** A click on the stack's own tile with a pending path (main.c TrackMouse). */
+/** Cancel Path (command 0x57C, the 'dele' button) and a click on the stack's own tile with a
+ *  pending path (main.c TrackMouse): orders cleared and the destination -1/-1. The 0x57C DoIt is
+ *  not recoverable from the PPC; every place the original cancels a unit's orders sets
+ *  +0x12/+0x14 = 0xFFFF (FUN_10014bcc PPC_0001.c:10620-10626, FUN_10019e00 13420-13424,
+ *  FUN_10019174's fail path 13549-13556). Those also zero the group tag +0x11; the human cancel
+ *  keeps it here (no evidence that 0x57C ungroups the stack). */
 handle('cancelPath', (s, c) => {
-  for (const i of c.armies) if (s.armies[i]) s.armies[i]!.orders = 0;
+  for (const i of c.armies) {
+    const a = s.armies[i];
+    if (a) { a.orders = 0; a.dest = { x: -1, y: -1 }; }
+  }
 });
 
 /** main.c MoveSelectedArmyBy (PPC FUN_100a0b08): a pending path runs first (and the step is

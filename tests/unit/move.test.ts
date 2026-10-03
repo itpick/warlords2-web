@@ -191,10 +191,13 @@ describe('costs and blocking', () => {
     expect(r.events).toEqual([{ type: 'moveRefused', reason: 'noPath' }]);
     expect(r.state.armies[hero]!.orders).toBe(0);
   });
-  test('cancelPath clears stored orders', () => {
+  test('cancelPath clears stored orders and the destination (PPC FUN_10014bcc pattern: +0x12/+0x14 = -1)', () => {
     const p = apply(s, { type: 'setPath', armies: [hero], to: { x: 86, y: 11 } }, w).state;
     expect(p.armies[hero]!.orders).toBe(1);
-    expect(apply(p, { type: 'cancelPath', armies: [hero] }, w).state.armies[hero]!.orders).toBe(0);
+    const c = apply(p, { type: 'cancelPath', armies: [hero] }, w).state.armies[hero]!;
+    expect(c.orders).toBe(0);
+    expect(c.dest).toEqual({ x: -1, y: -1 });
+    expect(c.group).toBe(p.armies[hero]!.group);   // the human cancel keeps the group tag
   });
   test('step S from Mirea is a one-step move without a search (adjacent, same element)', () => {
     const r = apply(s, { type: 'step', armies: [hero], dir: 4 }, w);   // S
