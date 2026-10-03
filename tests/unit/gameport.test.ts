@@ -1,8 +1,11 @@
-import { expect, test, vi } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
+import { resetBlendWarnings } from '../../src/gfx/text';
 import { makeGamePort, presentRgba } from '../../src/gfx/gameport';
 import { displayLut } from '../../src/gfx/clut';
 import { rect } from '../../src/gfx/bitmap';
 import { testAssets } from '../util/harness';
+
+beforeEach(resetBlendWarnings);
 
 test('makeGamePort draws pictures and text like the M1 harness port', () => {
   const p = makeGamePort(testAssets());

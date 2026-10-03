@@ -154,3 +154,6 @@ function warnBlendMiss(c: readonly number[]) {
   warnedFores.add(k);
   console.warn('no measured blend for fore', c);
 }
+
+/** Forget which fore colours already warned (tests). */
+export function resetBlendWarnings(): void { warnedFores.clear(); }
