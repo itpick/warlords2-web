@@ -176,19 +176,24 @@ export class MapInput {
     const lead = this.lead(), sel = lead >= 0 ? s.armies[lead]! : undefined;
     const armies = c.selectedArmies();
 
-    // orders pending: the own tile cancels them, elsewhere they run (the stored destination; an
-    // adjacent attack target is the attack whatever the orders)
+    // Orders pending, and this tile is not the attack: the stack's own tile cancels them. An
+    // adjacent tile is a step onto that tile (the original's turn-3 click at [478, 660] spends
+    // the one step and does not walk the stored path). A distant tile runs the stored path.
     if (sel && sel.orders !== 0 && !isAdjacentAttackTarget(s, lead, tile.x, tile.y)) {
       if (sel.x === tile.x && sel.y === tile.y) {
         c.send({ type: 'cancelPath', armies });
         c.preview = null;
-      } else c.runMove({ type: 'runOrders', armies });
+      } else {
+        const dx = tile.x - sel.x, dy = tile.y - sel.y;
+        const adjacent = dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1;
+        c.runMove(adjacent ? { type: 'move', armies, to: tile } : { type: 'runOrders', armies });
+      }
       return;
     }
 
     switch (mapCursorType(c, tile, e.mods)) {
       case Cur.Boat: case Cur.Move:                       // 0x57A: the path and the move
-      case Cur.Attack: case Cur.AttackTreaty:             // FUN_1002da54 (combat M3: attackDeferred)
+      case Cur.Attack: case Cur.AttackTreaty:             // FUN_1002da54
         if (armies.length) c.runMove({ type: 'move', armies, to: tile });
         return;
       case Cur.City: {                                    // the city window

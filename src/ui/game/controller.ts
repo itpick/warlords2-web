@@ -2,6 +2,7 @@
 // (the view origin, the selection, the path preview, the halo frame, the phase). The UI changes
 // the game only through send() (engine commands); main.c keeps the same things in statics
 // (sViewportX/sViewPixX, sSelectedArmy + the stack arrays, sDragPreview, sHaloFrame).
+import { HERO } from '../../data/units';
 import type { Assets } from '../../data/assets';
 import type { World } from '../../data/world';
 import { MAP_H, MAP_W, TILE } from '../../data/scenario';
@@ -219,6 +220,15 @@ export class GameController {
     }
     this.preview = null;
     const combat = events.some(e => e.type === 'battle' || e.type === 'treaty');
+    // removeArmy slides every later record down, so the pre-battle lead index is a
+    // different stack afterwards. The survivors stand on the battle tile.
+    const battle = events.find(e => e.type === 'battle');
+    if (battle && battle.type === 'battle' && this.selection) {
+      const at = battle.at;
+      let idx = this.state.armies.findIndex(a => a.x === at.x && a.y === at.y && a.owner === battle.attSide && a.types[0] === HERO);
+      if (idx < 0) idx = this.state.armies.findIndex(a => a.x === at.x && a.y === at.y && a.owner === battle.attSide && a.types[0] !== 0xff);
+      this.selection = idx >= 0 ? { ...this.selection, lead: idx } : null;
+    }
     const finish = () => {
       this.anim = null;
       this.rebuildSelection();

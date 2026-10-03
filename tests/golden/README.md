@@ -104,3 +104,11 @@ limit is its measured value plus 0.05% (~390 px), so anything beyond these shows
   model's one known miss; see `city_t1_full.png` above).
 - **Shots with a selected stack: up to ~0.02% (~160 px) varies run to run**: the halo frame
   (`sHaloFrame`, one frame per 6 ticks) depends on timing; the limits use the largest of three runs.
+
+- **Turn-3 battle shots (`battle_c09`, `battle_victory`, `battle_pillage`, `battle_after`):** the
+  result text names Sir Roger where the 20:45 original names Sir Gregor (the hero-offer window masks
+  that name, so earlier shots never compared it). That line is most of `battle.c09` (~1700 px around
+  y 416-430) and `battle.victory` (~2800 px around y 250-270, the mercy line). `battle.pillage` and
+  `battle.after` are the 13 px baseline plus the halo. The fight samples `fight00`..`c08` are not
+  compared; `[460, 565]` is delivered because it is the attack (WAR is `battle.b00`), not a click
+  on an already-open result window.

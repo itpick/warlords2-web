@@ -50,9 +50,16 @@ const FULL: Record<string, [string, number]> = {
   'drag_test.mapdrag_mid':  ['mapdrag_mid_full.png', 0.074],    // measured 0.0234%
   'drag_test.mapdrag_end':  ['mapdrag_end_full.png', 0.067],    // measured 0.0166%
   'drag_test.minidrag_end': ['minidrag_end_full.png', 0.067],   // measured 0.0166%
+  // turn-3 battle (20:45). Three DUMP runs; limit = largest + 0.05, under the 0.5% ceiling.
+  'battle.c09':                 ['battle_c09.png', 0.297],      // measured 0.2462%
+  'battle.victory':             ['battle_victory.png', 0.437],  // measured 0.3861%
+  'battle.pillage':             ['battle_pillage.png', 0.086],  // measured 0.0360%
+  'battle.after':               ['battle_after.png', 0.087],    // measured 0.0367%
 };
 // skipped: sound_erythea.setup (M1 tests it), move_army.click1 (mid-animation), end_turn.t3s/t10s (AI-turn timing; panels.test.ts
-// covers the strip), hover_path.sel and drag_test.*_mid of the overview (no distinct state), everything from fight_turn3.t3 on (combat: M3)
+// covers the strip), hover_path.sel and drag_test.*_mid of the overview (no distinct state),
+// fight_turn3.t3 / t3sel (played, not compared) and the fight00..c08 animation samples (skipped).
+// [460, 565] is not one of those samples: on the original it is the attack (WAR is battle.b00).
 const S2: Record<string, [string, number]> = {
   'map':       ['map_s2_full.png', 0.055],         // measured 0.0045%
   't2_banner': ['t2_banner_s2_full.png', 0.055],   // measured 0.0042%
@@ -62,7 +69,7 @@ const S2: Record<string, [string, number]> = {
   't3sel':     ['t3sel_s2_full.png', 0.077],       // measured 0.0262%
 };
 // skipped: picker/setup/more/setup2 (M1), city_info/city_build/city_vect (M5 tabs), the f*/victory/pillage/after shots (M3)
-const STOP_AT = ['fight_turn3.t3', 'f00'];
+const STOP_AT = ['f00'];
 
 const asBitmap = (p: PNG) => ({ width: p.width, height: p.height, rgba: new Uint8ClampedArray(p.data) });
 async function canvas(page: Page) {
@@ -101,9 +108,19 @@ async function replay(page: Page, script: string, shots: Record<string, [string,
   const at = (p: [number, number]) => [box.x + p[0], box.y + p[1]] as const;
   let mouse: [number, number] = [0, 0];
   const steps: Step[] = JSON.parse(readFileSync(`tests/scripts/${script}.json`, 'utf8')).steps;
+  // Animation samples from fight_turn3.fight00 up to, but not including, battle.c09.
+  // [478, 660] (before fight00) steps onto the clicked tile. [460, 565] is the attack that
+  // opens the battle: the 20:45 frames show WAR only at battle.b00, after that click, so it is
+  // delivered even though the plan treated it as a sample that would dismiss a result window.
+  // The three dismiss clicks sit after battle.c09.
+  let skipAnim = false;
   for (const st of steps) {
     if (st.shot && STOP_AT.includes(st.shot)) break;
+    if (st.shot === 'fight_turn3.fight00') skipAnim = true;
+    if (st.shot === 'battle.c09') skipAnim = false;
+    if (skipAnim && !(st.click && st.click[0] === 460 && st.click[1] === 565)) continue;
     if (st.click) { mouse = st.click; await page.mouse.click(...at(st.click)); }
+    if (skipAnim) { await idle(page); continue; }
     if (st.down) { mouse = st.down; await page.mouse.move(...at(st.down)); await page.mouse.down(); }
     if (st.move) { mouse = st.move; await page.mouse.move(...at(st.move), { steps: 4 }); }
     if (st.up) { mouse = st.up; await page.mouse.move(...at(st.up)); await page.mouse.up(); }
@@ -125,5 +142,5 @@ async function replay(page: Page, script: string, shots: Record<string, [string,
   }
 }
 
-test('full_t1_t3: turns 1-2 match the original', async ({ page }) => { test.setTimeout(180_000); await replay(page, 'full_t1_t3', FULL); });
+test('full_t1_t3: turns 1-2 and the turn-3 battle match the original', async ({ page }) => { test.setTimeout(180_000); await replay(page, 'full_t1_t3', FULL); });
 test('screens2: turns 1-3 match the original', async ({ page }) => { test.setTimeout(180_000); await replay(page, 'screens2', S2); });

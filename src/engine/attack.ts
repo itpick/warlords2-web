@@ -134,6 +134,7 @@ function boardAfterBattle(s: GameState, w: World, movers: number[], to: Point, m
 function fight(s: GameState, w: World, m: ReturnType<typeof pathBuildStack>, to: Point, ci: number, cost: number, ev: GameEvent[]): void {
   const lead = m.movers[0]!;
   const b = gatherBattle(s, w, lead, to);
+  battleValues(s, w, b);                                   // FUN_100ac0cc before the rounds
   if (b.city >= 0 && m.owner >= 0 && m.owner < 8) s.cities[b.city]!.attackedBy |= 1 << m.owner;
   const won = battleRounds(s, w, b);                       // an empty defender list wins and rolls nothing
   // applyBattle / capture remove dead records and slide the later ones down, so the battle

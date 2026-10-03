@@ -3,7 +3,7 @@
 // (the first shield's outline owns (0,0); neutral is plate 8). Not PICT 30023 or 30024.
 import type { Port } from '../../gfx/port';
 import { insetRect, rect, type Rect } from '../../gfx/bitmap';
-import { drawSoftShadow, softShadowFrame } from '../../gfx/chrome';
+import { altDBoxFrame, drawAltDBox } from '../../gfx/chrome';
 import { drawSunkenText, drawT3DFrame } from '../../gfx/controls';
 import { drawArmySprite, drawKeyed } from '../../gfx/sprites';
 import type { Assets } from '../../data/assets';
@@ -75,7 +75,7 @@ export class BattleWindow implements Win {
     this.content = rect(x, y, x + W, y + this.height);
   }
 
-  frame(): Rect { return softShadowFrame(this.content); }
+  frame(): Rect { return altDBoxFrame(this.content); }
 
   /** Advance the kill clock by `ticks` (1 tick = 1/60 s). Fast speed ignores it. */
   elapse(ticks: number): void { this.tick += ticks; }
@@ -106,7 +106,7 @@ export class BattleWindow implements Win {
 
   draw(p: Port, _active = true): void {
     const h = this.height, ph = this.phase();
-    drawSoftShadow(p, this.content);
+    drawAltDBox(p, this.content);
     p.origin = { x: this.content.left, y: this.content.top };
     // ShowBattle draws PICT 1001 at (-20,-10) across the whole port. The city window's edge
     // picts are not part of this window (battle_c09.png is marble to the port edge).

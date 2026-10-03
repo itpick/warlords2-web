@@ -51,7 +51,12 @@ const checkL = (i: number) => 4 + 47 * (i % 4), checkT = (i: number) => (i < 4 ?
  *  "Move" (STR# 1005) and the selected slots' least MP in Geneva 9; the Grp button; the
  *  embarked boat icon (PPC FUN_10082640) when every record of the stack is embarked. */
 function drawStackPanel(p: Port, ctl: GameController, L0: number, T0: number): void {
-  const s = ctl.infoState(), slots = ctl.selection!.slots, player = s.current;
+  const s = ctl.infoState();
+  // While a battle freezes the info state, the slots are the pre-battle ones saved with it.
+  // The live lead index has slid (removeArmy) and would show a different record.
+  const slots = (ctl.display?.info ? ctl.display.selection : ctl.selection)?.slots;
+  if (!slots) return;
+  const player = s.current;
   const C = stackChecks(slots);
   let groupMove = 999, allSel = true;
   for (let i = 0; i < MAX_STACK; i++) {
