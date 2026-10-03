@@ -1,8 +1,8 @@
 // The computer side (main.c ExecuteAITurn, PPC FUN_1000c9c8 .. FUN_1000d808).
 // So far: AIInitBlock, AIOrdSync, AIStep0 without the neighbour table,
 // AIStepRoles without the neighbour rewrite, the orphan-city claim, AITurnTotals,
-// NotorietyOnStanceDrop, the ally-flag copy, the hero census. No stack moves.
-// AINeighbourEnsure (24f7a29) is not ported.
+// NotorietyOnStanceDrop, the ally-flag copy, the hero census, AIMayAllyHuman.
+// No stack moves. AINeighbourEnsure (24f7a29) is not ported.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -293,6 +293,21 @@ export function notorietyOnStanceDrop(s: GameState, me: number): void {
   }
 }
 
+
+
+/** main.c AIMayAllyHuman (FUN_10011734). True when Diplomacy is on, this side
+ *  has allyHumans, this side is a computer, and some living human q is at
+ *  effective War with p while aiAllyFlag[q] is set. No writes. No dice. */
+export function aiMayAllyHuman(s: GameState, me: number, p: number): boolean {
+  if (!s.options.diplomacy) return false;
+  if (!s.ai[me] || s.ai[me]!.allyHumans === 0) return false;
+  if (s.players[me]!.human) return false;
+  for (let q = 7; q >= 0; q--) {
+    if (!s.players[q]!.alive || !s.players[q]!.human) continue;
+    if ((s.diplomacy[p * 8 + q]! & 3) === 2 && s.aiAllyFlag[q] !== 0) return true;
+  }
+  return false;
+}
 
 /** main.c AIHeroList (FUN_10014e44) plus the questCity clear at the start of
  *  AIStepHeroes (FUN_100164e4). At most six of this side's records, highest

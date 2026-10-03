@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiClaimOrphan, aiHeroCensus, aiStep0, aiStep7, aiTurn, aiTypeFlag, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
+import { aiClaimOrphan, aiHeroCensus, aiMayAllyHuman, aiStep0, aiStep7, aiTurn, aiTypeFlag, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -535,6 +535,42 @@ test('the hero census counts at most six of this side, highest index first, and 
   for (let n = 0; n < 6; n++) t.armies.push(structuredClone(proto));
   aiHeroCensus(t, 1);
   expect(t.ai[1]!.heroCount).toBe(6);           // seven heroes; the lowest index is the one dropped
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('AIMayAllyHuman is true only for a computer Warlord shielding a human ally flag', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  t.options.diplomacy = true;
+  t.players[1]!.human = false;
+  t.players[1]!.level = 2;
+  initAIBlock(t, 1);
+  expect(t.ai[1]!.allyHumans).toBe(1);
+  t.aiAllyFlag = [0, 0, 0, 0, 0, 0, 0, 0];
+  t.players[0]!.human = true; t.players[0]!.alive = true;
+  t.players[3]!.human = false; t.players[3]!.alive = true;
+  t.diplomacy[3 * 8 + 0] = 0x0a;          // 3's effective War with human 0
+  const calls = t.rngCalls;
+  expect(aiMayAllyHuman(t, 1, 3)).toBe(false);   // flag[0] still 0
+  t.aiAllyFlag[0] = 1;
+  expect(aiMayAllyHuman(t, 1, 3)).toBe(true);
+  expect(t.rngCalls).toBe(calls);
+  expect(t.aiAllyFlag).toEqual([1, 0, 0, 0, 0, 0, 0, 0]);
+  t.options.diplomacy = false;
+  expect(aiMayAllyHuman(t, 1, 3)).toBe(false);
+  t.options.diplomacy = true;
+  t.ai[1]!.allyHumans = 0;
+  expect(aiMayAllyHuman(t, 1, 3)).toBe(false);
+  t.ai[1]!.allyHumans = 1;
+  t.players[1]!.human = true;
+  expect(aiMayAllyHuman(t, 1, 3)).toBe(false);   // this side is human
+  t.players[1]!.human = false;
+  t.diplomacy[3 * 8 + 0] = 0x00;                 // Peace effective
+  expect(aiMayAllyHuman(t, 1, 3)).toBe(false);
+  t.diplomacy[3 * 8 + 0] = 0x0a;
+  t.players[0]!.alive = false;
+  expect(aiMayAllyHuman(t, 1, 3)).toBe(false);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
 });
