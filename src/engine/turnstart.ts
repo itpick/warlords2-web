@@ -210,6 +210,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     if (a.owner !== p || a.types[0] === EMPTY) continue;
     a.status &= ~0x02;
     a.fortify &= ~0x40;
+    a.visited = false;                                      // 0x200, Next Group (main.c NextGroupTurnSync)
   }
   pl.nextRef = { x: pl.capital.x, y: pl.capital.y };
   // TODO(M3): the human's hero level-ups come here (main.c, after the reset; PPC_0002.c:21649)

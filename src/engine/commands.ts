@@ -6,6 +6,7 @@ import { handlers } from './registry';
 // the modules whose handlers register themselves with handle()
 import './heroes';
 import './production';
+import './move';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }

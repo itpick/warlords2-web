@@ -16,6 +16,7 @@ import type { City, GameItem, GameState, Player } from './state';
 import { dice } from './rng';
 import { EMPTY, NEUTRAL, capitalOf, newArmy, recalcArmyStrength } from './armies';
 import { FOG_BYTES_PER_PLAYER, fogUpdatePlayer } from './fog';
+import { newPathCache } from './move';
 import { ITEM_ST_NONE, ITEM_ST_RUIN, pickHeroName } from './heroes';
 import { citySlotStat, slotUpkeep, typeStat } from './production';
 import { processStartOfTurn, techFlag } from './turnstart';
@@ -66,7 +67,12 @@ export function newGame(w: World, setup: SetupState, seed: number): Applied {
     tileFlags: new Uint8Array(MAP_W * MAP_H), roadFlags: new Uint8Array(MAP_W * MAP_H),
     fogExplored: new Uint8Array(8 * FOG_BYTES_PER_PLAYER), fogVisible: new Uint8Array(8 * FOG_BYTES_PER_PLAYER),
     items: [], fightOrder: [], pending: null,
+    diplomacy: new Uint8Array(64), pathCache: [],
   };
+  // main.c:8240 (68k CODE_117 FUN_00000ad2): every pair at Peace with Diplomacy on, else at War;
+  // bits 2-3 the state, bits 0-1 its copy
+  { const st = s.options.diplomacy ? 0 : 2; s.diplomacy.fill(((st & 3) << 2) | (st & 3)); }
+  s.pathCache = newPathCache();
 
   // --- Sides: GameInit's alive flags (a real name; capital Y inside the map) and gold, with
   // ShowGameSetup's Begin Game write (human/computer, level words, Off sides dead).

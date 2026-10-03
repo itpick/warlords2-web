@@ -1,0 +1,136 @@
+import { describe, expect, test } from 'vitest';
+import { turn1 } from '../util/game';
+import { apply } from '../../src/engine/commands';
+import { stackLeadAt, buildStack, stackChecks, nextGroupLead } from '../../src/engine/stack';
+import { computePath, buildFlagGrid, pathBuildStack, previewPath, TERRAIN_COST } from '../../src/engine/move';
+import { fogBit } from '../../src/engine/fog';
+import { HERO } from '../../src/data/units';
+import { terrainType } from '../../src/data/scenario';
+import type { GameState } from '../../src/engine/state';
+import type { World } from '../../src/data/world';
+
+const go = (w: World, s: GameState, armies: number[], x: number, y: number) => apply(s, { type: 'move', armies, to: { x, y } }, w);
+
+describe('stacks at Mirea on turn 1', () => {
+  const { w, s } = turn1();
+  const lead = stackLeadAt(s, w, 86, 8, 0);
+  test('the hero leads (fight order + 50 for heroes)', () => {
+    expect(s.armies[lead]!.types[0]).toBe(HERO);
+  });
+  test('two slots: hero selected (14 MP), Heavy Cav. its own group (16 MP)', () => {
+    const slots = buildStack(s, w, lead);
+    expect(slots.map(x => [s.armies[x.army]!.mp, x.group, x.selected])).toEqual([[14, 0, true], [16, 1, false]]);
+    expect(stackChecks(slots)).toEqual(['check', 'x']);
+  });
+  test('Next Group picks the Mirea stack and marks it visited', () => {
+    expect(nextGroupLead(s, w, 0)).toBe(lead);
+    const r = apply(s, { type: 'nextGroup' }, w);
+    expect(r.events).toEqual([{ type: 'nextGroupSelected', armies: [lead] }]);
+    expect(r.state.armies[lead]!.visited).toBe(true);
+  });
+});
+
+describe('the original\'s turn-1 walk', () => {
+  const { w, s } = turn1();
+  const hero = stackLeadAt(s, w, 86, 8, 0);
+  const a = go(w, s, [hero], 86, 11);
+  test('down the road to (86,11): path (86,9),(86,10),(86,11), cost 3, 14 -> 11', () => {
+    expect(a.events[0]).toEqual({ type: 'moved', armies: [hero], path: [{ x: 86, y: 9 }, { x: 86, y: 10 }, { x: 86, y: 11 }] });
+    expect(a.events).toHaveLength(1);
+    expect(a.state.armies[hero]!.mp).toBe(11);
+    expect(a.state.armies[hero]!.orders).toBe(0);       // arrived: orders cleared
+  });
+  const b = go(w, a.state, [hero], 87, 11), c = go(w, b.state, [hero], 88, 11), d = go(w, c.state, [hero], 89, 11);
+  test('east through marsh: 11 -> 6 -> 1', () => {
+    expect(b.state.armies[hero]!.mp).toBe(6);
+    expect(c.state.armies[hero]!.mp).toBe(1);
+  });
+  test('the fourth click is refused with 1 MP left; the path is kept (orders to (89,11))', () => {
+    expect(d.events).toEqual([{ type: 'moveRefused', reason: 'noMoves' }]);
+    const h = d.state.armies[hero]!;
+    expect([h.x, h.y, h.mp, h.orders, h.dest.x, h.dest.y]).toEqual([88, 11, 1, 1, 89, 11]);
+  });
+  test('moving reveals 3x3 around each step', () => {
+    expect(fogBit(s.fogVisible, 0, 89, 12)).toBe(false);
+    expect(fogBit(c.state.fogVisible, 0, 89, 12)).toBe(true);
+  });
+  test('the army bit follows the stack; Mirea keeps it for the Heavy Cav.', () => {
+    expect(c.state.tileFlags[11 * 112 + 88]! & 0x10).toBe(0x10);
+    expect(c.state.tileFlags[11 * 112 + 87]! & 0x10).toBe(0);
+    expect(c.state.tileFlags[8 * 112 + 86]! & 0x10).toBe(0x10);
+  });
+  test('the Heavy Cav. stayed in Mirea with 16 MP', () => {
+    const cav = d.state.armies.findIndex(x => x.owner === 0 && x.types[0] === 4);
+    expect([d.state.armies[cav]!.x, d.state.armies[cav]!.y, d.state.armies[cav]!.mp]).toEqual([86, 8, 16]);
+  });
+  test('the hover preview gives the cumulative cost of each step', () => {
+    // from (87,11): up onto the road at (88,10) (1), then the marsh at (89,11) (5)
+    expect(previewPath(b.state, w, [hero], { x: 89, y: 11 })).toEqual({ steps: [{ x: 88, y: 10 }, { x: 89, y: 11 }], cum: [1, 6] });
+  });
+});
+
+describe('costs and blocking', () => {
+  const { w, s } = turn1();
+  const hero = stackLeadAt(s, w, 86, 8, 0);
+  test('terrain cost table (FUN_10044110): mountains block', () => {
+    expect(TERRAIN_COST).toEqual([1, 1, 1, 2, 4, 6, 0, 2, 5, 2, 1, 2]);
+  });
+  test('a neutral city (Myre, 87..88 x 14..15) is blocked for a human ground stack except as the destination', () => {
+    const g = buildFlagGrid(s, w, pathBuildStack(s, w, [hero]));
+    expect(g[14 * 112 + 87]! & 7).toBe(0);
+    expect(g[8 * 112 + 86]! & 0x80).toBe(0x80);       // own city flag
+  });
+  // main.c ExecutePathSteps / FUN_10017844: a path never attacks; the stack stops in front of the
+  // foreign city and keeps its orders (stoppedShort). Only an adjacent click or step attacks.
+  test('a path onto Myre stops in front, orders kept', () => {
+    const fresh = structuredClone(s);
+    fresh.armies[hero]!.mp = 40;                       // enough to reach Myre this turn
+    const r = go(w, fresh, [hero], 87, 14);
+    expect(r.events[0]).toMatchObject({ type: 'moved' });
+    expect(r.events.at(-1)).toEqual({ type: 'stoppedShort', armies: [hero] });
+    const h = r.state.armies[hero]!;
+    expect(Math.max(Math.abs(h.x - 87), Math.abs(h.y - 14))).toBe(1);
+    expect([h.orders, h.dest.x, h.dest.y]).toEqual([1, 87, 14]);
+  });
+  test('a move next to Myre onto it is the attack (cursor 8): deferred, nothing moves', () => {
+    const fresh = structuredClone(s);
+    Object.assign(fresh.armies[hero]!, { x: 87, y: 13, mp: 10 });
+    const r = go(w, fresh, [hero], 87, 14);
+    expect(r.events).toEqual([{ type: 'attackDeferred', armies: [hero], at: { x: 87, y: 14 } }]);
+    expect([r.state.armies[hero]!.x, r.state.armies[hero]!.y, r.state.armies[hero]!.mp]).toEqual([87, 13, 10]);
+  });
+  test('the sea is reachable for a land stack through the coastal city (a port); boarding is deferred', () => {
+    expect(computePath(s, w, [hero], { x: 84, y: 7 })).toEqual([{ x: 85, y: 7 }, { x: 84, y: 7 }]);
+    const r = go(w, s, [hero], 84, 7);
+    expect(r.events).toEqual([{ type: 'boatsDeferred', armies: [hero], at: { x: 85, y: 7 } }]);
+    expect([r.state.armies[hero]!.x, r.state.armies[hero]!.y, r.state.armies[hero]!.mp, r.state.armies[hero]!.orders]).toEqual([86, 8, 14, 1]);
+  });
+  test('an unreachable tile (mountains) is refused with noPath and the orders are cleared', () => {
+    let mx = -1, my = -1;
+    for (let y = 0; y < 156 && mx < 0; y++) for (let x = 0; x < 112; x++) if (terrainType(w.scenario, x, y) === 6) { mx = x; my = y; break; }
+    expect(computePath(s, w, [hero], { x: mx, y: my })).toBe(null);
+    const r = go(w, s, [hero], mx, my);
+    expect(r.events).toEqual([{ type: 'moveRefused', reason: 'noPath' }]);
+    expect(r.state.armies[hero]!.orders).toBe(0);
+  });
+  test('cancelPath clears stored orders', () => {
+    const p = apply(s, { type: 'setPath', armies: [hero], to: { x: 86, y: 11 } }, w).state;
+    expect(p.armies[hero]!.orders).toBe(1);
+    expect(apply(p, { type: 'cancelPath', armies: [hero] }, w).state.armies[hero]!.orders).toBe(0);
+  });
+  test('step S from Mirea is a one-step move without a search (adjacent, same element)', () => {
+    const r = apply(s, { type: 'step', armies: [hero], dir: 4 }, w);   // S
+    expect(r.events[0]).toEqual({ type: 'moved', armies: [hero], path: [{ x: 86, y: 9 }] });
+  });
+  test('runOrders runs the stored path', () => {
+    const p = apply(s, { type: 'setPath', armies: [hero], to: { x: 86, y: 11 } }, w).state;
+    const r = apply(p, { type: 'runOrders', armies: [hero] }, w);
+    expect(r.events).toEqual([{ type: 'moved', armies: [hero], path: [{ x: 86, y: 9 }, { x: 86, y: 10 }, { x: 86, y: 11 }] }]);
+    expect(r.state.armies[hero]!.orders).toBe(0);
+  });
+  test('skip spends the lead\'s moves and picks the next stack', () => {
+    const r = apply(s, { type: 'skip', armies: [hero] }, w);
+    expect(r.state.armies[hero]!.mp).toBe(0);
+    expect(r.events[0]).toMatchObject({ type: 'nextGroupSelected' });
+  });
+});

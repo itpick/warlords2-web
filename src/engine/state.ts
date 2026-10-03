@@ -65,6 +65,10 @@ export interface Player {
   nextRef: Point;                    // Next Group reference (FUN_100558f8: the capital at turn start)
 }
 
+/** One entry of the original's path cache (PPC FUN_100424e4 family, main.c sPathCache): 0xd6
+ *  bytes {state, mode, flags, src x/y, dest x/y, 200 directions (0xFF ends)}. */
+export interface PathCacheEntry { state: number; mode: number; flags: number; sx: number; sy: number; dx: number; dy: number; dirs: number[] }
+
 export type HeroOffer = { player: number; city: number; name: string; female: boolean; cost: number; initial: boolean };
 
 export interface GameItem { name: string; type: number; value: number; status: number; carrier: number; x: number; y: number }
@@ -88,4 +92,9 @@ export interface GameState extends RngState {
   items: GameItem[];                 // gs+0xD12, 22 records
   fightOrder: number[];              // gs+0x60C = SCN+0x60B, 9 rows x 29 (row 8 = defaults); lower fights first
   pending: HeroOffer | null;         // a decision the engine waits for (answerHero)
+  /** gs+0x1582: 8x8 diplomacy bytes (bits 0-1 the effective state: 0 Peace, 1 Hostile, 2 War;
+   *  bits 2-3 the proposed one). main.c:8240: all Peace with Diplomacy on, else all War. */
+  diplomacy: Uint8Array;
+  /** The 20-slot path cache (main.c sPathCache); cleared only at start-up, save and load. */
+  pathCache: PathCacheEntry[];
 }
