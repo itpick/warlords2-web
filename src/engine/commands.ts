@@ -37,7 +37,9 @@ export type GameEvent =
   | { type: 'boatsDeferred'; armies: number[]; at: Point }         // boarding/landing is milestone 3
   | { type: 'nextGroupSelected'; armies: number[] }
   | { type: 'moveAllGroup'; armies: number[]; from: Point }        // Move All selects this group (on `from`), its moves follow
-  | { type: 'nothingToSelect' };
+  | { type: 'nothingToSelect' }
+  | { type: 'sideEliminated'; player: number; line: number }     // View 1020: DAT `line` (206..210) with the side's name
+  | { type: 'noHumanLeft' };                                      // View 1020 two lines: DAT 215, 216
 
 export type Applied = { state: GameState; events: GameEvent[] };
 

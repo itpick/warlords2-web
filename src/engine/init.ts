@@ -56,9 +56,16 @@ function newCity(x: number, y: number, name: string): City {
   };
 }
 
+/** Where `seed` is taken (M2 ledger, M3 entry criterion b). 'launch' (the app): randSeed when the
+ *  scenario loads; the overview's hill pool (PPC FUN_10063af8) and, with the voice on, the
+ *  helmet's 'vbegin' blink counter (FUN_10092c5c(1) from FUN_1005a6ac: Dice(1,30,10)) come first.
+ *  'begin' (the lockstep against the C remake): randSeed at the remake's BeginNewGame entry, after
+ *  both; the pool comes from a scratch stream with the same seed (overview pixels only). */
+export type NewGameOptions = { from?: 'launch' | 'begin'; voice?: boolean };
+
 /** Builds the new game and runs the first turn up to the free hero offer. Events: the turn-1
  *  banner and the hero offer, which waits in `state.pending` for answerHero. */
-export function newGame(w: World, setup: SetupState, seed: number): Applied {
+export function newGame(w: World, setup: SetupState, seed: number, opts: NewGameOptions = {}): Applied {
   const scn = w.scenario.scn;
   const sides = scnSides(scn);
   const s: GameState = {
@@ -68,7 +75,7 @@ export function newGame(w: World, setup: SetupState, seed: number): Applied {
     tileFlags: new Uint8Array(MAP_W * MAP_H), roadFlags: new Uint8Array(MAP_W * MAP_H),
     fogExplored: new Uint8Array(8 * FOG_BYTES_PER_PLAYER), fogVisible: new Uint8Array(8 * FOG_BYTES_PER_PLAYER),
     items: [], fightOrder: [], pending: null,
-    diplomacy: new Uint8Array(64), pathCache: [], hillPool: [],
+    diplomacy: new Uint8Array(64), pathCache: [], hillPool: [], over: null,
   };
   // main.c:8240 (68k CODE_117 FUN_00000ad2): every pair at Peace with Diplomacy on, else at War;
   // bits 2-3 the state, bits 0-1 its copy
@@ -96,11 +103,16 @@ export function newGame(w: World, setup: SetupState, seed: number): Applied {
   // The original builds the overview base when the setup window loads the scenario (PPC_0003
   // view 0xBD0 -> FUN_1005887c -> FUN_10057448 -> FUN_1002869c -> FUN_100641d0 ->
   // FUN_10063af8), i.e. before Begin Game (FUN_1005a6ac -> FUN_1003e13c(0,1) -> FUN_1003c838
-  // turn order, FUN_1003d4dc, FUN_1003c368), so these are the game's first rolls here.
-  // FUN_1002869c builds it only when the game document has no PICT 10001 yet (the original's
-  // run behind map_t1_full.png rolled it). Not ported between the two: FUN_10092c5c(1)'s
-  // Dice(1,30,10) helmet blink counter (FUN_1005a6ac, voice advisor; milestone 3).
-  for (let i = 0; i < 256; i++) s.hillPool.push(dice(s, 1, 3, 1));
+  // turn order, FUN_1003d4dc, FUN_1003c368). With 'launch', FUN_10092c5c(1)'s Dice(1,30,10)
+  // helmet blink counter (FUN_1005a6ac, voice advisor) follows; with 'begin' the pool is from a
+  // scratch stream so the game RNG starts at BeginNewGame entry.
+  if ((opts.from ?? 'launch') === 'launch') {
+    for (let i = 0; i < 256; i++) s.hillPool.push(dice(s, 1, 3, 1));
+    if (opts.voice ?? true) dice(s, 1, 30, 10);        // FUN_10092c5c(1): the helmet's blink counter
+  } else {
+    const scratch = { rng: seed, rngCalls: 0 };
+    for (let i = 0; i < 256; i++) s.hillPool.push(dice(scratch, 1, 3, 1));
+  }
 
   // --- Turn order (PPC FUN_1003c838, before the rest of FUN_1003c368): 0..7, and with Random
   // Turns 20 swaps of two Dice(1,8,-1) picks (main.c uses Random()%8: X-1)
@@ -220,11 +232,12 @@ export function newGame(w: World, setup: SetupState, seed: number): Applied {
   // begins (turn.ts beginHumanTurn).
   const events: GameEvent[] = [];
   const first = s.players[s.current]!;
+  let human = true;
   if (!first.alive || !first.human) {
     if (s.orderIndex > 0) s.orderIndex--;
-    advanceToNextPlayer(s, w, events);
+    human = advanceToNextPlayer(s, w, events);
   } else processStartOfTurn(s, w, s.current);
-  beginHumanTurn(s, w, s.current, events);
+  if (human) beginHumanTurn(s, w, s.current, events);
   return { state: s, events };
 }
 

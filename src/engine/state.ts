@@ -107,4 +107,7 @@ export interface GameState extends RngState {
    *  local table), rolled from the game stream when the scenario loads, before Begin Game
    *  (newGame). Kept so the overview replays and survives save/load. */
   hillPool: number[];
+  /** The game has stopped: 'noHuman' when the last human side fell (the original lets the
+   *  computer sides play on: milestone 4). */
+  over: 'noHuman' | null;
 }

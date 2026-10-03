@@ -31,10 +31,10 @@ export function processNeutralCities(s: GameState, w: World): void {
 }
 
 /** main.c EliminateDeadPlayers (PPC FUN_1003cb84), once per round: a living side with no city
- *  loses its records, its gold, its treaties (Hostile both ways) and its life, and plays on as a
- *  computer type. M2 ports that much; the notice (ShowEliminationNotification), the history event
- *  and the no-human / last-side endings (DAT 215/216/221, gs+0x15c) come with milestone 3. */
-export function eliminateDeadPlayers(s: GameState, w: World): void {
+ *  loses its records, its gold, its treaties (Hostile both ways) and its life; gs+0xD0 stays
+ *  (the human flag is not cleared). Emits sideEliminated with a DAT line (206..210,
+ *  FUN_1005f678(0xc, -1)); history and the last-side endings (DAT 221, gs+0x15c) are milestone 5. */
+export function eliminateDeadPlayers(s: GameState, w: World, ev: GameEvent[]): void {
   const cc = Math.min(s.cityCount, 139);
   for (let p = 0; p < 8; p++) {
     const pl = s.players[p]!;
@@ -50,7 +50,8 @@ export function eliminateDeadPlayers(s: GameState, w: World): void {
       s.diplomacy[q * 8 + p] = (s.diplomacy[q * 8 + p]! & 0xf0) | (1 << 2) | 1;
     }
     pl.alive = false;                                      // gs+0x138 (and gs+0x148)
-    pl.human = false;                                      // gs+0xD0 = 1: a fallen human plays on as AI type
+    // gs+0xD0 stays: PPC FUN_1003cb84 does not write the human flag
+    ev.push({ type: 'sideEliminated', player: p, line: 206 + dice(s, 1, 5, -1) });   // FUN_1005f678(0xc, -1)
   }
 }
 
@@ -58,7 +59,7 @@ export function eliminateDeadPlayers(s: GameState, w: World): void {
  *  (FUN_1003c838: 0..7, with Random Turns 20 swaps of two Dice(1,8,-1) picks), elimination
  *  (FUN_1003cb84), the end-game flags (FUN_1003d094, milestone 3), neutral production
  *  (FUN_1002ce38) and the history snapshot (FUN_10038890, milestone 5). */
-function roundBoundary(s: GameState, w: World): void {
+function roundBoundary(s: GameState, w: World, ev: GameEvent[]): void {
   s.turn++;                                                // gs+0x136
   s.order = [0, 1, 2, 3, 4, 5, 6, 7];                      // gs+0x164
   if (s.options.randomTurns)
@@ -67,7 +68,7 @@ function roundBoundary(s: GameState, w: World): void {
       const t = s.order[b]!; s.order[b] = s.order[a]!; s.order[a] = t;
     }
   s.orderIndex = 0;                                        // gs+0x174 (gs+0x118 = 0)
-  eliminateDeadPlayers(s, w);
+  eliminateDeadPlayers(s, w, ev);
   // TODO(M3): RoundEndGameFlags (FUN_1003d094's rest: the victory and the Offer of Peace flags)
   processNeutralCities(s, w);
   // TODO(M5): RecordTurnSnapshot (FUN_10038890, turns <= 201)
@@ -92,32 +93,34 @@ export function beginHumanTurn(s: GameState, w: World, p: number, ev: GameEvent[
 }
 
 /** main.c AdvanceToNextPlayer's loop: at a round end the round boundary; the next side in the
- *  order (gs+0x164[gs+0x174]) becomes current; a living one gets its start of turn
- *  (ProcessStartOfTurn), then a computer side plays (the M2 stub) and a human ends the loop. */
-export function advanceToNextPlayer(s: GameState, w: World, ev: GameEvent[]): void {
-  let found = false, guard = 0;
-  do {
-    if (s.orderIndex > 7) roundBoundary(s, w);            // gs+0x118, set when the index passed 7
-    // TODO(M4): with no human left the computer sides play on (4000-turn guard, Shift stops it)
+ *  order becomes current; a living one gets its start of turn, then a computer side plays (the M2
+ *  stub) and a human ends the loop (true). With no living human the original lets the computer
+ *  sides play on (4000-turn guard): milestone 4; here the game stops (false, 'noHumanLeft'). */
+export function advanceToNextPlayer(s: GameState, w: World, ev: GameEvent[]): boolean {
+  for (;;) {
+    if (s.orderIndex > 7) roundBoundary(s, w, ev);        // gs+0x118, set when the index passed 7
+    if (!s.players.some(p => p.alive && p.human)) {
+      s.over = 'noHuman';
+      ev.push({ type: 'noHumanLeft' });
+      return false;
+    }
     const next = s.order[s.orderIndex]!;
     s.current = next;                                      // gs+0x110
     s.orderIndex++;                                        // gs+0x174
     const pl = s.players[next]!;
-    if (pl.alive) {
-      processStartOfTurn(s, w, next);
-      if (pl.human) found = true;
-      else aiTurnStub(s, w, next, ev);
-    }
-    if (++guard > 64) throw new Error('endTurn: no human side left');
-  } while (!found);
+    if (!pl.alive) continue;
+    processStartOfTurn(s, w, next);
+    if (pl.human) return true;
+    aiTurnStub(s, w, next, ev);
+  }
 }
 
 // main.c End Turn (the Turn menu, Tab/Return/Enter) for the human whose turn it is: the selection
 // is UI state, pending orders are NOT run (the original leaves them for the player), and the
 // turn passes on (AdvanceToNextPlayer) to the next human's turn start.
 handle('endTurn', (s, _c, w, ev) => {
+  if (s.over) throw new Error('endTurn: the game is over');
   if (s.pending) throw new Error('endTurn: a hero offer waits for answerHero');
-  advanceToNextPlayer(s, w, ev);
-  beginHumanTurn(s, w, s.current, ev);
+  if (advanceToNextPlayer(s, w, ev)) beginHumanTurn(s, w, s.current, ev);
 });
 

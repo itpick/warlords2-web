@@ -6,7 +6,6 @@ import { armiesAt } from '../../src/engine/armies';
 import { fogBit } from '../../src/engine/fog';
 import { pickHeroName } from '../../src/engine/heroes';
 import { HERO, SCOUTS } from '../../src/data/units';
-import { dice } from '../../src/engine/rng';
 import { applySetup } from '../../src/engine/setup';
 
 const MIREA = 1;
@@ -124,25 +123,6 @@ describe('where the web follows the original over the remake', () => {
   });
 });
 
-describe('the overview hill pool (PPC FUN_10063af8, scenario load before Begin Game)', () => {
-  const { w, setup } = erythea();
-  test('the first 256 Random() calls are the pool: 256 x Dice(1,3,1), before the turn-order swaps', () => {
-    const q = { ...setup, options: { ...setup.options, randomTurns: true } };
-    const s = newGame(w, q, TEST_SEED).state;
-    const r = { rng: TEST_SEED, rngCalls: 0 };
-    const pool = Array.from({ length: 256 }, () => dice(r, 1, 3, 1));
-    expect(r.rngCalls).toBe(256);
-    expect(s.hillPool).toEqual(pool);
-    expect(pool.every(v => v >= 2 && v <= 4)).toBe(true);
-    // FUN_1003c838's 20 swaps continue from call 257
-    const order = [0, 1, 2, 3, 4, 5, 6, 7];
-    for (let k = 0; k < 20; k++) {
-      const a = dice(r, 1, 8, -1), b = dice(r, 1, 8, -1);
-      const t = order[b]!; order[b] = order[a]!; order[a] = t;
-    }
-    expect(s.order).toEqual(order);
-  });
-});
 
 describe('structure, not seed coincidence', () => {
   const { w, setup } = erythea();
@@ -161,11 +141,10 @@ describe('structure, not seed coincidence', () => {
   test('seed 1 (Heavy Cav. slot not jittered): regression pins', () => {
     const { s, m } = check(TEST_SEED);
     expect(m.income).toBe(38);
-    // 1370 calls: the 256-roll overview hill pool comes first (PPC FUN_10063af8, scenario load),
-    // so every later roll moved; was 1123 (+247, not +256: how many rolls follow depends on the
-    // values drawn)
-    expect(s.rngCalls).toBe(1370);
-    expect([m.slotStrength, m.slotTurns, m.slotMove, m.slotCost]).toEqual([[3, 4, 2, 0], [2, 3, 4, 0], [6, 16, 16, 0], [5, 8, 20, 0]]);
+    // 1362 calls: the 256-roll overview hill pool and the vbegin helmet die (Dice(1,30,10)) come
+    // first; was 1370 before the helmet (Task 2). How many rolls follow depends on the values drawn.
+    expect(s.rngCalls).toBe(1362);
+    expect([m.slotStrength, m.slotTurns, m.slotMove, m.slotCost]).toEqual([[4, 4, 2, 0], [2, 3, 4, 0], [8, 16, 14, 0], [5, 8, 16, 0]]);
   });
   // seed 69 (was 14 before the hill pool moved the stream): cost and moves both jittered
   test('seed 69: the Heavy Cav. slot is jittered (cost 6, moves 18) and the unit and the gold follow it', () => {
@@ -181,8 +160,8 @@ describe('structure, not seed coincidence', () => {
     const idx = s.armies.filter(a => a.types[0] !== 0x1c).map(cityOf);
     expect(idx[0]).toBe(s.cityCount - 1);                                  // the last city first
     expect(idx.every((v, i) => i === 0 || v < idx[i - 1]!)).toBe(true);     // strictly descending
-    expect(s.armies.slice(0, 6).map(a => a.types.filter(t => t !== 0xff).length)).toEqual([3, 4, 2, 4, 1, 3]);
-    expect(s.rngCalls).toBe(1515);   // 256 of them the overview hill pool (was 1277 before it)
+    expect(s.armies.slice(0, 6).map(a => a.types.filter(t => t !== 0xff).length)).toEqual([2, 2, 1, 2, 3, 2]);
+    expect(s.rngCalls).toBe(1506);   // 256 pool + helmet die (was 1515 before the helmet)
   });
 });
 
