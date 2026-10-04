@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -2467,6 +2467,158 @@ test('a passing stack and the performance skip do not place it', () => {
   expect(t.aiOrders[survivor()]!.group).toBe(42);
   expect(b.role[ci]).toBe(0);
   expect(b.unitCount[ci]).toBe(4);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('units past the 24th are disbanded and a thin city is role 4', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  const b = t.ai[1]!;
+  const ci = t.cities.findIndex((c, i) => i < t.cityCount && c.sType < 2);
+  const other = t.cities.findIndex((c, i) => i < t.cityCount && i !== ci && c.sType < 2);
+  expect(ci).toBeGreaterThanOrEqual(0);
+  expect(other).toBeGreaterThan(ci);
+  const home = t.armies[mine]!;
+  const homeX = home.x, homeY = home.y, homeMp = home.mp;
+  const spot = (types: number[], x = home.x, y = home.y) => {
+    const a = structuredClone(home);
+    a.x = x; a.y = y; a.owner = 1; a.mp = 11;
+    a.types = [types[0] ?? 0xff, types[1] ?? 0xff, types[2] ?? 0xff, types[3] ?? 0xff];
+    a.strength = [1, 1, 1, 1];
+    a.baseMove = [10, 10, 10, 10];
+    a.items = [0, 0, 0, 0];
+    a.medals = [0, 0, 0, 0];
+    return a;
+  };
+  const quad = spot([10, 11, 12, 13], home.x + 3, home.y);
+  const keeper = spot([9], home.x + 4, home.y);
+  t.armies.push(quad, keeper);
+  syncAIOrders(t);
+  const quadAt = t.armies.length - 2, keepAt = t.armies.length - 1;
+  const qx = quad.x, qy = quad.y;
+  b.role[ci] = 3; b.role[other] = 6;
+  const untouched = spot([1, 2, 3, 4], home.x + 5, home.y);
+  t.armies.push(untouched);
+  syncAIOrders(t);
+  const untouchedAt = t.armies.length - 1;
+  const missed = Array.from({ length: 26 }, () => ({ rec: -1, slot: 0 }));
+  missed[24] = { rec: untouchedAt, slot: 0 };
+  expect(aiGarrisonThin(t, w, 1, -1, 26, missed)).toBe(missed);
+  expect(aiGarrisonThin(t, w, 1, t.cityCount, 1, missed)).toBe(missed);
+  expect(aiGarrisonThin(t, w, 8, ci, 1, missed)).toBe(missed);
+  expect(missed[24]!.rec).toBe(untouchedAt);
+  expect(t.armies[untouchedAt]!.types).toEqual([1, 2, 3, 4]);
+  expect(b.role[ci]).toBe(3);
+
+  const out = Array.from({ length: 26 }, () => ({ rec: -1, slot: 0 }));
+  out[0] = { rec: keepAt, slot: 0 };
+  out[23] = { rec: keepAt, slot: 0 };
+  out[24] = { rec: quadAt, slot: 0 };
+  out[25] = { rec: quadAt, slot: 1 };
+  const nBefore = t.armies.length;
+  expect(aiGarrisonThin(t, w, 1, ci, 26, out)).toBe(out);
+  expect(t.armies[quadAt]!.types).toEqual([11, 13, 0xff, 0xff]); // slot 0 drops A, slot 1 then drops C
+  expect(out[24]!.rec).toBe(-1);
+  expect(out[25]!.rec).toBe(-1);
+  expect(out[0]!.rec).toBe(keepAt);
+  expect(out[23]!.rec).toBe(keepAt);
+  expect(t.armies[keepAt]!.types[0]).toBe(9);
+  expect(t.armies[quadAt]!.x).toBe(qx);
+  expect(t.armies[quadAt]!.y).toBe(qy);
+  expect(t.armies[quadAt]!.mp).toBe(11);
+  expect(t.armies.length).toBe(nBefore);
+  expect(b.role[ci]).toBe(3);
+  expect(b.role[other]).toBe(6);
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+
+  const skipped = spot([10, 11, 12, 13], qx, qy + 1);
+  t.armies.push(skipped);
+  syncAIOrders(t);
+  const skipAt = t.armies.length - 1;
+  const gap = Array.from({ length: 26 }, () => ({ rec: -1, slot: 0 }));
+  gap[24] = { rec: -1, slot: 0 };
+  gap[25] = { rec: skipAt, slot: 0 };
+  aiGarrisonThin(t, w, 1, ci, 26, gap);
+  expect(gap[24]!.rec).toBe(-1);
+  expect(gap[25]!.rec).toBe(-1);
+  expect(t.armies[skipAt]!.types).toEqual([11, 12, 13, 0xff]);
+
+  const whole = spot([20, 21, 22, 23], qx + 1, qy);
+  t.armies.push(whole);
+  syncAIOrders(t);
+  const wholeAt = t.armies.length - 1;
+  const held = Array.from({ length: 26 }, () => ({ rec: -1, slot: 0 }));
+  held[24] = { rec: wholeAt, slot: 0 };
+  held[25] = { rec: wholeAt, slot: 1 };
+  aiGarrisonThin(t, w, 1, ci, 24, held);                     // listed 24 disbands nothing
+  expect(t.armies[wholeAt]!.types).toEqual([20, 21, 22, 23]);
+  expect(held[24]!.rec).toBe(wholeAt);
+  expect(held[25]!.rec).toBe(wholeAt);
+
+  const shortRec = spot([30, 31, 32, 33], qx + 2, qy);
+  t.armies.push(shortRec);
+  syncAIOrders(t);
+  const shortAt = t.armies.length - 1;
+  const short = Array.from({ length: 25 }, () => ({ rec: -1, slot: 0 }));
+  short[24] = { rec: shortAt, slot: 0 };
+  aiGarrisonThin(t, w, 1, ci, 30, short);                    // past the array is not a slot
+  expect(t.armies[shortAt]!.types).toEqual([31, 32, 33, 0xff]);
+  expect(short[24]!.rec).toBe(-1);
+
+  const lone = spot([7], qx, qy + 2);
+  t.armies.push(lone);
+  syncAIOrders(t);
+  const loneAt = t.armies.length - 1;
+  const lx = lone.x, ly = lone.y;
+  const nLone = t.armies.length;
+  const tail = Array.from({ length: 25 }, () => ({ rec: -1, slot: 0 }));
+  tail[24] = { rec: loneAt, slot: 0 };
+  b.role[ci] = 2;
+  aiGarrisonThin(t, w, 1, ci, 25, tail);
+  expect(t.armies[loneAt]!.types[0]).toBe(0xff);             // emptied, not removed
+  expect(t.armies[loneAt]!.x).toBe(lx);
+  expect(t.armies[loneAt]!.y).toBe(ly);
+  expect(t.armies.length).toBe(nLone);
+  expect(tail[24]!.rec).toBe(-1);
+  expect(b.role[ci]).toBe(2);
+
+  t.options.quickStart = false;
+  t.turn = 5;
+  b.role[ci] = 6;
+  expect(aiGarrisonThin(t, w, 1, ci, 1, [])).toEqual([]);
+  expect(b.role[ci]).toBe(4);
+  t.options.quickStart = true;
+  t.turn = 0;
+  b.role[ci] = 6;
+  aiGarrisonThin(t, w, 1, ci, 1, []);
+  expect(b.role[ci]).toBe(6);                                // turn 0 counts as 1, and 1 < 3
+  t.turn = 2;
+  b.role[ci] = 6;
+  aiGarrisonThin(t, w, 1, ci, 1, []);
+  expect(b.role[ci]).toBe(6);
+  t.turn = 3;
+  b.role[ci] = 6;
+  aiGarrisonThin(t, w, 1, ci, 1, []);
+  expect(b.role[ci]).toBe(4);
+  t.options.quickStart = false;
+  t.turn = 9;
+  b.role[ci] = 1;
+  aiGarrisonThin(t, w, 1, ci, 2, []);
+  expect(b.role[ci]).toBe(1);                                // listed 2 leaves the role
+  expect(b.role[other]).toBe(6);
+  expect(t.armies[quadAt]!.x).toBe(qx);
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[mine]!.y).toBe(homeY);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
 });

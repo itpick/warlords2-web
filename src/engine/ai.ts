@@ -16,8 +16,9 @@
 // AIGarrisonStrike is AIGarrisonSort's g (the table and the free
 // adjustment). AIGarrisonSort is the pick order and min(g, fast picks).
 // AIGarrisonList collects the city's own units. AIGarrisonHold is the
-// pass-through and the performance skip. Neither moves a record, and
-// neither is called from aiTurn.
+// pass-through and the performance skip. AIGarrisonThin disbands past
+// index 24 and may set role 4. None of them moves a record, and none
+// is called from aiTurn.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1348,6 +1349,35 @@ export function aiGarrisonHold(
     }
   }
   return false;
+}
+
+
+/** main.c AIGarrison (FUN_10010b30), the tail after the surplus. From
+ *  index 24 up to listed, and only while the index is in the caller's
+ *  array, a rec other than -1 is disbanded at that slot as the record
+ *  stands now, then marked -1. An earlier slot is disbanded first, so a
+ *  later slot can slide. Then listed below 2 sets role 4 unless quick
+ *  start and the turn (a turn below 2 counts as 1) is below 3. An
+ *  emptied record stays. No dice, no compact. Not called from aiTurn.
+ *  Not a move. */
+export function aiGarrisonThin(
+  s: GameState, w: World, p: number, ci: number,
+  listed: number, out: { rec: number; slot: number }[],
+): { rec: number; slot: number }[] {
+  const limit = Math.min(s.cityCount, AI_CITIES);
+  if (ci < 0 || ci >= limit) return out;
+  const city = s.cities[ci];
+  const b = s.ai[p];
+  if (!city || !b) return out;
+  for (let i = 24; i < listed && i < out.length; i++) {
+    const u = out[i]!;
+    if (u.rec === -1) continue;
+    aiDisbandUnit(s, w, u.rec, u.slot);
+    u.rec = -1;
+  }
+  const turn = s.turn < 2 ? 1 : s.turn;
+  if (!(s.options.quickStart && turn < 3) && listed < 2) b.role[ci] = 4;
+  return out;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
