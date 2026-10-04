@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -3326,6 +3326,47 @@ test('the site at a tile does not move', () => {
 
   expect(spot.x).toBe(sx);
   expect(spot.y).toBe(sy);
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[mine]!.y).toBe(homeY);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('the temple rank does not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const home = t.armies[mine]!;
+  const homeX = home.x, homeY = home.y, homeMp = home.mp;
+  const n = Math.min(t.cities.length, 140);
+  expect(n).toBeGreaterThanOrEqual(6);
+  for (let i = 0; i < n; i++) t.cities[i]!.site.kind = 0;
+
+  t.cities[2]!.site.kind = 1;
+  expect(aiTempleRank(t, 2)).toBe(0);
+  t.cities[0]!.site.kind = 1;
+  expect(aiTempleRank(t, 2)).toBe(1);
+  t.cities[1]!.sType = 2;
+  t.cities[1]!.site.kind = 0;
+  expect(aiTempleRank(t, 2)).toBe(1);
+  t.cities[0]!.sType = 0;
+  expect(aiTempleRank(t, 2)).toBe(1);
+
+  for (let i = 0; i < n; i++) t.cities[i]!.site.kind = 0;
+  for (let i = 0; i < 5; i++) t.cities[i]!.site.kind = 1;
+  expect(aiTempleRank(t, 5)).toBe(4);
+  expect(aiTempleRank(t, -1)).toBe(-1);
+  expect(aiTempleRank(t, n)).toBe(-1);
+
+  expect(t.cities[0]!.site.kind).toBe(1);
+  expect(t.cities[4]!.site.kind).toBe(1);
+  expect(t.cities[5]!.site.kind).toBe(0);
   expect(t.armies[mine]!.x).toBe(homeX);
   expect(t.armies[mine]!.y).toBe(homeY);
   expect(t.armies[mine]!.mp).toBe(homeMp);

@@ -30,8 +30,10 @@
 // that city stays a target: neutral (and any owner outside 0..7) does,
 // war does, and hostile or peace need flags bit 0. AISiteAt is the
 // site record on a tile: sType at least 2, exact x, y, lowest index
-// below 140, including a site past cityCount. None of them moves a
-// record, and none is called from aiTurn. AINearestCity is not AICityAt.
+// below 140, including a site past cityCount. AITempleRank counts
+// kind-1 records strictly before an index, capped at 4, and -1 past
+// the table. None of them moves a record, and none is called from
+// aiTurn. AINearestCity is not AICityAt.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1680,6 +1682,23 @@ export function aiSiteAt(s: GameState, x: number, y: number): number {
     const c = s.cities[i];
     if (!c || c.sType < 2) continue;
     if (c.x === x && c.y === y) return i;
+  }
+  return -1;
+}
+
+/** PPC FUN_10015904. Temples strictly before si, capped at 4. Kind 1
+ *  (record+0x18), not sType 2. The walk is min(cities.length, 140),
+ *  and si itself does not count. A query the walk never reaches,
+ *  including a negative one, is -1. main.c's sType count is not this.
+ *  Writes nothing. No dice. Not called from aiTurn. Not FUN_10015980.
+ *  Not a move. */
+export function aiTempleRank(s: GameState, si: number): number {
+  const n = Math.min(s.cities.length, 140);
+  let rank = 0;
+  for (let i = 0; i < n; i++) {
+    if (i === si) return rank;
+    const c = s.cities[i];
+    if (c && c.site.kind === 1 && rank < 4) rank++;
   }
   return -1;
 }
