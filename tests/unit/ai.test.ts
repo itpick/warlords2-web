@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -1455,4 +1455,74 @@ test('setting orders groups more than one unit and does not move the stack', () 
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
   expect(played.aiOrders[mine]?.group ?? 0).toBe(0);
+});
+
+test('clearing orders zeroes type and target and does not move the stack', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const a = t.armies[mine]!;
+  const o = t.aiOrders[mine]!;
+  const homeX = a.x, homeY = a.y, mp = a.mp;
+  const calls = t.rngCalls;
+  o.type = 1; o.target = 12; o.front = 3; o.home = 0xff; o.group = 9;
+  o.flags = 0x2a0; o.destX = 9; o.destY = 8;          // done | continue | released
+  aiClearOrders(t, [], true, 0x40);
+  expect(o.type).toBe(1);                             // an empty list writes nothing
+  expect(o.destX).toBe(9);
+  aiClearOrders(t, [mine], false, 0x40);
+  expect(o.type).toBe(0);
+  expect(o.target).toBe(0);
+  expect(o.destX).toBe(9);                            // the destination stays
+  expect(o.destY).toBe(8);
+  expect(o.flags).toBe(0x2e0);                        // stuck ORed; continue and released stay
+  expect(o.group).toBe(9);
+  expect(o.front).toBe(3);
+  expect(o.home).toBe(0xff);
+  expect(a.x).toBe(homeX);
+  expect(a.y).toBe(homeY);
+  expect(a.mp).toBe(mp);
+  aiClearOrders(t, [mine], true, 0);
+  expect(o.destX).toBe(-1);
+  expect(o.destY).toBe(-1);
+  expect(o.flags).toBe(0x2e0);                        // ORing 0 clears nothing
+  expect(o.group).toBe(9);
+  const extra = structuredClone(a);
+  extra.owner = 1; extra.x = homeX; extra.y = homeY;
+  t.armies.push(extra);
+  syncAIOrders(t);
+  const hi = t.armies.length - 1;
+  t.aiOrders[hi]!.type = 3; t.aiOrders[hi]!.target = 4;
+  t.aiOrders[hi]!.group = 2; t.aiOrders[hi]!.front = 1; t.aiOrders[hi]!.flags = 0x80;
+  t.aiOrders[hi]!.destX = 5; t.aiOrders[hi]!.destY = 6;
+  o.type = 1; o.target = 7; o.destX = 9; o.destY = 8;
+  aiClearOrders(t, [hi, mine], true, 0x40);
+  expect(o.type).toBe(0);
+  expect(o.target).toBe(0);
+  expect(o.destX).toBe(-1);
+  expect(t.aiOrders[hi]!.type).toBe(0);
+  expect(t.aiOrders[hi]!.target).toBe(0);
+  expect(t.aiOrders[hi]!.destX).toBe(-1);
+  expect(t.aiOrders[hi]!.destY).toBe(-1);
+  expect(t.aiOrders[hi]!.flags).toBe(0xc0);           // continue kept, stuck ORed
+  expect(t.aiOrders[hi]!.group).toBe(2);
+  expect(t.aiOrders[hi]!.front).toBe(1);
+  expect(t.armies[hi]!.x).toBe(homeX);
+  expect(a.x).toBe(homeX);
+  const other = t.armies.findIndex((u, i) => i !== mine && i !== hi && u.owner === 0 && (u.types[0] ?? 0xff) !== 0xff);
+  expect(other).toBeGreaterThanOrEqual(0);
+  t.aiOrders[other]!.type = 2;
+  t.aiOrders[other]!.target = 3;
+  const hole = t.aiOrders[mine];
+  t.aiOrders[mine] = undefined as unknown as AIOrder;
+  aiClearOrders(t, [mine, other], true, 0x40);
+  expect(t.aiOrders[mine]).toBeUndefined();           // a missing order is not created
+  expect(t.aiOrders[other]!.type).toBe(0);            // the other index still clears
+  expect(t.aiOrders[other]!.target).toBe(0);
+  t.aiOrders[mine] = hole!;
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
 });

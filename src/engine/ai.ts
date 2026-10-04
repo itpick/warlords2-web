@@ -916,6 +916,27 @@ export function aiSetOrders(s: GameState, p: number, recs: number[], type: numbe
   }
 }
 
+/** main.c AIClearOrders. Zeroes type and target. The destination
+ *  becomes (-1, -1) only when clearDest is set; otherwise it stays.
+ *  flags is ORed with setFlags and no bit is cleared. Group, front, and
+ *  home stay. An empty list writes nothing. A missing order word is not
+ *  created. Does not call aiOrderDest. Coordinates and MP stay. No dice.
+ *  Not called from aiTurn. Not AIRetarget or AIMoveStack. */
+export function aiClearOrders(s: GameState, recs: number[], clearDest: boolean, setFlags: number): void {
+  if (recs.length === 0) return;
+  for (const r of recs) {
+    const o = s.aiOrders[r];
+    if (!o) continue;
+    o.type = 0;
+    o.target = 0;
+    if (clearDest) {
+      o.destX = -1;
+      o.destY = -1;
+    }
+    o.flags |= setFlags;
+  }
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
