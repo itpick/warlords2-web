@@ -32,8 +32,13 @@
 // site record on a tile: sType at least 2, exact x, y, lowest index
 // below 140, including a site past cityCount. AITempleRank counts
 // kind-1 records strictly before an index, capped at 4, and -1 past
-// the table. None of them moves a record, and none is called from
-// aiTurn. AINearestCity is not AICityAt.
+// the table. AIRuinValid is whether a hero may go for a site: the
+// distance is strictly inside 2*turn+10, widened to +22 when the
+// site is hard, then replaced by 2*turn when this side is passive.
+// A turn below 2 counts as 1. Hidden Map uses the 3x3 explored rule.
+// The corner must be terrain 11. Kind 1 ignores map bit 0x40; any
+// other kind needs that bit clear. None of them moves a record, and
+// none is called from aiTurn. AINearestCity is not AICityAt.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1701,6 +1706,35 @@ export function aiTempleRank(s: GameState, si: number): number {
     if (c && c.site.kind === 1 && rank < 4) rank++;
   }
   return -1;
+}
+
+
+/** PPC FUN_10015030. May this hero go for this site. A turn below 2
+ *  counts as 1. Range is 2*turn+10, or 2*turn+22 when site.hard is
+ *  nonzero, then 2*turn when ai[me].passive is nonzero. A missing
+ *  block is not passive. The distance (aiDist) must be strictly
+ *  smaller. Hidden Map off does not read the fog; on, the 3x3 must
+ *  be explored. The corner terrain must be 11. Kind 1 (record+0x18)
+ *  is allowed with tileFlags bit 0x40 set. Any other kind needs that
+ *  bit clear. main.c's sType-2 temple and searchable/kind-0 search
+ *  are not this. Writes nothing. No dice. Not called from aiTurn.
+ *  Not a move. */
+export function aiRuinValid(s: GameState, w: World, me: number, si: number, heroRec: number): boolean {
+  if (me < 0 || me > 7) return false;
+  const site = si >= 0 && si < s.cities.length ? s.cities[si] : undefined;
+  const hero = heroRec >= 0 && heroRec < s.armies.length ? s.armies[heroRec] : undefined;
+  if (!site || !hero) return false;
+  const turn = s.turn < 2 ? 1 : s.turn;
+  let range = turn * 2 + 10;
+  if (site.site.hard) range = turn * 2 + 22;
+  if (s.ai[me]?.passive) range = turn * 2;
+  if (aiDist(site.x, site.y, hero.x, hero.y) >= range) return false;
+  if (!aiExploredNear(s, me, site.x, site.y)) return false;
+  const x = site.x, y = site.y;
+  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return false;
+  if (terrainAt(s, w, x, y) !== 11) return false;
+  if (site.site.kind === 1) return true;
+  return (s.tileFlags[y * MAP_W + x]! & 0x40) === 0;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -3375,3 +3375,97 @@ test('the temple rank does not move', () => {
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
 });
+
+test('a ruin the hero may go for does not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  t.turn = 1;
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const hero = t.armies[mine]!;
+  const homeMp = hero.mp;
+  const si = t.cities.findIndex(c => c.sType >= 2);
+  expect(si).toBeGreaterThanOrEqual(0);
+  const site = t.cities[si]!;
+  const sx = 30, sy = 40;
+  site.x = sx; site.y = sy;
+  site.site.kind = 2;
+  site.site.hard = 0;
+  let ruinTile = -1, otherTile = -1;
+  for (let i = 0; i < 256; i++) {
+    const v = w.scenario.scn[0x710 + i];
+    if (v === 11 && ruinTile < 0) ruinTile = i;
+    if (v !== undefined && v !== 11 && v <= 11 && otherTile < 0) otherTile = i;
+  }
+  expect(ruinTile).toBeGreaterThanOrEqual(0);
+  const ti = sy * MAP_W + sx;
+  t.tiles[ti] = ruinTile;
+  t.tileFlags[ti] = (t.tileFlags[ti] ?? 0) & ~0x40;
+  expect(terrainAt(t, w, sx, sy)).toBe(11);
+  t.options.hiddenMap = false;
+  const block = t.ai[1]!;
+  block.passive = 0;
+
+  const go = (dx: number) => {
+    hero.x = sx + dx; hero.y = sy;
+    return aiRuinValid(t, w, 1, si, mine);
+  };
+
+  expect(go(11)).toBe(true);
+  expect(go(12)).toBe(false);
+
+  site.site.hard = 1;
+  expect(go(23)).toBe(true);
+  expect(go(24)).toBe(false);
+
+  // Turn 1 counts as 1. Passive replaces the range with 2 * turn, so 2.
+  // PPC FUN_10015030 keeps a site only when the distance is strictly smaller.
+  block.passive = 1;
+  expect(go(0)).toBe(true);
+  expect(go(1)).toBe(true);
+  expect(go(2)).toBe(false);
+
+  t.options.hiddenMap = true;
+  t.fogExplored.fill(0);
+  expect(go(0)).toBe(false);
+  t.options.hiddenMap = false;
+  expect(go(0)).toBe(true);
+
+  expect(otherTile).toBeGreaterThanOrEqual(0);
+  t.tiles[ti] = otherTile;
+  expect(terrainAt(t, w, sx, sy)).not.toBe(11);
+  expect(go(0)).toBe(false);
+  t.tiles[ti] = ruinTile;
+
+  site.site.kind = 1;
+  t.tileFlags[ti] = (t.tileFlags[ti] ?? 0) | 0x40;
+  expect(go(0)).toBe(true);
+  site.site.kind = 2;
+  expect(go(0)).toBe(false);
+  t.tileFlags[ti] = (t.tileFlags[ti] ?? 0) & ~0x40;
+  expect(go(0)).toBe(true);
+
+  expect(aiRuinValid(t, w, 1, -1, mine)).toBe(false);
+  expect(aiRuinValid(t, w, 1, t.cities.length, mine)).toBe(false);
+  expect(aiRuinValid(t, w, 1, si, -1)).toBe(false);
+  expect(aiRuinValid(t, w, 1, si, t.armies.length)).toBe(false);
+  expect(aiRuinValid(t, w, -1, si, mine)).toBe(false);
+  expect(aiRuinValid(t, w, 8, si, mine)).toBe(false);
+
+  expect(hero.x).toBe(sx);
+  expect(hero.y).toBe(sy);
+  expect(hero.mp).toBe(homeMp);
+  expect(site.x).toBe(sx);
+  expect(site.y).toBe(sy);
+  expect(site.site.kind).toBe(2);
+  expect(site.site.hard).toBe(1);
+  expect(block.passive).toBe(1);
+  expect(t.tileFlags[ti]! & 0x40).toBe(0);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
