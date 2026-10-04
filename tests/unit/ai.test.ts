@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiStackHasHero, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -1787,6 +1787,61 @@ test('disbanding a stack removes this side\'s emptied records and does not move 
   expect(it.y).toBe(doomed.y);
   expect(it.carrier).toBe(-1);
   expect(t.aiOrders.some(ord => ord.type === 3)).toBe(false);   // the removed record's order is gone
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('a stack\'s size, hero and minimum MP do not move it', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const homeX = t.armies[mine]!.x, homeY = t.armies[mine]!.y, homeMp = t.armies[mine]!.mp;
+  const calls = t.rngCalls;
+  const nOrders = t.aiOrders.length;
+  const slow = structuredClone(t.armies[mine]!);
+  slow.types = [2, 3, 0xff, 0xff];
+  slow.mp = 12;
+  const hero = structuredClone(t.armies[mine]!);
+  hero.types = [4, 0x1c, 0xff, 0xff];
+  hero.mp = 40;
+  const high = structuredClone(t.armies[mine]!);
+  high.types = [1, 0xff, 0xff, 0xff];
+  high.mp = 200;
+  t.armies.push(slow, hero, high);
+  const base = t.armies.length - 3;
+  const iSlow = base, iHero = base + 1, iHigh = base + 2;
+  expect(aiStackUnits(t, [])).toBe(0);
+  expect(aiStackHasHero(t, [])).toBe(false);
+  expect(aiStackMinMP(t, [])).toBe(100);
+  expect(aiStackUnits(t, [iSlow, iHero])).toBe(4);       // two plus two
+  expect(aiStackHasHero(t, [iSlow])).toBe(false);
+  expect(aiStackHasHero(t, [iSlow, iHero])).toBe(true);  // the hero is not the lead slot
+  expect(aiStackMinMP(t, [iSlow, iHero])).toBe(12);
+  expect(aiStackMinMP(t, [iHigh])).toBe(100);            // 200 does not fall below the floor
+  expect(aiStackMinMP(t, [iHigh, iSlow])).toBe(12);
+  t.armies[iSlow]!.mp = 100;
+  expect(aiStackMinMP(t, [iSlow])).toBe(100);
+  t.armies[iSlow]!.mp = 101;
+  expect(aiStackMinMP(t, [iSlow])).toBe(100);            // 101 is not under 100
+  t.armies[iSlow]!.mp = 99;
+  expect(aiStackMinMP(t, [iSlow])).toBe(99);
+  t.armies[iSlow]!.mp = 256 + 7;
+  expect(aiStackMinMP(t, [iSlow])).toBe(7);              // the low byte
+  expect(aiStackUnits(t, [999, iSlow])).toBe(2);         // a missing record adds nothing
+  expect(aiStackHasHero(t, [999])).toBe(false);
+  expect(aiStackMinMP(t, [999])).toBe(100);
+  t.armies[iHero]!.types = [0x1d, 0xff, 0xff, 0xff];
+  expect(aiStackHasHero(t, [iHero])).toBe(false);        // 0x1D is not a hero
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[mine]!.y).toBe(homeY);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(t.armies[iSlow]!.x).toBe(homeX);                // the reads do not move
+  expect(t.armies[iHero]!.y).toBe(homeY);
+  expect(t.armies.length).toBe(base + 3);
+  expect(t.aiOrders.length).toBe(nOrders);               // no order word is created
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);

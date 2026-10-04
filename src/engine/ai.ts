@@ -1041,6 +1041,46 @@ export function aiDisbandStack(s: GameState, w: World, p: number, recs: number[]
   aiCompactEmpty(s, w, p);
 }
 
+/** main.c AIStackUnits. The filled slots of the listed records.
+ *  A missing record adds nothing. An empty list is 0. Writes nothing.
+ *  No dice. Not called from aiTurn. Not AIMoveStack. */
+export function aiStackUnits(s: GameState, recs: number[]): number {
+  let n = 0;
+  for (const r of recs) {
+    const a = s.armies[r];
+    if (!a) continue;
+    n += aiRecUnits(a);
+  }
+  return n;
+}
+
+/** main.c AIStackHasHero. True when any listed slot is 0x1C. 0x1D is not
+ *  a hero. A missing record is not one. An empty list is false. Writes
+ *  nothing. No dice. Not called from aiTurn. Not AIMoveStack. */
+export function aiStackHasHero(s: GameState, recs: number[]): boolean {
+  for (const r of recs) {
+    const a = s.armies[r];
+    if (a && aiRecHasHero(a)) return true;
+  }
+  return false;
+}
+
+/** main.c AIStackMinMP (the minimum FUN_1001ec20 keeps, not its stack
+ *  setup). The minimum of each record's mp low byte, starting at 100,
+ *  and it only falls. A missing record is not a minimum. An empty list
+ *  is 100. Writes nothing. No dice. Not called from aiTurn. Not
+ *  AIStackLead or AIMoveStack. */
+export function aiStackMinMP(s: GameState, recs: number[]): number {
+  let m = 100;
+  for (const r of recs) {
+    const a = s.armies[r];
+    if (!a) continue;
+    const mp = a.mp & 0xff;
+    if (mp < m) m = mp;
+  }
+  return m;
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
