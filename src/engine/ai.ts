@@ -19,8 +19,9 @@
 // pass-through and the performance skip. AIGarrisonThin disbands past
 // index 24 and may set role 4. AIGroundPickup takes the ground items
 // on a hero's own tile. AIHeroHandover hands carried items between
-// the caller's indexes. None of them moves a record, and none is
-// called from aiTurn.
+// the caller's indexes. AIGarrisonHeroes lists up to eight of this
+// side's hero records in the city square, highest index first.
+// None of them moves a record, and none is called from aiTurn.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1518,6 +1519,36 @@ export function aiHeroHandover(s: GameState, heroes: number[]): void {
       }
     }
   }
+}
+
+
+/** main.c AIGarrison (FUN_10010b30), the hero gather before AIHeroHandover.
+ *  Up to eight records, highest index below 100 first. Kept when the
+ *  owner is this side, the lead slot is not 0xFF, x is at least 0, the
+ *  record stands in the city's 2x2, and some slot is 0x1C. 0x1D is not
+ *  a hero. A missing block or city returns nothing. No pickup, no
+ *  handover, no dice. Not called from aiTurn. Not a move. */
+export function aiGarrisonHeroes(s: GameState, p: number, ci: number): number[] {
+  const limit = Math.min(s.cityCount, AI_CITIES);
+  if (ci < 0 || ci >= limit) return [];
+  const city = s.cities[ci];
+  const b = s.ai[p];
+  if (!city || !b) return [];
+  const cx = city.x, cy = city.y;
+  const out: number[] = [];
+  const n = Math.min(s.armies.length, 100);
+  for (let i = n - 1; i >= 0 && out.length < 8; i--) {
+    const a = s.armies[i];
+    if (!a || a.owner !== p) continue;
+    if ((a.types[0] ?? 0xff) === 0xff) continue;
+    if (a.x < 0) continue;
+    if (a.x < cx || a.x > cx + 1 || a.y < cy || a.y > cy + 1) continue;
+    let hero = false;
+    for (let k = 0; k < 4; k++) if ((a.types[k] ?? 0xff) === 0x1c) hero = true;
+    if (!hero) continue;
+    out.push(i);
+  }
+  return out;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
