@@ -45,8 +45,10 @@
 // on this side's city or not blocked by another side's army bit.
 // AIHeroPickItem is the nearest free ground item within 25, or 5
 // when the hero is already ordered. Three carried items leave the
-// distance unwritten. None of them moves a record, and none is
-// called from aiTurn. AINearestCity is not AICityAt.
+// distance unwritten. AIHeroChoose rolls the temple and ruin dice,
+// then the city and item dice only when the hero is not held in a
+// city whose unitCount byte is 4 or less. None of them moves a
+// record, and none is called from aiTurn. AINearestCity is not AICityAt.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1840,6 +1842,46 @@ export function aiHeroPickItem(
     if (d <= range && d < dist) { item = id; dist = d; }
   }
   return { item, dist };
+}
+
+
+/** PPC FUN_100161fc. Chooses among picks the caller already made.
+ *  Always rolls dice(1, 20, 20) twice. Choice is 1 when temple is
+ *  not -1, else 0, and the best score starts at 0. The temple score
+ *  is that first roll minus templeDist plus 100. The ruin score is
+ *  the second roll minus ruinDist plus 100, and it replaces only when
+ *  ruin is not -1 and the score is strictly greater. The city and
+ *  item dice, both dice(1, 20, 0), run only when citySlot is -1, the
+ *  block is missing, the slot is outside 0..139, or unitCount's low
+ *  byte is greater than 4. A byte of 4 rolls neither. The item score
+ *  is not kept. FUN_10015f98 stays out. Writes nothing. Not called
+ *  from aiTurn. Not a move. */
+export function aiHeroChoose(
+  s: GameState, me: number, citySlot: number,
+  picks: { temple: number; templeDist: number; ruin: number; ruinDist: number; city: number; cityDist: number; item: number; itemDist: number },
+): number {
+  const templeRoll = dice(s, 1, 20, 20);
+  const ruinRoll = dice(s, 1, 20, 20);
+  let choice = picks.temple !== -1 ? 1 : 0;
+  let best = 0;
+  if (picks.temple !== -1) best = templeRoll - picks.templeDist + 100;
+  const ruinScore = ruinRoll - picks.ruinDist + 100;
+  if (picks.ruin !== -1 && best < ruinScore) {
+    choice = 3;
+    best = ruinScore;
+  }
+  const block = me >= 0 && me < s.ai.length ? s.ai[me] : undefined;
+  const open = citySlot === -1 || !block || citySlot < 0 || citySlot > 139 || ((block.unitCount[citySlot] ?? 0) & 0xff) > 4;
+  if (open) {
+    const cityRoll = dice(s, 1, 20, 0);
+    if (picks.city !== -1 && best < cityRoll - picks.cityDist + 100) {
+      choice = 4;
+      best = cityRoll - picks.cityDist + 100;
+    }
+    const itemRoll = dice(s, 1, 20, 0);
+    if (picks.item !== -1 && best < itemRoll - picks.itemDist + 100) choice = 2;
+  }
+  return choice;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

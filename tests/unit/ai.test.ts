@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiDropInvalidRuin, aiItemReachable, aiHeroPickItem, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiDropInvalidRuin, aiItemReachable, aiHeroPickItem, aiHeroChoose, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -3738,6 +3738,99 @@ test('the nearest ground item does not move', () => {
   expect(t.tileFlags[oy * MAP_W + ox]! & 0x1f).toBe(0);
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test("the hero's choice does not move", () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  t.rngCalls = 0;
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const hero = t.armies[mine]!;
+  const homeX = hero.x, homeY = hero.y, homeMp = hero.mp;
+  const block = t.ai[1]!;
+  const slot = 0;
+  block.unitCount[slot] = 0x104;
+  const peek = { rng: 1, rngCalls: 0 };
+  const r1 = dice(peek, 1, 20, 20);
+  const r2 = dice(peek, 1, 20, 20);
+  const afterTwo = peek.rng;
+  const r3 = dice(peek, 1, 20, 0);
+  const r4 = dice(peek, 1, 20, 0);
+  expect(r1).toBeGreaterThanOrEqual(21);
+  expect(r1).toBeLessThanOrEqual(40);
+  expect(r2).toBeGreaterThanOrEqual(21);
+  expect(r2).toBeLessThanOrEqual(40);
+
+  const picks = (over: Partial<{ temple: number; templeDist: number; ruin: number; ruinDist: number; city: number; cityDist: number; item: number; itemDist: number }>) =>
+    ({ temple: -1, templeDist: 0, ruin: -1, ruinDist: 0, city: -1, cityDist: 0, item: -1, itemDist: 0, ...over });
+  const reset = () => { t.rng = 1; t.rngCalls = 0; };
+  const none = picks({});
+  expect(aiHeroChoose(t, 1, slot, none)).toBe(0);
+  expect(t.rngCalls).toBe(2);
+  expect(t.rng).toBe(afterTwo);
+
+  reset();
+  const temple = picks({ temple: 2, templeDist: 0 });
+  expect(aiHeroChoose(t, 1, slot, temple)).toBe(1);
+  expect(t.rngCalls).toBe(2);
+
+  reset();
+  const ruinWins = picks({ temple: 2, templeDist: 50, ruin: 3, ruinDist: 0 });
+  expect(r2 + 100).toBeGreaterThan(r1 - 50 + 100);
+  expect(aiHeroChoose(t, 1, slot, ruinWins)).toBe(3);
+
+  reset();
+  const tied = picks({ temple: 2, templeDist: r1 - r2, ruin: 3, ruinDist: 0 });
+  expect(aiHeroChoose(t, 1, slot, tied)).toBe(1);
+  expect(t.rngCalls).toBe(2);
+
+  reset();
+  const closed = picks({ city: 4, cityDist: 0, item: 5, itemDist: 0 });
+  expect(aiHeroChoose(t, 1, slot, closed)).toBe(0);
+  expect(t.rngCalls).toBe(2);
+
+  reset();
+  block.unitCount[slot] = 5;
+  const cityOnly = picks({ city: 4, cityDist: 0, item: 5, itemDist: 1000 });
+  expect(r3 + 100).toBeGreaterThan(0);
+  expect(aiHeroChoose(t, 1, slot, cityOnly)).toBe(4);
+  expect(t.rngCalls).toBe(4);
+
+  reset();
+  const both = picks({ city: 4, cityDist: 0, item: 5, itemDist: 0 });
+  const cityScore = r3 + 100;
+  const itemScore = r4 + 100;
+  expect(aiHeroChoose(t, 1, slot, both)).toBe(itemScore > cityScore ? 2 : 4);
+  expect(t.rngCalls).toBe(4);
+
+  reset();
+  const cityTie = picks({ city: 4, cityDist: r3 + 100, item: 5, itemDist: 0 });
+  expect(aiHeroChoose(t, 1, slot, cityTie)).toBe(2);
+
+  reset();
+  block.unitCount[slot] = 4;
+  expect(aiHeroChoose(t, 1, -1, cityOnly)).toBe(4);
+  expect(t.rngCalls).toBe(4);
+
+  reset();
+  const saved = t.ai[1]!;
+  (t.ai as (typeof saved | null)[])[1] = null;
+  expect(aiHeroChoose(t, 1, slot, cityOnly)).toBe(4);
+  expect(t.rngCalls).toBe(4);
+  t.ai[1] = saved;
+  block.unitCount[slot] = 0x104;
+
+  expect(none).toEqual(picks({}));
+  expect(temple.temple).toBe(2);
+  expect(block.unitCount[slot]).toBe(0x104);
+  expect(hero.x).toBe(homeX);
+  expect(hero.y).toBe(homeY);
+  expect(hero.mp).toBe(homeMp);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
 });
