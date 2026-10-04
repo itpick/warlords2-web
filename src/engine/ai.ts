@@ -26,8 +26,10 @@
 // keeps a unit only when this side has explored a tile of its 3x3.
 // AINearestCity is the distance to a real city's corner. Owner -1 keeps
 // every real city. Any other owner keeps a city only when its owner,
-// mapped to 0x0F outside 0..7, matches. Neither moves a record, and
-// neither is called from aiTurn. AINearestCity is not AICityAt.
+// mapped to 0x0F outside 0..7, matches. AICityAttackable is whether
+// that city stays a target: neutral (and any owner outside 0..7) does,
+// war does, and hostile or peace need flags bit 0. None of them moves
+// a record, and none is called from aiTurn. AINearestCity is not AICityAt.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1632,6 +1634,35 @@ export function aiNearestCity(s: GameState, w: World, x: number, y: number, owne
     if (d < best) best = d;
   }
   return best;
+}
+
+/** main.c AICityAttackable (FUN_100121f8). A missing city, and an owner
+ *  outside 0..7, are 0x0F, and 0x0F is attackable. No sType check and no
+ *  terrain check. me outside 0..7 does not read diplomacy and returns
+ *  false for a player-owned city. Living sides other than me are walked
+ *  from 7 down to 0; effective state 2 adds a war and lastWar becomes
+ *  that side. State 2 is attackable. State 1 needs ai[me].flags bit 0.
+ *  State 0 needs that bit and either no wars or lastWar == owner. Any
+ *  other state is not. A missing block has flags 0. Writes nothing.
+ *  No dice. Not called from aiTurn. Not a move. */
+export function aiCityAttackable(s: GameState, me: number, ci: number): boolean {
+  const c = s.cities[ci];
+  const raw = c ? c.owner : 0x0f;
+  const owner = raw >= 0 && raw < 8 ? raw : 0x0f;
+  if (owner === 0x0f) return true;
+  if (me < 0 || me > 7) return false;
+  let wars = 0;
+  let lastWar = -1;
+  for (let p = 7; p >= 0; p--) {
+    if (p === me || !s.players[p]?.alive) continue;
+    if ((s.diplomacy[me * 8 + p]! & 3) === 2) { wars++; lastWar = p; }
+  }
+  const st = s.diplomacy[me * 8 + owner]! & 3;
+  const flags = s.ai[me]?.flags ?? 0;
+  if (st === 2) return true;
+  if (st === 1) return (flags & 1) !== 0;
+  if (st === 0 && (wars === 0 || (wars === 1 && lastWar === owner)) && (flags & 1) !== 0) return true;
+  return false;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

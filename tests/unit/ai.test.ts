@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -3211,6 +3211,72 @@ test('the nearest city does not move', () => {
   expect(t.cities[2]!.y).toBe(0);
   expect(t.cities[2]!.owner).toBe(8);
 
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[mine]!.y).toBe(homeY);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('a city is attackable and does not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const home = t.armies[mine]!;
+  const homeX = home.x, homeY = home.y, homeMp = home.mp;
+  const me = 0;
+  const ci = t.cities.findIndex((c, i) => i < t.cityCount && c.sType < 2 && terrainAt(t, w, c.x, c.y) === 10);
+  expect(ci).toBeGreaterThanOrEqual(0);
+  const site = t.cities.findIndex((c, i) => i >= t.cityCount && c.sType >= 2);
+  expect(site).toBeGreaterThanOrEqual(0);
+  for (let p = 0; p < 8; p++) t.players[p]!.alive = true;
+  const row = (state: number) => {
+    for (let p = 0; p < 8; p++) t.diplomacy[me * 8 + p] = state;
+  };
+  row(0);
+  t.ai[me]!.flags = 0;
+  const city = t.cities[ci]!;
+  city.owner = 0x0f;
+  expect(aiCityAttackable(t, me, ci)).toBe(true);
+  city.owner = 8;
+  expect(aiCityAttackable(t, me, ci)).toBe(true);
+  expect(aiCityAttackable(t, me, site)).toBe(true);
+
+  city.owner = 1;
+  t.diplomacy[me * 8 + 1] = 2;                              // war, flags still 0
+  expect(aiCityAttackable(t, me, ci)).toBe(true);
+  t.diplomacy[me * 8 + 1] = 1;                              // hostile
+  expect(aiCityAttackable(t, me, ci)).toBe(false);
+  t.ai[me]!.flags = 1;
+  expect(aiCityAttackable(t, me, ci)).toBe(true);
+  t.diplomacy[me * 8 + 1] = 0;                              // peace, no wars
+  t.ai[me]!.flags = 0;
+  expect(aiCityAttackable(t, me, ci)).toBe(false);
+  t.ai[me]!.flags = 1;
+  expect(aiCityAttackable(t, me, ci)).toBe(true);
+
+  t.diplomacy[me * 8 + 3] = 2;                              // one living war, not the owner
+  expect(aiCityAttackable(t, me, ci)).toBe(false);
+  t.diplomacy[me * 8 + 4] = 2;                              // a second living war
+  expect(aiCityAttackable(t, me, ci)).toBe(false);
+  t.diplomacy[me * 8 + 4] = 0;
+  t.players[3]!.alive = false;                              // the only war is dead
+  expect(aiCityAttackable(t, me, ci)).toBe(true);
+  t.players[3]!.alive = true;
+  t.diplomacy[me * 8 + 3] = 0;
+  t.diplomacy[me * 8 + 1] = 3;                              // not peace, hostile, or war
+  expect(aiCityAttackable(t, me, ci)).toBe(false);
+  expect(aiCityAttackable(t, 8, ci)).toBe(false);
+
+  expect(city.owner).toBe(1);
+  expect(t.diplomacy[me * 8 + 1]).toBe(3);
+  expect(t.diplomacy[me * 8 + 3]).toBe(0);
+  expect(t.ai[me]!.flags).toBe(1);
   expect(t.armies[mine]!.x).toBe(homeX);
   expect(t.armies[mine]!.y).toBe(homeY);
   expect(t.armies[mine]!.mp).toBe(homeMp);
