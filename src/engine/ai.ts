@@ -22,6 +22,9 @@
 // the caller's indexes. AIGarrisonHeroes lists up to eight of this
 // side's hero records in the city square, highest index first.
 // None of them moves a record, and none is called from aiTurn.
+// AINearestEnemy is the distance to another side's unit. Hidden Map
+// keeps a unit only when this side has explored a tile of its 3x3.
+// It does not move a record, and it is not called from aiTurn.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1568,6 +1571,40 @@ export function aiGarrisonItems(
   if (!city || !b) return;
   if (heroRec >= 0) aiGroundPickup(s, heroRec);
   if (heroes > 1) aiHeroHandover(s, aiGarrisonHeroes(s, p, ci));
+}
+
+/** main.c AIExploredNear (FUN_1001f174). Hidden Map off does not read
+ *  the fog. Otherwise some tile of the 3x3, inside the map, is explored
+ *  for this side. */
+function aiExploredNear(s: GameState, p: number, x: number, y: number): boolean {
+  if (!s.options.hiddenMap) return true;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const tx = x + dx, ty = y + dy;
+      if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) continue;
+      if (fogBit(s.fogExplored, p, tx, ty)) return true;
+    }
+  }
+  return false;
+}
+
+/** main.c AINearestEnemyUnit (FUN_100186cc). The distance to the nearest
+ *  record below index 100 that is not this side, not owner 0x0F, and
+ *  not an empty lead. Hidden Map applies AIExploredNear. Starts at 1000
+ *  and replaces only on a strictly smaller aiDist, highest index first.
+ *  Writes nothing. No dice. Not called from aiTurn. Not a move. */
+export function aiNearestEnemy(s: GameState, p: number, x: number, y: number): number {
+  let best = 1000;
+  const n = Math.min(s.armies.length, 100);
+  for (let i = n - 1; i >= 0; i--) {
+    const a = s.armies[i];
+    if (!a || a.owner === 0x0f || a.owner === p) continue;
+    if ((a.types[0] ?? 0xff) === 0xff) continue;
+    if (!aiExploredNear(s, p, a.x, a.y)) continue;
+    const d = aiDist(x, y, a.x, a.y);
+    if (d < best) best = d;
+  }
+  return best;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

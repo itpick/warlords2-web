@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
-import { fogBit, fogReveal } from '../../src/engine/fog';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
 import { aiDist } from '../../src/engine/move';
@@ -3051,6 +3051,92 @@ test('the garrison picks up and hands over and does not move', () => {
   expect(b.cflags[ci]).toBe(flagsBefore);
   expect(t.aiOrders[higher]!.type).toBe(4);
   expect(t.aiOrders[higher]!.flags).toBe(3);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+
+test('the nearest enemy unit does not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  const home = t.armies[mine]!;
+  const homeX = home.x, homeY = home.y, homeMp = home.mp;
+  expect(t.armies.length).toBeLessThan(90);
+  for (const a of t.armies) if (a) a.owner = 1;
+  const spot = (owner: number, x: number, y: number, lead = 2) => {
+    const a = structuredClone(home);
+    a.owner = owner; a.x = x; a.y = y; a.mp = 11;
+    a.types = [lead, 0xff, 0xff, 0xff];
+    return a;
+  };
+  const before = t.armies.length;
+  t.armies.push(spot(1, 5, 0), spot(0x0f, 5, 0), spot(2, 5, 0, 0xff));
+  const far = before, near = before + 1, tie = before + 2;
+  while (t.armies.length < 100) t.armies.push(spot(1, 5, 0));
+  t.armies.push(spot(2, 5, 0, 0x1c));
+  const index100 = 100;
+  expect(t.armies.length).toBe(101);
+  syncAIOrders(t);
+  const qx = 0, qy = 0;
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(1000);
+  expect(t.armies[index100]!.owner).toBe(2);
+  expect(t.armies[index100]!.types[0]).toBe(0x1c);
+
+  const put = (rec: number, owner: number, x: number, y: number, lead = 2) => {
+    const a = t.armies[rec]!;
+    a.owner = owner; a.x = x; a.y = y; a.types[0] = lead; a.mp = 11;
+  };
+  put(far, 2, 8, 0);
+  put(near, 2, 5, 0);
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(5);
+  put(tie, 2, 0, 5);
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(5);
+
+  t.options.hiddenMap = false;
+  t.fogExplored.fill(0);
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(5);
+
+  t.options.hiddenMap = true;
+  t.fogExplored.fill(0);
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(1000);
+  const setExplored = (p: number, x: number, y: number) => {
+    const idx = y * FOG_MAP_W + x;
+    const o = p * FOG_BYTES_PER_PLAYER + (idx >> 3);
+    t.fogExplored[o] = (t.fogExplored[o] ?? 0) | (1 << (idx & 7));
+  };
+  setExplored(1, 5, 2);                                   // two tiles from (5, 0), outside the others
+  expect(fogBit(t.fogExplored, 1, 5, 2)).toBe(true);
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(1000);
+  setExplored(2, 5, 0);                                   // the other side, on the unit
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(1000);
+  setExplored(1, 6, 1);                                   // a diagonal of the 3x3
+  expect(fogBit(t.fogExplored, 1, 6, 1)).toBe(true);
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(5);
+
+  for (const a of t.armies) if (a) a.owner = 1;
+  t.armies[index100]!.owner = 1;
+  t.options.hiddenMap = false;
+  put(near, 8, 4, 0);                                    // outside 0..7, and not 0x0F
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(4);
+  put(near, 2, -3, 0);                                   // x below 0 still counts
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(3);
+  put(near, 2, 1000, 0);
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(1000);
+  put(near, 2, 999, 0);
+  expect(aiNearestEnemy(t, 1, qx, qy)).toBe(999);
+  expect(t.armies[near]!.x).toBe(999);
+  expect(t.armies[near]!.y).toBe(0);
+  expect(t.armies[near]!.mp).toBe(11);
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[mine]!.y).toBe(homeY);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
