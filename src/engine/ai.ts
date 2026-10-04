@@ -13,6 +13,8 @@
 // AIRolesNoNeutral. aiTurn does not set production, does not pick a type
 // to buy, does not pick a city, and does not install one.
 // AIStackAt gathers this side's records on a tile. It does not move them.
+// AIGarrisonStrike is AIGarrisonSort's g (the table and the free
+// adjustment). It is not the pick and it does not move a record.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1105,6 +1107,22 @@ export function aiStackLead(s: GameState, p: number, recs: number[]): number {
     }
   }
   return best >= 0 ? best : recs[0]!;
+}
+
+/** main.c kAIGarrisonT and the free adjustment at the start of
+ *  AIGarrisonSort (FUN_1000ffe0). Not the pick, not the return
+ *  min(g, fast picks), not AIIdealGarrison. A count below 13 indexes
+ *  {0,0,0,0,3,3,4,5,5,6,7,7,7}; 13 and above start at 8. free is
+ *  3 - trunc(turnsOwned / 3), and g becomes count - free only when
+ *  free > 0, free < count, and count - g < free. Writes nothing.
+ *  No dice. Not called from aiTurn. Not a move. */
+const GARRISON_T = [0, 0, 0, 0, 3, 3, 4, 5, 5, 6, 7, 7, 7];
+
+export function aiGarrisonStrike(count: number, turnsOwned: number): number {
+  let g = count < 13 ? GARRISON_T[count] ?? 0 : 8;
+  const free = 3 - Math.trunc(turnsOwned / 3);
+  if (free > 0 && free < count && count - g < free) g = count - free;
+  return g;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

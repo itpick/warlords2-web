@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -1895,6 +1895,33 @@ test('the lead record is the highest signed fight order and does not move', () =
   expect(t.armies[mine]!.mp).toBe(homeMp);
   expect(t.rngCalls).toBe(calls);
   expect(t.armies.length).toBe(base + 2);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('the strike group size is the garrison table and does not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const homeX = t.armies[mine]!.x, homeMp = t.armies[mine]!.mp;
+  const calls = t.rngCalls;
+  const nOrders = t.aiOrders.length;
+  const T = [0, 0, 0, 0, 3, 3, 4, 5, 5, 6, 7, 7, 7];
+  for (let n = 0; n < 13; n++) expect(aiGarrisonStrike(n, 9)).toBe(T[n]!); // free is 0
+  expect(aiGarrisonStrike(13, 0)).toBe(8);
+  expect(aiGarrisonStrike(32, 0)).toBe(8);          // past the table, still 8
+  expect(aiGarrisonStrike(4, 0)).toBe(1);           // free 3, and 4 - 3 < 3, so g = 1
+  expect(aiGarrisonStrike(4, 2)).toBe(1);           // 2/3 is 0, so free stays 3
+  expect(aiGarrisonStrike(3, 0)).toBe(0);           // free 3 is not below a count of 3
+  expect(aiGarrisonStrike(0, 0)).toBe(0);
+  expect(aiGarrisonStrike(4, 8)).toBe(3);           // free 1, and 1 < 1 is false
+  expect(aiGarrisonStrike(4, 9)).toBe(3);
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(t.armies.length).toBe(s.armies.length);
+  expect(t.aiOrders.length).toBe(nOrders);
+  expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
 });
