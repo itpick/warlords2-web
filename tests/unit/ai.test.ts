@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -1921,6 +1921,103 @@ test('the strike group size is the garrison table and does not move', () => {
   expect(t.armies[mine]!.mp).toBe(homeMp);
   expect(t.armies.length).toBe(s.armies.length);
   expect(t.aiOrders.length).toBe(nOrders);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('sorting a garrison does not move it', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const homeX = t.armies[mine]!.x, homeMp = t.armies[mine]!.mp;
+  const calls = t.rngCalls;
+  expect(aiTypeFlag(w, 8, 0)).not.toBe(0);               // Pegasi fly
+  expect(aiTypeFlag(w, 8, 5)).toBe(0);
+  expect(aiTypeFlag(w, 10, 5)).toBe(1);                  // Catapults, class 1
+  expect(aiTypeFlag(w, 10, 0)).toBe(0);
+  expect(aiTypeFlag(w, 19, 0)).not.toBe(0);              // Archons fly, class 2, flag 4
+  expect(aiTypeFlag(w, 19, 5)).toBe(2);
+  expect(aiTypeFlag(w, 19, 4)).not.toBe(0);
+  expect(aiTypeFlag(w, 23, 4)).not.toBe(0);              // Wizards, flag 4, not a flyer
+  expect(aiTypeFlag(w, 23, 0)).toBe(0);
+  expect(aiTypeFlag(w, 2, 0)).toBe(0);                   // Light Inf., no flag
+  expect(aiTypeFlag(w, 2, 5)).toBe(0);
+  expect(aiTypeFlag(w, 28, 0)).toBe(0);                  // a hero does not fly
+  const slot = (type: number, str: number, moves: number) => {
+    const a = structuredClone(t.armies[mine]!);
+    a.types = [type, 0xff, 0xff, 0xff];
+    a.strength = [str, 0, 0, 0];
+    a.baseMove = [moves, 0, 0, 0];
+    a.mp = 11;
+    return a;
+  };
+  t.armies.push(
+    slot(2, 9, 10), slot(10, 1, 10), slot(8, 2, 10), slot(28, 3, 10),
+  );
+  const base = t.armies.length - 4;
+  const list = [0, 1, 2, 3].map(k => ({ rec: base + k, slot: 0 }));
+  const b = t.ai[1]!;
+  b.role[0] = 0;
+  b.turnsOwned[0] = 9;                                   // free is 0, so a count of 4 has g = 3
+  const given = list.map(u => ({ ...u }));
+  const sorted = aiGarrisonSort(t, w, 1, 0, given);
+  expect(sorted.kept).toBe(3);
+  expect(sorted.order.map(u => u.rec)).toEqual([base + 3, base + 2, base + 1, base + 0]);
+  expect(given).toEqual(list);                           // the caller's list is not the scratch copy
+  const tied = [slot(2, 4, 10), slot(2, 4, 10)];
+  t.armies.push(...tied);
+  const tieAt = t.armies.length - 2;
+  const tie = [{ rec: tieAt, slot: 0 }, { rec: tieAt + 1, slot: 0 }];
+  const tieOut = aiGarrisonSort(t, w, 1, 0, tie);
+  expect(tieOut.kept).toBe(0);                           // the table's 0, and both picks are fast
+  expect(tieOut.order.map(u => u.rec)).toEqual([tieAt + 1, tieAt]);
+  b.role[0] = 7;
+  b.turnsOwned[0] = 9;
+  b.fronts[3]!.active = 1; b.fronts[3]!.staging = 0; b.fronts[3]!.flags = 8; b.fronts[3]!.minMoves = 4;
+  b.fronts[0]!.active = 1; b.fronts[0]!.staging = 0; b.fronts[0]!.flags = 0; b.fronts[0]!.minMoves = 12;
+  t.armies.push(slot(2, 5, 12), slot(2, 8, 1), slot(8, 1, 1), slot(28, 1, 1));
+  const slowAt = t.armies.length - 4;
+  const slow = [0, 1, 2, 3].map(k => ({ rec: slowAt + k, slot: 0 }));
+  const slowOut = aiGarrisonSort(t, w, 1, 0, slow);
+  expect(slowOut.kept).toBe(1);                          // thr is 12, not the earlier front's 16
+  expect(slowOut.order.map(u => u.rec)).toEqual([slowAt, slowAt + 3, slowAt + 1, slowAt + 2]);
+  b.role[0] = 0;
+  b.turnsOwned[0] = 0;                                   // free 3 shrinks a count of 4 to g = 1
+  t.armies.push(slot(2, 4, 10), slot(2, 3, 10), slot(23, 9, 10), slot(28, 1, 10));
+  const lateAt = t.armies.length - 4;
+  const late = [0, 1, 2, 3].map(k => ({ rec: lateAt + k, slot: 0 }));
+  const lateOut = aiGarrisonSort(t, w, 1, 0, late);
+  expect(lateOut.kept).toBe(1);
+  expect(lateOut.order.map(u => u.rec)).toEqual([lateAt + 3, lateAt, lateAt + 1, lateAt + 2]);
+  b.turnsOwned[0] = 9;
+  t.armies.push(slot(2, 1, 10), slot(19, 1, 10), slot(8, 1, 10), slot(8, 1, 10));
+  const archAt = t.armies.length - 4;
+  const arch = [0, 1, 2, 3].map(k => ({ rec: archAt + k, slot: 0 }));
+  const archOut = aiGarrisonSort(t, w, 1, 0, arch);
+  expect(archOut.kept).toBe(3);
+  expect(archOut.order.map(u => u.rec)).toEqual([archAt + 3, archAt + 1, archAt + 2, archAt]);
+  b.role[0] = 7;
+  b.fronts[3]!.flags = 0x20; b.fronts[3]!.minMoves = 0;
+  b.fronts[0]!.active = 0;
+  t.armies.push(slot(23, 8, 5), slot(2, 9, 5), slot(8, 1, 5), slot(28, 1, 5));
+  const landAt = t.armies.length - 4;
+  const land = [0, 1, 2, 3].map(k => ({ rec: landAt + k, slot: 0 }));
+  const landOut = aiGarrisonSort(t, w, 1, 0, land);
+  expect(landOut.kept).toBe(2);                          // land non-heroes are slow; flag 4 adds nothing
+  expect(landOut.order.map(u => u.rec)).toEqual([landAt + 3, landAt + 2, landAt + 1, landAt]);
+  const missed = aiGarrisonSort(t, w, 1, 0, [{ rec: 999, slot: 0 }, { rec: base + 3, slot: 0 }]);
+  expect(missed.order.map(u => u.rec)).toEqual([base + 3]);
+  expect(aiGarrisonSort(t, w, 1, 0, []).kept).toBe(0);
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[base]!.x).toBe(homeX);
+  expect(t.armies[base]!.mp).toBe(11);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(b.role[0]).toBe(7);
+  expect(b.turnsOwned[0]).toBe(9);
+  expect(b.fronts[3]!.flags).toBe(0x20);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);

@@ -14,7 +14,8 @@
 // to buy, does not pick a city, and does not install one.
 // AIStackAt gathers this side's records on a tile. It does not move them.
 // AIGarrisonStrike is AIGarrisonSort's g (the table and the free
-// adjustment). It is not the pick and it does not move a record.
+// adjustment). AIGarrisonSort is the pick order and min(g, fast picks).
+// Neither moves a record.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1123,6 +1124,108 @@ export function aiGarrisonStrike(count: number, turnsOwned: number): number {
   const free = 3 - Math.trunc(turnsOwned / 3);
   if (free > 0 && free < count && count - g < free) g = count - free;
   return g;
+}
+
+
+/** main.c AIGarrisonSort (FUN_1000ffe0) after g. The pick order, then
+ *  min(g, fast picks). Copies the list and walks that copy from the last
+ *  index down. A rec of -1 or a missing record is skipped and still counts
+ *  toward the length. Role 7 may set thr and slowLand; any other role
+ *  leaves thr at 0 and slowLand false. A fast unit is taken over a slow
+ *  one even when the slow score is higher. The caller's list, the records,
+ *  the role, the turns owned, and the fronts stay. No dice. Not called
+ *  from aiTurn. Not the quadrant, not the disband, not a move. */
+export function aiGarrisonSort(
+  s: GameState, w: World, p: number, ci: number,
+  list: { rec: number; slot: number }[],
+): { kept: number; order: { rec: number; slot: number }[] } {
+  const work = list.map(u => ({ rec: u.rec, slot: u.slot }));
+  const count = work.length;
+  const b = s.ai[p]!;
+  const g = aiGarrisonStrike(count, b.turnsOwned[ci] ?? 0);
+  let picked = 0, fastPicked = 0, thr = 0, mask = 0;
+  let slowLand = false;
+  if (b.role[ci] === 7) {
+    let fl = 0, heroes = 0;
+    for (let i = count - 1; i >= 0; i--) {
+      const u = work[i]!;
+      if (u.rec === -1) continue;
+      const a = s.armies[u.rec];
+      if (!a) continue;
+      const type = a.types[u.slot] ?? 0xff;
+      const str = a.strength[u.slot] ?? 0;
+      if (type === 0x1c) heroes++;
+      else if (aiTypeFlag(w, type, 0) !== 0 && (str > 3 || fl === 0)) fl++;
+    }
+    if (fl !== 0 && heroes !== 0) fl += heroes;
+    if ((fl > 3 && count < 17) || (fl > 2 && count < 9)) slowLand = true;
+    for (let f = 3; f >= 0; f--) {
+      const fr = b.fronts[f]!;
+      if (fr.active !== 0 && fr.staging === ci) {
+        thr = (fr.flags & 0x10) ? 12 : (fr.flags & 8) ? 16 : fr.minMoves;
+        if (fr.flags & 0x20) slowLand = true;
+      }
+    }
+  }
+  const order: { rec: number; slot: number }[] = [];
+  for (;;) {
+    let bestFast = -1, bestFastScore = -1, bestSlow = -1, bestSlowScore = -1;
+    for (let i = count - 1; i >= 0; i--) {
+      const u = work[i]!;
+      if (u.rec === -1) continue;
+      const a = s.armies[u.rec];
+      if (!a) continue;
+      const str = a.strength[u.slot] ?? 0;
+      let score = str;
+      const type = a.types[u.slot] ?? 0xff;
+      const cls = aiTypeFlag(w, type, 5);
+      const moves = (a.baseMove[u.slot] ?? 0) & 0xff;
+      if (picked < g) {
+        if ((mask & 1) === 0 && type === 0x1c) score = str + 1000;
+        else if (moves >= thr) {
+          if ((mask & 0x10) === 0 && aiTypeFlag(w, type, 0) !== 0) score = str + 900;
+          else if (!slowLand) {
+            if ((mask & 2) === 0 && cls === 2) score = str + 800;
+            else if ((mask & 4) === 0 && cls === 3) score = str + 700;
+            else if ((mask & 0x80) === 0 && aiTypeFlag(w, type, 4) !== 0) score = str + 600;
+            else if ((mask & 8) === 0 && cls === 1) score = str + 500;
+            else if ((mask & 0x20) === 0 && aiTypeFlag(w, type, 1) !== 0) score = str + 400;
+            else if ((mask & 0x40) === 0 && aiTypeFlag(w, type, 2) !== 0) score = str + 300;
+          }
+        }
+      } else mask = 0xfff;
+      if ((mask & 1) !== 0 && type === 0x1c) score = 1;
+      if ((mask & 0x80) !== 0 && aiTypeFlag(w, type, 4) !== 0) score = 2;
+      const slow = moves < thr || (slowLand && aiTypeFlag(w, type, 0) === 0 && type !== 0x1c);
+      if (slow) {
+        if (bestSlowScore < score) { bestSlow = i; bestSlowScore = score; }
+      } else if (bestFastScore < score) { bestFast = i; bestFastScore = score; }
+    }
+    if (bestSlow === -1 && bestFast === -1) break;
+    if (mask !== 0xfff) {
+      const u = work[bestFast !== -1 ? bestFast : bestSlow]!;
+      const a = s.armies[u.rec]!;
+      const type = a.types[u.slot] ?? 0xff;
+      const cls = aiTypeFlag(w, type, 5);
+      if (type === 0x1c) mask |= 1;
+      else {
+        if (cls === 2) mask |= 2;
+        if (cls === 3) mask |= 4;
+        if (aiTypeFlag(w, type, 0) !== 0) mask |= 0x10;
+        if (aiTypeFlag(w, type, 4) !== 0) mask |= 0x80;
+        if (cls === 1) mask |= 8;
+        if (aiTypeFlag(w, type, 1) !== 0) mask |= 0x20;
+        if (aiTypeFlag(w, type, 2) !== 0) mask |= 0x40;
+      }
+    }
+    const pick = bestFast === -1 ? bestSlow : bestFast;
+    const chosen = work[pick]!;
+    order.push({ rec: chosen.rec, slot: chosen.slot });
+    chosen.rec = -1;
+    picked++;
+    if (bestFast !== -1) fastPicked++;
+  }
+  return { kept: fastPicked < g ? fastPicked : g, order };
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
