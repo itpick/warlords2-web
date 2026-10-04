@@ -229,7 +229,10 @@ function setPenalty(sr: Search, s: GameState, w: World, src: Point, dst: Point):
  *  bbox(unit, dest) +-6 (attempt 0) or +-50 (attempt 1, continuing the same grid and radius);
  *  ends two passes after the unit's tile is expanded, or when a pass changes nothing (failure if
  *  the unit was never reached); at most 400 passes. A human's unexplored tiles are impassable
- *  with Hidden Map. A blocked city destination is opened (FUN_10043e60). */
+ *  with Hidden Map, except the destination tile (ground) or the destination's row or column
+ *  (naval and flying). The source tile is not exempt. Ships are blocked only by a missing
+ *  water bit, so a cost-0 coastal city stays open. A blocked city destination is opened
+ *  (FUN_10043e60). */
 function pathSearch(s: GameState, sr: Search, src: Point, dst: Point, attempt: number): boolean {
   const { g, m } = sr, cost = sr.cost, me = m.owner;
   const R = attempt === 0 ? 6 : 50;
@@ -243,9 +246,13 @@ function pathSearch(s: GameState, sr: Search, src: Point, dst: Point, attempt: n
         const f = g[y * MAP_W + x]!;
         let blocked: boolean;
         if (m.mode === PMODE_GROUND) blocked = (f & 7) === 0;
-        else if (m.mode === PMODE_NAVAL) blocked = !(f & PFLAG_WATER) || (f & 7) === 0;
+        else if (m.mode === PMODE_NAVAL) blocked = !(f & PFLAG_WATER);   // cost-0 coastal cities stay open
         else blocked = (f & PFLAG_CITY) !== 0 && (f & 7) === 0;
-        if (fog && !(x === src.x && y === src.y) && !fogBit(s.fogExplored, me, x, y)) blocked = true;
+        // ground: the destination tile. naval and flying: its row or column (x != dst || y != dst fails both)
+        if (fog && !fogBit(s.fogExplored, me, x, y)) {
+          const exempt = m.mode === PMODE_GROUND ? x === dst.x && y === dst.y : x === dst.x || y === dst.y;
+          if (!exempt) blocked = true;
+        }
         if (blocked) cost[y * MAP_W + x] = PATH_COST_BLOCK;
       }
     const di = dst.y * MAP_W + dst.x;

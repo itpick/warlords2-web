@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { erythea, turn1, TEST_SEED } from '../util/game';
+import { addRecord, erythea, heroAt, turn1, TEST_SEED } from '../util/game';
 import { newGame } from '../../src/engine/init';
 import { processStartOfTurn } from '../../src/engine/turnstart';
 import { apply } from '../../src/engine/commands';
 import { stackLeadAt, buildStack, stackChecks, nextGroupLead } from '../../src/engine/stack';
 import { computePath, buildFlagGrid, pathBuildStack, previewPath, TERRAIN_COST } from '../../src/engine/move';
 import { fogBit } from '../../src/engine/fog';
-import { HERO } from '../../src/data/units';
+import { HERO, S } from '../../src/data/units';
 import { terrainType } from '../../src/data/scenario';
 import type { GameState } from '../../src/engine/state';
 import type { World } from '../../src/data/world';
@@ -69,6 +69,51 @@ describe('the original\'s turn-1 walk', () => {
   test('the hover preview gives the cumulative cost of each step', () => {
     // from (87,11): up onto the road at (88,10) (1), then the marsh at (89,11) (5)
     expect(previewPath(b.state, w, [hero], { x: 89, y: 11 })).toEqual({ steps: [{ x: 88, y: 10 }, { x: 89, y: 11 }], cum: [1, 6] });
+  });
+});
+
+const FOG_BYTES = 2184;
+/** Hidden Map, then only the tiles named here stay explored for player 0. */
+function exploredOnly(s: GameState, tiles: { x: number; y: number }[]): void {
+  s.options = { ...s.options, hiddenMap: true };
+  s.fogExplored.fill(0, 0, FOG_BYTES);
+  for (const t of tiles) {
+    const idx = t.y * 112 + t.x;
+    const o = idx >> 3;
+    s.fogExplored[o] = (s.fogExplored[o] ?? 0) | (1 << (idx & 7));
+  }
+}
+
+describe('path search fog and naval blocking (FUN_10042ee4)', () => {
+  test('hidden-map fog exempts a ground destination, not the source tile', () => {
+    const open = heroAt(86, 8, 20);
+    exploredOnly(open.s, [{ x: 86, y: 8 }, { x: 86, y: 9 }]);
+    expect(computePath(open.s, open.w, [open.hero], { x: 86, y: 10 })).toEqual([{ x: 86, y: 9 }, { x: 86, y: 10 }]);
+    const shut = heroAt(86, 8, 20);
+    exploredOnly(shut.s, [{ x: 86, y: 9 }, { x: 86, y: 10 }]);
+    expect(computePath(shut.s, shut.w, [shut.hero], { x: 86, y: 10 })).toBeNull();
+  });
+  test('flying and naval fog exempts the destination row or column', () => {
+    const { w, s, hero } = heroAt(86, 8, 20);
+    s.items.push({ name: 'Wings', type: 5, value: 1, status: 3, carrier: hero, x: 0, y: 0 });
+    exploredOnly(s, [{ x: 86, y: 8 }]);
+    expect(computePath(s, w, [hero], { x: 88, y: 8 })).not.toBeNull();
+    const ground = heroAt(86, 8, 20);
+    exploredOnly(ground.s, [{ x: 86, y: 8 }]);
+    expect(computePath(ground.s, ground.w, [ground.hero], { x: 88, y: 8 })).toBeNull();
+    const naval = heroAt(17, 5, 20);
+    const ship = addRecord(naval.s, naval.w, 0, 17, 5, [5]);
+    exploredOnly(naval.s, [{ x: 17, y: 5 }]);
+    expect(computePath(naval.s, naval.w, [ship], { x: 19, y: 5 })).not.toBeNull();
+  });
+  test('a naval tile blocks only when the water bit is clear, so a cost-0 coastal city stays open', () => {
+    const { w, s } = heroAt(0, 0, 20);
+    expect((w.units[5]!.stats[S.NAVAL]! & 0xff) >= 1).toBe(true);
+    const st = structuredClone(s);
+    const ship = addRecord(st, w, 0, 17, 5, [5]);
+    const path = computePath(st, w, [ship], { x: 18, y: 8 });
+    expect(path).not.toBeNull();
+    expect(path!.some(p => p.x === 17 && p.y === 7 || p.x === 18 && p.y === 7 || p.x === 17 && p.y === 8)).toBe(true);
   });
 });
 
