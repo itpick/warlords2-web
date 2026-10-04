@@ -847,6 +847,46 @@ export function aiNewGroup(s: GameState, p: number): number {
   return 0;
 }
 
+/** main.c AIOrderDest (FUN_1001e014). Writes destX and destY only.
+ *  Type 4 returns before any write. A missing order word is not created
+ *  and the table does not grow. Type 1 or 3 with a target inside the
+ *  city-and-site table (cities.length, at most 140; ruins sit past
+ *  cityCount) takes that record's tile. This side's city, owner in 0..7
+ *  and equal to p, is the far corner (x+1, y+1). Any other owner,
+ *  including a site, steps one tile toward the record on each axis that
+ *  is strictly short of it. Type 3 does not step. Anything else starts
+ *  at (-1, -1) and each -1 becomes the record's own coordinate. No dice.
+ *  Not called from aiTurn. */
+export function aiOrderDest(s: GameState, p: number, rec: number, type: number, target: number): void {
+  if (type === 4) return;
+  const o = s.aiOrders[rec];
+  if (!o) return;
+  const a = s.armies[rec];
+  if (!a) return;
+  let dx = -1;
+  let dy = -1;
+  const n = Math.min(s.cities.length, AI_CITIES);
+  if ((type === 1 || type === 3) && target >= 0 && target < n) {
+    const c = s.cities[target]!;
+    dx = c.x;
+    dy = c.y;
+    if (type === 1) {
+      const owner = c.owner;
+      if (owner >= 0 && owner < 8 && owner === p) {
+        dx++;
+        dy++;
+      } else {
+        if (dx < a.x) dx++;
+        if (dy < a.y) dy++;
+      }
+    }
+  }
+  if (dx === -1) dx = a.x;
+  if (dy === -1) dy = a.y;
+  o.destX = dx;
+  o.destY = dy;
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
