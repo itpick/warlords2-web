@@ -28,8 +28,10 @@
 // every real city. Any other owner keeps a city only when its owner,
 // mapped to 0x0F outside 0..7, matches. AICityAttackable is whether
 // that city stays a target: neutral (and any owner outside 0..7) does,
-// war does, and hostile or peace need flags bit 0. None of them moves
-// a record, and none is called from aiTurn. AINearestCity is not AICityAt.
+// war does, and hostile or peace need flags bit 0. AISiteAt is the
+// site record on a tile: sType at least 2, exact x, y, lowest index
+// below 140, including a site past cityCount. None of them moves a
+// record, and none is called from aiTurn. AINearestCity is not AICityAt.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1663,6 +1665,23 @@ export function aiCityAttackable(s: GameState, me: number, ci: number): boolean 
   if (st === 1) return (flags & 1) !== 0;
   if (st === 0 && (wars === 0 || (wars === 1 && lastWar === owner)) && (flags & 1) !== 0) return true;
   return false;
+}
+
+/** main.c AISiteAt (FUN_1002bef8). The merged table from index 0 up to
+ *  but not including min(cities.length, 140). main.c walks AICityCount()
+ *  after the ruin load has included sites; the web's cityCount does not,
+ *  so a site past cityCount still counts. sType >= 2 and the exact x, y.
+ *  A city does not count. The lowest index wins. None is -1. Index 140
+ *  is not a record. Writes nothing. No dice. Not called from aiTurn.
+ *  Not a move. Not AICityAt. */
+export function aiSiteAt(s: GameState, x: number, y: number): number {
+  const n = Math.min(s.cities.length, 140);
+  for (let i = 0; i < n; i++) {
+    const c = s.cities[i];
+    if (!c || c.sType < 2) continue;
+    if (c.x === x && c.y === y) return i;
+  }
+  return -1;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -3277,6 +3277,55 @@ test('a city is attackable and does not move', () => {
   expect(t.diplomacy[me * 8 + 1]).toBe(3);
   expect(t.diplomacy[me * 8 + 3]).toBe(0);
   expect(t.ai[me]!.flags).toBe(1);
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[mine]!.y).toBe(homeY);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('the site at a tile does not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const home = t.armies[mine]!;
+  const homeX = home.x, homeY = home.y, homeMp = home.mp;
+  const ci = t.cities.findIndex((c, i) =>
+    i < t.cityCount && c.sType < 2 &&
+    !t.cities.some((o, j) => j !== i && o.sType >= 2 && o.x === c.x && o.y === c.y));
+  expect(ci).toBeGreaterThanOrEqual(0);
+  const site = t.cities.findIndex((c, i) => i >= t.cityCount && c.sType >= 2);
+  expect(site).toBeGreaterThanOrEqual(0);
+  const spot = t.cities[site]!;
+  const sx = spot.x, sy = spot.y;
+  expect(aiSiteAt(t, t.cities[ci]!.x, t.cities[ci]!.y)).toBe(-1);
+  expect(aiSiteAt(t, sx, sy)).toBe(site);
+
+  expect(t.cities.length).toBeLessThan(140);
+  const twin = structuredClone(spot);
+  const hi = t.cities.length;
+  t.cities.push(twin);
+  twin.sType = 2;
+  twin.x = sx; twin.y = sy;
+  expect(aiSiteAt(t, sx, sy)).toBe(site);
+  twin.x = sx + 1; twin.y = sy;
+  expect(aiSiteAt(t, sx, sy)).toBe(site);
+  expect(aiSiteAt(t, sx + 1, sy)).toBe(hi);
+
+  while (t.cities.length < 140) t.cities.push(structuredClone(spot));
+  const past = structuredClone(spot);
+  past.sType = 2; past.x = 200; past.y = 200;
+  t.cities.push(past);
+  expect(t.cities[140]).toBe(past);
+  expect(aiSiteAt(t, 200, 200)).toBe(-1);
+
+  expect(spot.x).toBe(sx);
+  expect(spot.y).toBe(sy);
   expect(t.armies[mine]!.x).toBe(homeX);
   expect(t.armies[mine]!.y).toBe(homeY);
   expect(t.armies[mine]!.mp).toBe(homeMp);
