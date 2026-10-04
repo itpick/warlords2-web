@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiDropInvalidRuin, aiItemReachable, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiDropInvalidRuin, aiItemReachable, aiHeroPickItem, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -3634,6 +3634,108 @@ test('a ground item the hero may reach does not move', () => {
   expect(it.status).toBe(3);
   expect(t.tileFlags[open]! & 0x1f).toBe(0x11);
   expect(city.owner).toBe(2);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('the nearest ground item does not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const hero = t.armies[mine]!;
+  const homeMp = hero.mp;
+  let plain = -1;
+  for (let i = 0; i < 256; i++) {
+    const v = w.scenario.scn[0x710 + i];
+    if (v !== 10 && v !== undefined && v <= 11) { plain = i; break; }
+  }
+  expect(plain).toBeGreaterThanOrEqual(0);
+  let ox = -1, oy = -1;
+  for (let y = 2; y < MAP_H - 2 && ox < 0; y++) {
+    for (let x = 2; x < MAP_W - 30; x++) {
+      let clear = true;
+      for (let d = 0; d <= 26; d++) if (cityAt(t, x + d, y) >= 0) clear = false;
+      if (clear) { ox = x; oy = y; break; }
+    }
+  }
+  expect(ox).toBeGreaterThanOrEqual(0);
+  hero.x = ox; hero.y = oy;
+  const paint = (x: number, y: number) => {
+    const i = y * MAP_W + x;
+    t.tiles[i] = plain;
+    t.tileFlags[i] = (t.tileFlags[i] ?? 0) & ~0x1f;
+  };
+  paint(ox, oy);
+  for (let d = 0; d <= 26; d++) paint(ox + d, oy);
+  t.options.hiddenMap = false;
+  for (const it of t.items) it.status = 0;
+  const other = t.armies.length;
+  t.armies.push(structuredClone(hero));
+  t.armies[other]!.x = ox + 8; t.armies[other]!.y = oy;
+  syncAIOrders(t);
+  const ho = t.aiOrders[mine]!;
+  ho.type = 0; ho.target = 0; ho.destX = 4; ho.destY = 7; ho.front = 2; ho.flags = 0x80;
+  const recs = [mine, other, -1, -1, -1, -1];
+  expect(aiHeroPickItem(t, w, 1, recs, 0)).toEqual({ item: -1, dist: 100 });
+
+  const put = (id: number, dx: number, status = 1) => {
+    const it = t.items[id]!;
+    it.status = status; it.x = ox + dx; it.y = oy; it.carrier = -1;
+  };
+  put(2, 4);
+  put(4, 0);
+  expect(aiHeroPickItem(t, w, 1, recs, 0)).toEqual({ item: 4, dist: 0 });
+  put(4, 4);
+  expect(aiHeroPickItem(t, w, 1, recs, 0)).toEqual({ item: 4, dist: 4 });
+
+  put(2, 0); put(4, 0);
+  t.items[2]!.status = 0; t.items[4]!.status = 0;
+  put(1, 25);
+  expect(aiHeroPickItem(t, w, 1, recs, 0)).toEqual({ item: 1, dist: 25 });
+  put(1, 26);
+  expect(aiHeroPickItem(t, w, 1, recs, 0)).toEqual({ item: -1, dist: 100 });
+  ho.type = 1;
+  put(1, 5);
+  expect(aiHeroPickItem(t, w, 1, recs, 0)).toEqual({ item: 1, dist: 5 });
+  put(1, 6);
+  expect(aiHeroPickItem(t, w, 1, recs, 0)).toEqual({ item: -1, dist: 100 });
+
+  ho.type = 0;
+  put(1, 0);
+  const oo = t.aiOrders[other]!;
+  oo.type = 2; oo.target = 0x80 | 1;
+  expect(aiHeroPickItem(t, w, 1, recs, 0)).toEqual({ item: -1, dist: 100 });
+  put(0, 3);
+  expect(aiHeroPickItem(t, w, 1, recs, 0)).toEqual({ item: 0, dist: 3 });
+
+  put(10, 0, 3); t.items[10]!.carrier = mine;
+  put(11, 0, 3); t.items[11]!.carrier = mine;
+  expect(aiHeroPickItem(t, w, 1, recs, 0)).toEqual({ item: 0, dist: 3 });
+  put(12, 0, 3); t.items[12]!.carrier = mine;
+  expect(aiHeroPickItem(t, w, 1, recs, 0)).toEqual({ item: -1, dist: null });
+  expect(aiHeroPickItem(t, w, 1, [-1, -1, -1, -1, -1, -1], 0)).toEqual({ item: -1, dist: null });
+  expect(aiHeroPickItem(t, w, 1, recs, 6)).toEqual({ item: -1, dist: null });
+
+  expect(hero.x).toBe(ox);
+  expect(hero.y).toBe(oy);
+  expect(hero.mp).toBe(homeMp);
+  expect(t.items[0]!.status).toBe(1);
+  expect(t.items[0]!.x).toBe(ox + 3);
+  expect(t.items[1]!.status).toBe(1);
+  expect(t.items[10]!.status).toBe(3);
+  expect(t.items[10]!.carrier).toBe(mine);
+  expect(ho.type).toBe(0);
+  expect(ho.target).toBe(0);
+  expect(ho.destX).toBe(4);
+  expect(oo.type).toBe(2);
+  expect(oo.target).toBe(0x81);
+  expect(t.tileFlags[oy * MAP_W + ox]! & 0x1f).toBe(0);
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;

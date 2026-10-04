@@ -43,8 +43,10 @@
 // the target stays. A valid ruin is not cleared and is not sent.
 // AIItemReachable is a ground item of status 1, explored, and either
 // on this side's city or not blocked by another side's army bit.
-// None of them moves a record, and none is called from aiTurn.
-// AINearestCity is not AICityAt.
+// AIHeroPickItem is the nearest free ground item within 25, or 5
+// when the hero is already ordered. Three carried items leave the
+// distance unwritten. None of them moves a record, and none is
+// called from aiTurn. AINearestCity is not AICityAt.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1793,6 +1795,51 @@ export function aiItemReachable(s: GameState, w: World, me: number, itemId: numb
   const flags = s.tileFlags[y * MAP_W + x] ?? 0;
   if ((flags & 0x10) !== 0 && (flags & 0x0f) !== me) return false;
   return true;
+}
+
+
+/** PPC FUN_10015dc8. The ground item this hero may go for. A missing
+ *  slot returns item -1 and no distance. Status 3 carried by this
+ *  record is counted from item 21 down; three or more return item -1
+ *  and do not report a distance. Otherwise the range is 25 for order
+ *  type 0 and 5 otherwise. Items from 21 down that aiItemReachable
+ *  accepts, and that no other of the six slots has claimed with a
+ *  type-2 order (target bits 0-6), replace a best of 100 only when
+ *  the aiDist is within the range and strictly smaller. main.c's
+ *  distance write on the full-hands path is not this. Writes nothing.
+ *  No dice. Not called from aiTurn. Not a move. */
+export function aiHeroPickItem(
+  s: GameState, w: World, me: number, recs: number[], idx: number,
+): { item: number; dist: number | null } {
+  const heroRec = idx >= 0 && idx < 6 ? recs[idx] : undefined;
+  const hero = heroRec !== undefined && heroRec >= 0 && heroRec < s.armies.length ? s.armies[heroRec] : undefined;
+  if (heroRec === undefined || heroRec < 0 || !hero) return { item: -1, dist: null };
+  const n = Math.min(s.items.length, 22);
+  let carried = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    const it = s.items[i];
+    if (it && it.status === 3 && it.carrier === heroRec) carried++;
+  }
+  if (carried >= 3) return { item: -1, dist: null };
+  const range = s.aiOrders[heroRec]?.type === 0 ? 25 : 5;
+  let item = -1;
+  let dist = 100;
+  for (let id = n - 1; id >= 0; id--) {
+    if (!aiItemReachable(s, w, me, id)) continue;
+    let free = true;
+    for (let j = 5; j >= 0; j--) {
+      if (j === idx) continue;
+      const r = j < recs.length ? recs[j] : -1;
+      if (r === undefined || r < 0) continue;
+      const o = s.aiOrders[r];
+      if (o && o.type === 2 && (o.target & 0x7f) === id) free = false;
+    }
+    if (!free) continue;
+    const it = s.items[id]!;
+    const d = aiDist(it.x, it.y, hero.x, hero.y);
+    if (d <= range && d < dist) { item = id; dist = d; }
+  }
+  return { item, dist };
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
