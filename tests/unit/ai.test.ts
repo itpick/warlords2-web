@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiStackHasHero, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -1843,6 +1843,58 @@ test('a stack\'s size, hero and minimum MP do not move it', () => {
   expect(t.armies.length).toBe(base + 3);
   expect(t.aiOrders.length).toBe(nOrders);               // no order word is created
   expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('the lead record is the highest signed fight order and does not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const homeX = t.armies[mine]!.x, homeMp = t.armies[mine]!.mp;
+  const calls = t.rngCalls;
+  const fo = t.fightOrder;
+  expect(fo.length).toBe(9 * 29);
+  const row = (p: number, type: number) => (p >= 0 && p < 8 ? p : 8) * 29 + type;
+  fo[row(1, 2)] = 1;
+  fo[row(1, 4)] = 9;
+  fo[row(1, 1)] = 0xff;
+  fo[row(1, 30)] = 80;                                   // type 30 is not compared
+  fo[row(8, 2)] = 1;
+  fo[row(8, 4)] = 9;
+  fo[0 * 29 + 2] = 50;                                   // side 0 must not be read for side 8
+  const left = structuredClone(t.armies[mine]!);
+  left.types = [2, 1, 0xff, 0xff];
+  left.mp = 11;
+  const right = structuredClone(t.armies[mine]!);
+  right.types = [4, 30, 0xff, 0xff];
+  right.mp = 11;
+  t.armies.push(left, right);
+  const base = t.armies.length - 2;
+  const iL = base, iR = base + 1;
+  const saved = fo[row(1, 4)];
+  expect(aiStackLead(t, 1, [])).toBe(-1);
+  expect(aiStackLead(t, 1, [iL, iR])).toBe(iR);          // 9 beats 1; type 30 is ignored
+  expect(aiStackLead(t, 1, [iR, iL])).toBe(iR);          // list order, not army order
+  fo[row(1, 4)] = 1;                                     // a tie stays with the earlier record
+  expect(aiStackLead(t, 1, [iL, iR])).toBe(iL);
+  fo[row(1, 2)] = 0xff;
+  fo[row(1, 4)] = 0xff;                                  // signed -1 never beats the start
+  expect(aiStackLead(t, 1, [iL, iR])).toBe(iL);
+  fo[row(1, 2)] = 1;
+  fo[row(1, 4)] = 9;
+  expect(aiStackLead(t, 8, [iL, iR])).toBe(iR);          // outside 0..7 reads row 8
+  expect(aiStackLead(t, -1, [iL, iR])).toBe(iR);
+  expect(aiStackLead(t, 1, [999, iR])).toBe(iR);         // a missing record is skipped
+  expect(aiStackLead(t, 1, [999])).toBe(999);            // nothing scored: still the first index
+  expect(fo[row(1, 4)]).toBe(saved);                     // the table is not rewritten
+  expect(t.armies[iL]!.x).toBe(homeX);
+  expect(t.armies[iL]!.mp).toBe(11);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(t.rngCalls).toBe(calls);
+  expect(t.armies.length).toBe(base + 2);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
 });

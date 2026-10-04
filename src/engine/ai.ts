@@ -1081,6 +1081,32 @@ export function aiStackMinMP(s: GameState, recs: number[]): number {
   return m;
 }
 
+/** main.c AIStackLead (the pick inside FUN_1001e160, not the order write
+ *  and not FUN_10055c64). The listed record whose filled slot below 29 has
+ *  the highest signed fight-order byte. row is p in 0..7, otherwise 8.
+ *  A tie stays with the earlier record. 0xFF is signed -1 and never wins.
+ *  An empty list is -1. A missing record is skipped. Nothing scored still
+ *  returns the first index. Writes nothing. No dice. Not called from
+ *  aiTurn. Not AIMoveStack. */
+export function aiStackLead(s: GameState, p: number, recs: number[]): number {
+  if (recs.length === 0) return -1;
+  const row = p >= 0 && p < 8 ? p : 8;
+  let best = -1;
+  let bestV = -1;
+  for (const r of recs) {
+    const a = s.armies[r];
+    if (!a) continue;
+    for (let k = 0; k < 4; k++) {
+      const t = a.types[k] ?? 0xff;
+      if (t === 0xff || t >= 29) continue;
+      const b = (s.fightOrder[row * 29 + t] ?? 0) & 0xff;
+      const v = b >= 128 ? b - 256 : b;
+      if (bestV < v) { bestV = v; best = r; }
+    }
+  }
+  return best >= 0 ? best : recs[0]!;
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
