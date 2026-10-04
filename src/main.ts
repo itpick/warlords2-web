@@ -5,7 +5,7 @@ import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
 import { App, fitScale, toGame, SCREEN_W, SCREEN_H } from './ui/app';
 import { IdbSaveStore } from './idbstore';
-import { speed } from './ui/speed';
+import { setSpeed, speed, type Speed } from './ui/speed';
 import type { Mods, MouseEv } from './ui/events';
 
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
@@ -32,6 +32,34 @@ rescale();
 window.addEventListener('resize', rescale);
 document.addEventListener('fullscreenchange', rescale);
 fsButton?.addEventListener('click', toggleFullScreen);
+
+if (import.meta.env.DEV) mountSpeedToggle();
+
+/** Two labelled buttons, bottom-left, outside the game port. Only development builds call this. */
+function mountSpeedToggle(): void {
+  const box = document.createElement('div');
+  box.id = 'speed';
+  const modes: Speed[] = ['original', 'fast'];
+  const buttons = new Map<Speed, HTMLButtonElement>();
+  const paint = () => {
+    const cur = speed();
+    for (const [mode, b] of buttons) b.setAttribute('aria-pressed', mode === cur ? 'true' : 'false');
+  };
+  for (const mode of modes) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = mode === 'original' ? 'Original speed' : 'Fast dev speed';
+    b.title = mode === 'original' ? 'Original pacing, including the WAR hold' : 'Fast dev speed: skip waits';
+    // mousedown preventDefault keeps focus on the game (Space/Enter must not activate the button)
+    b.addEventListener('mousedown', e => e.preventDefault());
+    b.addEventListener('click', () => { setSpeed(mode); paint(); });
+    buttons.set(mode, b);
+    box.appendChild(b);
+  }
+  paint();
+  document.body.appendChild(box);
+}
+
 
 async function boot() {
   const assets = await loadAssets(`${import.meta.env.BASE_URL}assets`);
@@ -143,7 +171,7 @@ async function boot() {
         const a = s.armies.find(x => x.owner === s.current && x.x >= 0 && (x.types[0] === 0x1c || x.types[0] === 0x1d));
         return a ? { x: a.x, y: a.y, mp: a.mp } : null;
       },
-      speed: speed(),
+      get speed() { return speed(); },
       get selected() { return app.selectedScenarioName(); },
       selectScenario(name: string) { app.selectScenario(name); frame(); },
       command(cmd: number) { app.command(cmd); frame(); },

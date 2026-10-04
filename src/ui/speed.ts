@@ -1,18 +1,60 @@
-// Speed mode: development builds run fast (no waits) unless the URL has ?speed=original;
-// production builds always keep the original's pacing. Every timed pause in a screen goes
-// through wait(), so the mode is decided in one place.
+// Speed mode: development builds run fast (no waits) unless a saved choice or the URL
+// says otherwise. Production builds always keep the original's pacing. Every timed pause
+// in a screen goes through wait(), so the mode is decided in one place.
+//
+// A dev control (main.ts) stores the choice in localStorage. On a fresh load, with nothing
+// saved, ?speed=original still forces the original pacing.
 
 export type Speed = 'fast' | 'original';
 
-/** Decides the mode from the build kind and the page's query string (both injectable for tests). */
-export function speedFor(dev: boolean, search: string): Speed {
+/** localStorage key for the dev speed control. Production ignores it. */
+export const SPEED_KEY = 'wl.speed';
+
+function savedChoice(saved: string | null): Speed | null {
+  return saved === 'fast' || saved === 'original' ? saved : null;
+}
+
+/** Decides the mode from the build kind, a saved choice, and the page's query string
+ *  (all injectable for tests). A saved choice wins. With none, ?speed=original forces
+ *  the original pacing in development; production is always original. */
+export function speedFor(dev: boolean, search: string, saved: string | null = null): Speed {
   if (!dev) return 'original';
+  const choice = savedChoice(saved);
+  if (choice) return choice;
   return new URLSearchParams(search).get('speed') === 'original' ? 'original' : 'fast';
+}
+
+/** The page's storage. Unit tests run in Node, whose localStorage getter warns, so this
+ *  looks at window only (absent there). */
+function storage(): Storage | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function stored(): string | null {
+  try {
+    return storage()?.getItem(SPEED_KEY) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export function speed(): Speed {
   const search = typeof location === 'undefined' ? '' : location.search;
-  return speedFor(import.meta.env.DEV, search);
+  return speedFor(import.meta.env.DEV, search, stored());
+}
+
+/** Remembers a dev choice. The next speed() and wait() see it, including after reload. */
+export function setSpeed(mode: Speed): void {
+  try {
+    storage()?.setItem(SPEED_KEY, mode);
+  } catch {
+    // private mode: the click still switches until the page is reloaded
+  }
 }
 
 /** A pause of `ms` at the original's pacing; resolves at once in fast mode. */

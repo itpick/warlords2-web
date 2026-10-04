@@ -43,19 +43,25 @@ export class GameFlow {
   /** Test hook: each computer side's strip progress as it is set. */
   onAiProgress: (player: number, progress: number) => void = () => {};
 
-  private readonly speedMode: Speed;
+  /** Tests pin a mode. The running game reads speed() at each battle and timed pause, so a
+   *  dev toggle applies to the next one rather than only the next page load. */
+  private readonly pinnedSpeed: Speed | undefined;
   private readonly pause: (ms: number) => Promise<void>;
 
   constructor(
     private readonly a: Assets, private readonly wm: WindowManager, readonly ctl: GameController,
     opts: { speed?: Speed; wait?: (ms: number) => Promise<void> } = {},
   ) {
-    this.speedMode = opts.speed ?? currentSpeed();
+    this.pinnedSpeed = opts.speed;
     this.pause = opts.wait ?? wait;
     ctl.onEndTurn = () => this.spawn(this.endTurn());
     ctl.onUi = u => this.ui(u);
     ctl.onError = err => this.onError(err);
     ctl.onCombat = ev => this.combat(ev);
+  }
+
+  private speedMode(): Speed {
+    return this.pinnedSpeed ?? currentSpeed();
   }
 
   /** Nothing runs on its own: no step animation, no AI hold or other wait; a window waiting for
@@ -286,15 +292,15 @@ export class GameFlow {
     c.phase = 'battle';
     c.onChange();
     const human = c.state.players[battle.attSide]?.human !== false;
-    const war = warIntro(human, this.speedMode);
+    const war = warIntro(human, this.speedMode());
     if (war) {
       c.warAt = battle.at;
       c.onChange();
       await this.pause(war.ticks * TICK_MS);
       c.warAt = null;
     }
-    const bw = new BattleWindow(this.a, battle, { speed: this.speedMode });
-    if (this.speedMode !== 'fast') {
+    const bw = new BattleWindow(this.a, battle, { speed: this.speedMode() });
+    if (this.speedMode() !== 'fast') {
       this.wm.add(bw);
       while (bw.phase().kind !== 'result') {
         await this.pause(TICK_MS);
