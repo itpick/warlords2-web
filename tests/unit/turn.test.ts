@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { turn1 } from '../util/game';
 import { apply } from '../../src/engine/commands';
+import { playerIncome, playerUpkeep, processStartOfTurn } from '../../src/engine/turnstart';
 import { stackLeadAt } from '../../src/engine/stack';
 import { HERO } from '../../src/data/units';
 import type { GameState } from '../../src/engine/state';
@@ -105,5 +106,32 @@ describe('paid hero offers (turn >= 2)', () => {
       expect(d.state.pending).toBeNull();
     }
     expect(found).toBe(true);
+  });
+});
+
+describe('embarked stacks in a city (FUN_1006616c)', () => {
+  test('a stack standing in a city lands before income and the MP reset', () => {
+    const { w, s } = turn1();
+    const t = structuredClone(s);
+    const hero = t.armies.findIndex(a => a.owner === 0 && a.types[0] === HERO);
+    const a = t.armies[hero]!;
+    a.status |= 0x10;
+    a.mp = 1;
+    const landed = structuredClone(t);
+    landed.armies[hero]!.status &= ~0x10;
+    const gold = t.players[0]!.gold + playerIncome(t, 0) - playerUpkeep(landed, 0);
+    processStartOfTurn(t, w, 0);
+    expect(t.armies[hero]!.status & 0x10).toBe(0);
+    expect(t.armies[hero]!.mp).toBe(a.baseMove[0]! + 1);
+    expect(t.players[0]!.gold).toBe(gold);
+  });
+  test('an embarked stack outside a city keeps the bit and ship movement', () => {
+    const { w, s } = turn1();
+    const t = structuredClone(s);
+    const hero = t.armies.findIndex(a => a.owner === 0 && a.types[0] === HERO);
+    Object.assign(t.armies[hero]!, { x: 86, y: 11, status: 0x10, mp: 1 });
+    processStartOfTurn(t, w, 0);
+    expect(t.armies[hero]!.status & 0x10).toBe(0x10);
+    expect(t.armies[hero]!.mp).toBe(21);
   });
 });

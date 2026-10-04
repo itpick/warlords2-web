@@ -3,7 +3,7 @@ import type { World } from '../data/world';
 import { roadTile, MAP_H, MAP_W } from '../data/scenario';
 import { terrainAt } from './terrain';
 import type { GameState } from './state';
-import { EMPTY, NEUTRAL, newArmy, recalcArmyStrength } from './armies';
+import { EMPTY, NEUTRAL, cityAt, newArmy, recalcArmyStrength } from './armies';
 import { fogUpdatePlayer } from './fog';
 import { ITEM_ST_CARRIED, aiTurnOneHero } from './heroes';
 import { citySlotStat, slotUpkeep } from './production';
@@ -82,6 +82,16 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     }
   }
   // TODO(M4): 0b/0c diplomacy notification and convergence (main.c ProcessStartOfTurn §0b/0c)
+
+  // --- 0c2. Land embarked stacks standing in a city (PPC FUN_1006616c), before income
+  // and the MP reset. Combat can set the embarked bit; a stack that took a coastal city
+  // therefore starts the next turn on land movement.
+  for (const a of s.armies.slice(0, 100)) {
+    if (a.owner !== p || a.x < 0 || a.y < 0) continue;
+    if ((a.status & EMBARKED) === 0) continue;
+    if (cityAt(s, a.x, a.y) >= 0) a.status &= ~EMBARKED;
+  }
+
   // TODO(M3): 0d hero level-ups, the computer's before income (main.c HeroLevelUps, PPC FUN_10033b4c)
 
   // --- 1. Income (PPC FUN_10064e84): gold = clamp(gold + income - upkeep, 0, 30000)
