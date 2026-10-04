@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -3134,6 +3134,83 @@ test('the nearest enemy unit does not move', () => {
   expect(t.armies[near]!.x).toBe(999);
   expect(t.armies[near]!.y).toBe(0);
   expect(t.armies[near]!.mp).toBe(11);
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[mine]!.y).toBe(homeY);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('the nearest city does not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const home = t.armies[mine]!;
+  const homeX = home.x, homeY = home.y, homeMp = home.mp;
+  const limit = Math.min(t.cityCount, 140);
+  expect(limit).toBeGreaterThanOrEqual(5);
+  const spots: { x: number; y: number; d: number }[] = [];
+  for (let i = 0; i < limit; i++) {
+    const c = t.cities[i]!;
+    if (c.sType < 2 && terrainAt(t, w, c.x, c.y) === 10) spots.push({ x: c.x, y: c.y, d: aiDist(0, 0, c.x, c.y) });
+  }
+  expect(spots.length).toBeGreaterThanOrEqual(2);
+  spots.sort((a, b) => a.d - b.d);
+  const near = spots[0]!;
+  const far = spots[spots.length - 1]!;
+  expect(near.d).toBeLessThan(far.d);
+  expect(near.d).toBeLessThan(10000);
+
+  const put = (ci: number, x: number, y: number, owner: number, sType = 0) => {
+    const c = t.cities[ci]!;
+    c.x = x; c.y = y; c.owner = owner; c.sType = sType;
+  };
+  for (let i = 0; i < limit; i++) t.cities[i]!.sType = 2;
+  put(0, near.x, near.y, 1, 2);                         // a site, even on a city corner
+  let bx = -1, by = -1;
+  for (let y = 0; y < MAP_H && bx < 0; y++) {
+    for (let x = 0; x < MAP_W; x++) if (terrainAt(t, w, x, y) !== 10) { bx = x; by = y; break; }
+  }
+  expect(bx).toBeGreaterThanOrEqual(0);
+  put(1, bx, by, 1, 0);                                 // corner is not terrain 10
+  expect(terrainAt(t, w, bx, by)).not.toBe(10);
+  expect(aiNearestCity(t, w, 0, 0, -1)).toBe(10000);
+
+  put(2, far.x, far.y, 1, 0);
+  put(3, near.x, near.y, 1, 0);
+  expect(aiNearestCity(t, w, 0, 0, -1)).toBe(near.d);
+  put(4, near.x, near.y, 1, 0);                         // the same distance, higher index
+  expect(aiNearestCity(t, w, 0, 0, -1)).toBe(near.d);
+
+  put(3, near.x, near.y, 0x0f, 0);                      // a neutral, still the nearer
+  put(4, near.x, near.y, 2, 0);                         // side 2, the same corner
+  expect(aiNearestCity(t, w, 0, 0, -1)).toBe(near.d);   // owner -1 accepts the neutral
+  expect(aiNearestCity(t, w, 0, 0, 1)).toBe(far.d);     // owner 1 skips the neutral and side 2
+
+  for (let i = 0; i < limit; i++) t.cities[i]!.sType = 2;
+  put(2, near.x, near.y, 8, 0);
+  expect(aiNearestCity(t, w, 0, 0, 0x0f)).toBe(near.d);
+  expect(aiNearestCity(t, w, 0, 0, 8)).toBe(10000);
+
+  const tile = t.tiles[near.y * MAP_W + near.x]!;
+  t.tiles[10000] = tile;
+  t.tiles[9999] = tile;
+  t.cities[2]!.x = 10000;
+  t.cities[2]!.y = 0;
+  expect(terrainAt(t, w, 10000, 0)).toBe(10);
+  expect(aiNearestCity(t, w, 0, 0, -1)).toBe(10000);
+  t.cities[2]!.x = 9999;
+  expect(terrainAt(t, w, 9999, 0)).toBe(10);
+  expect(aiNearestCity(t, w, 0, 0, -1)).toBe(9999);
+  expect(t.cities[2]!.x).toBe(9999);
+  expect(t.cities[2]!.y).toBe(0);
+  expect(t.cities[2]!.owner).toBe(8);
+
   expect(t.armies[mine]!.x).toBe(homeX);
   expect(t.armies[mine]!.y).toBe(homeY);
   expect(t.armies[mine]!.mp).toBe(homeMp);

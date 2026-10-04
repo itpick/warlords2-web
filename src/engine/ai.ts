@@ -24,7 +24,10 @@
 // None of them moves a record, and none is called from aiTurn.
 // AINearestEnemy is the distance to another side's unit. Hidden Map
 // keeps a unit only when this side has explored a tile of its 3x3.
-// It does not move a record, and it is not called from aiTurn.
+// AINearestCity is the distance to a real city's corner. Owner -1 keeps
+// every real city. Any other owner keeps a city only when its owner,
+// mapped to 0x0F outside 0..7, matches. Neither moves a record, and
+// neither is called from aiTurn. AINearestCity is not AICityAt.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1602,6 +1605,30 @@ export function aiNearestEnemy(s: GameState, p: number, x: number, y: number): n
     if ((a.types[0] ?? 0xff) === 0xff) continue;
     if (!aiExploredNear(s, p, a.x, a.y)) continue;
     const d = aiDist(x, y, a.x, a.y);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/** main.c AINearestCityDist (FUN_1001acdc). The distance to the nearest
+ *  real city (sType < 2 and corner terrain 10) from the last index below
+ *  min(cityCount, 140). Owner -1 keeps every remaining city. Any other
+ *  owner keeps a city only when its owner, mapped to 0x0F outside 0..7,
+ *  matches, so a stored 8 matches 0x0F and does not match 8. aiDist is
+ *  to the city's corner. Starts at 10000 and replaces only on a strictly
+ *  smaller distance, highest index first. Writes nothing. No dice. Not
+ *  called from aiTurn. Not AICityAt. Not a move. */
+export function aiNearestCity(s: GameState, w: World, x: number, y: number, owner: number): number {
+  let best = 10000;
+  const n = Math.min(s.cityCount, AI_CITIES);
+  for (let ci = n - 1; ci >= 0; ci--) {
+    const c = s.cities[ci];
+    if (!c || c.sType >= 2 || terrainAt(s, w, c.x, c.y) !== 10) continue;
+    if (owner !== -1) {
+      const o = c.owner >= 0 && c.owner < 8 ? c.owner : 0x0f;
+      if (o !== owner) continue;
+    }
+    const d = aiDist(x, y, c.x, c.y);
     if (d < best) best = d;
   }
   return best;
