@@ -41,6 +41,8 @@
 // and AIRuinValid false) clears that type on this side's records on
 // the hero's tile: type 0, target bits 0-6, destination -1. Bit 7 of
 // the target stays. A valid ruin is not cleared and is not sent.
+// AIItemReachable is a ground item of status 1, explored, and either
+// on this side's city or not blocked by another side's army bit.
 // None of them moves a record, and none is called from aiTurn.
 // AINearestCity is not AICityAt.
 import type { World } from '../data/world';
@@ -51,7 +53,7 @@ import type { AIBlock, AIFront, AIOrder, GameState } from './state';
 import { aiDist } from './move';
 import { terrainAt } from './terrain';
 import { MAP_H, MAP_W } from '../data/scenario';
-import { recalcArmyStrength, removeArmy } from './armies';
+import { cityAt, recalcArmyStrength, removeArmy } from './armies';
 import { ITEM_ST_CARRIED, ITEM_ST_GROUND, ITEM_ST_NONE } from './heroes';
 import { citySlotStat } from './production';
 import { HERO, S } from '../data/units';
@@ -1766,6 +1768,31 @@ export function aiDropInvalidRuin(s: GameState, w: World, me: number, heroRec: n
     o.destX = -1;
     o.destY = -1;
   }
+}
+
+
+/** PPC FUN_10015c48. A ground item this side may go for. Status must
+ *  be 1. A coordinate outside 0..111 x 0..155 is false. Hidden Map off
+ *  does not read the fog; on, the 3x3 must be explored. Terrain 10 is
+ *  allowed only when cityAt's city has owner byte me. A missing city
+ *  is not this side. Any other terrain is false only when tileFlags
+ *  bit 0x10 is set and the owner nibble is not me. main.c's army-table
+ *  walk is not this. Writes nothing. No dice. Not called from aiTurn.
+ *  Not a pick. Not a move. */
+export function aiItemReachable(s: GameState, w: World, me: number, itemId: number): boolean {
+  const it = itemId >= 0 && itemId < s.items.length ? s.items[itemId] : undefined;
+  if (!it || it.status !== 1) return false;
+  const x = it.x, y = it.y;
+  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return false;
+  if (!aiExploredNear(s, me, x, y)) return false;
+  if (terrainAt(s, w, x, y) === 10) {
+    const ci = cityAt(s, x, y);
+    const city = ci >= 0 ? s.cities[ci] : undefined;
+    return !!city && city.owner === me;
+  }
+  const flags = s.tileFlags[y * MAP_W + x] ?? 0;
+  if ((flags & 0x10) !== 0 && (flags & 0x0f) !== me) return false;
+  return true;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
