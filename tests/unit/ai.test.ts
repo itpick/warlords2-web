@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonList, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -2231,3 +2231,243 @@ test('listing a city does not move its units', () => {
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
 });
+
+test('a passing stack and the performance skip do not place it', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  const b = t.ai[1]!;
+  const cityAt = (n: number) => {
+    let k = -1;
+    for (let i = 0; i < t.cityCount && n >= 0; i++) {
+      if (t.cities[i]!.sType >= 2) continue;
+      if (n-- === 0) k = i;
+    }
+    return k;
+  };
+  const ci = cityAt(0), other = cityAt(1);
+  expect(ci).toBeGreaterThanOrEqual(0);
+  expect(other).toBeGreaterThan(ci);
+  const c = t.cities[ci]!;
+  const cx = c.x, cy = c.y;
+  for (const a of t.armies) {
+    if (a.x === cx + 1 && a.y === cy + 1) a.x = cx + 5;
+  }
+  const home = t.armies[mine]!;
+  home.medals = [77, 0, 0, 0];
+  const homeX = home.x, homeY = home.y, homeMp = home.mp;
+  t.aiOrders[mine]!.type = 3; t.aiOrders[mine]!.flags = 9; t.aiOrders[mine]!.group = 42;
+  b.role[ci] = 0;
+  b.unitCount[ci] = 4;
+  b.incomeAt = 10;
+  b.upkeepAt = 3;
+  b.role[other] = 6;
+  const spot = (x: number, y: number, types: number[], owner = 1) => {
+    const a = structuredClone(home);
+    a.x = x; a.y = y; a.owner = owner; a.mp = 11;
+    a.types = [types[0] ?? 0xff, types[1] ?? 0xff, types[2] ?? 0xff, types[3] ?? 0xff];
+    a.strength = [1, 1, 1, 1];
+    a.baseMove = [10, 10, 10, 10];
+    a.medals = [0, 0, 0, 0];
+    a.items = [0, 0, 0, 0];
+    return a;
+  };
+  const survivor = () => t.armies.findIndex(a => a.owner === 1 && a.medals[0] === 77);
+  expect(aiGarrisonHold(t, w, 1, -1, false, 4, 3, 3, 0, false)).toBe(false);
+  expect(aiGarrisonHold(t, w, 1, t.cityCount, false, 4, 3, 3, 0, false)).toBe(false);
+  expect(aiGarrisonHold(t, w, 8, ci, false, 4, 3, 3, 0, false)).toBe(false);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
+
+  expect(aiGarrisonHold(t, w, 1, ci, true, 0, 3, 3, 5, false)).toBe(true); // fromFront is not consulted
+  expect(t.rngCalls).toBe(calls);
+  expect(b.role[ci]).toBe(0);
+  expect(b.unitCount[ci]).toBe(4);
+
+  const ownEmpty = spot(cx + 5, cy, [0xff, 0xff, 0xff, 0xff]);
+  const foreignEmpty = spot(cx + 6, cy, [0xff, 0xff, 0xff, 0xff], 0);
+  t.armies.push(ownEmpty, foreignEmpty);
+  syncAIOrders(t);
+  const nWithEmpty = t.armies.length;
+  expect(aiGarrisonHold(t, w, 1, ci, false, 9, 4, 3, 0, false)).toBe(true); // disbanded false: no compact
+  expect(t.armies.length).toBe(nWithEmpty);
+  expect(t.armies.some(a => a.owner === 1 && a.x === cx + 5 && (a.types[0] ?? 0xff) === 0xff)).toBe(true);
+  expect(t.rngCalls).toBe(calls);
+  expect(aiGarrisonHold(t, w, 1, ci, false, 9, 4, 3, 0, true)).toBe(true);
+  expect(t.armies.some(a => a.owner === 1 && a.x === cx + 5 && (a.types[0] ?? 0xff) === 0xff)).toBe(false);
+  expect(t.armies.some(a => a.owner === 0 && a.x === cx + 6 && (a.types[0] ?? 0xff) === 0xff)).toBe(true);
+  expect(t.armies.length).toBe(nWithEmpty - 1);
+  const kept = survivor();
+  expect(kept).toBeGreaterThanOrEqual(0);
+  expect(t.armies[kept]!.x).toBe(homeX);
+  expect(t.armies[kept]!.y).toBe(homeY);
+  expect(t.armies[kept]!.mp).toBe(homeMp);
+  expect(t.aiOrders[kept]!.type).toBe(3);
+  expect(t.aiOrders[kept]!.flags).toBe(9);
+  expect(t.aiOrders[kept]!.group).toBe(42);
+  expect(t.rngCalls).toBe(calls);
+  expect(b.role[ci]).toBe(0);
+  expect(b.unitCount[ci]).toBe(4);
+  expect(b.role[other]).toBe(6);
+
+  b.role[ci] = 7;
+  const stayed = spot(cx + 5, cy + 2, [0xff, 0xff, 0xff, 0xff]);
+  t.armies.push(stayed);
+  syncAIOrders(t);
+  const nRole7 = t.armies.length;
+  expect(aiGarrisonHold(t, w, 1, ci, false, 99, 3, 3, 0, true)).toBe(false); // role 7 is not the pass-through
+  expect(t.armies.length).toBe(nRole7);
+  expect(t.armies.some(a => a.x === cx + 5 && a.y === cy + 2)).toBe(true);
+  expect(b.role[ci]).toBe(7);
+  expect(t.rngCalls).toBe(calls);
+  b.role[ci] = 0;
+  expect(aiGarrisonHold(t, w, 1, ci, false, 99, 2, 2, 0, true)).toBe(false); // ordered 2 is not either
+  expect(t.armies.length).toBe(nRole7);
+  expect(t.rngCalls).toBe(calls);
+
+  expect(aiGarrisonHold(t, w, 1, ci, false, 4, 16, 5, 0, false)).toBe(true); // 16 does not wipe
+  expect(t.rngCalls).toBe(calls);
+  b.unitCount[ci] = 9;
+  expect(aiGarrisonHold(t, w, 1, ci, false, 9, 17, 5, 0, true)).toBe(false); // both locals wiped
+  expect(t.rngCalls).toBe(calls);
+  expect(t.armies.length).toBe(nRole7);                                       // a false return does not compact
+  expect(b.unitCount[ci]).toBe(9);
+  expect(b.role[ci]).toBe(0);
+  expect(t.aiOrders[survivor()]!.type).toBe(3);
+
+  b.unitCount[ci] = 4;
+  b.incomeAt = 10; b.upkeepAt = 3;
+  expect(aiGarrisonHold(t, w, 1, ci, true, 4, 4, 2, 0, false)).toBe(false);   // fromFront: no roll
+  expect(t.rngCalls).toBe(calls);
+  b.upkeepAt = 10;
+  expect(aiGarrisonHold(t, w, 1, ci, false, 4, 4, 2, 0, false)).toBe(false);  // upkeepAt >= incomeAt
+  expect(t.rngCalls).toBe(calls);
+  b.upkeepAt = 11; b.incomeAt = 10;
+  expect(aiGarrisonHold(t, w, 1, ci, false, 4, 4, 2, 0, false)).toBe(false);
+  expect(t.rngCalls).toBe(calls);
+  b.incomeAt = 10; b.upkeepAt = 3;
+
+  const ghost = spot(cx + 1, cy + 1, [0xff, 2], 0);                           // an empty lead is not a unit
+  t.armies.push(ghost);
+  syncAIOrders(t);
+  const again = { rng: 1, rngCalls: 0 };
+  const roll = dice(again, 1, 6, -1);
+  t.rng = 1;
+  const atRoll = t.rngCalls;
+  expect(aiGarrisonHold(t, w, 1, ci, false, 4, 4, 2, 0, false)).toBe(roll !== 0);
+  expect(t.rng).toBe(again.rng);
+  expect(t.rngCalls - atRoll).toBe(again.rngCalls);
+  expect(t.armies.some(a => a.owner === 0 && a.x === cx + 1 && a.y === cy + 1 && a.types[1] === 2)).toBe(true);
+  expect(t.armies.some(a => a.x === cx + 5 && a.y === cy + 2)).toBe(true);    // disbanded false: still there
+  expect(b.role[ci]).toBe(0);
+  expect(b.unitCount[ci]).toBe(4);
+
+  const againB = { rng: 1, rngCalls: 0 };
+  const rollB = dice(againB, 1, 6, -1);
+  t.rng = 1;
+  const atB = t.rngCalls;
+  expect(aiGarrisonHold(t, w, 1, ci, false, 4, 4, 2, 0, true)).toBe(rollB !== 0);
+  expect(t.rng).toBe(againB.rng);
+  expect(t.rngCalls - atB).toBe(againB.rngCalls);
+  if (rollB !== 0) {
+    expect(t.armies.some(a => a.owner === 1 && a.x === cx + 5 && a.y === cy + 2)).toBe(false);
+  } else {
+    expect(t.armies.some(a => a.owner === 1 && a.x === cx + 5 && a.y === cy + 2)).toBe(true);
+  }
+  expect(t.armies[survivor()]!.x).toBe(homeX);
+  expect(t.armies[survivor()]!.mp).toBe(homeMp);
+
+  const blocker = spot(cx + 1, cy + 1, [2], 0);
+  t.armies.push(blocker);
+  const blockedEmpty = spot(cx + 7, cy, [0xff, 0xff, 0xff, 0xff]);
+  t.armies.push(blockedEmpty);
+  syncAIOrders(t);
+  const nBlocked = t.armies.length;
+  const againC = { rng: 1, rngCalls: 0 };
+  dice(againC, 1, 6, -1);
+  t.rng = 1;
+  const atC = t.rngCalls;
+  expect(aiGarrisonHold(t, w, 1, ci, false, 4, 4, 2, 0, true)).toBe(false);   // the roll is spent, the tile is taken
+  expect(t.rng).toBe(againC.rng);
+  expect(t.rngCalls - atC).toBe(againC.rngCalls);
+  expect(t.armies.length).toBe(nBlocked);
+  expect(t.armies.some(a => a.owner === 0 && a.x === cx + 1 && a.y === cy + 1 && a.types[0] === 2)).toBe(true);
+  expect(blocker.x).toBe(cx + 1);
+  expect(blocker.y).toBe(cy + 1);
+  expect(blocker.mp).toBe(11);
+
+  const atHero = t.rngCalls;
+  t.rng = 1;
+  expect(aiGarrisonHold(t, w, 1, ci, false, 4, 4, 2, 1, true)).toBe(false);   // a hero count of 1 does not roll
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(atHero);
+  expect(t.armies.length).toBe(nBlocked);
+
+  const zero = structuredClone(t);
+  zero.rng = 4;
+  const zCalls = zero.rngCalls;
+  const zAgain = { rng: 4, rngCalls: 0 };
+  const zRoll = dice(zAgain, 1, 6, -1);
+  expect(zRoll).toBe(0);
+  for (const a of zero.armies) { if (a.x === cx + 1 && a.y === cy + 1) a.x = cx + 8; }
+  const zEmpty = spot(cx + 9, cy, [0xff, 0xff, 0xff, 0xff]);
+  zero.armies.push(zEmpty);
+  syncAIOrders(zero);
+  const zN = zero.armies.length;
+  zero.ai[1]!.unitCount[ci] = 4;
+  zero.ai[1]!.incomeAt = 10;
+  zero.ai[1]!.upkeepAt = 3;
+  zero.ai[1]!.role[ci] = 0;
+  expect(aiGarrisonHold(zero, w, 1, ci, false, 4, 4, 2, 0, true)).toBe(false); // a 0 does not read the tile
+  expect(zero.rng).toBe(zAgain.rng);
+  expect(zero.rngCalls - zCalls).toBe(zAgain.rngCalls);
+  expect(zero.armies.length).toBe(zN);
+  expect(zero.ai[1]!.role[ci]).toBe(0);
+  expect(zero.ai[1]!.unitCount[ci]).toBe(4);
+
+  const cap = structuredClone(s);
+  syncAIOrders(cap);
+  cap.rng = 1;
+  const capMine = cap.armies[mine]!;
+  const capCity = cap.cities[ci]!;
+  while (cap.armies.length < 100) {
+    const a = structuredClone(capMine);
+    a.x = capCity.x + 5; a.y = capCity.y; a.owner = 1;
+    cap.armies.push(a);
+  }
+  const past = structuredClone(capMine);
+  past.x = capCity.x + 1; past.y = capCity.y + 1; past.owner = 0;
+  past.types = [2, 0xff, 0xff, 0xff];
+  cap.armies.push(past);
+  syncAIOrders(cap);
+  for (const a of cap.armies) {
+    if (a === past) continue;
+    if (a.x === capCity.x + 1 && a.y === capCity.y + 1) a.x = capCity.x + 5;
+  }
+  const cb = cap.ai[1]!;
+  cb.role[ci] = 0; cb.unitCount[ci] = 4; cb.incomeAt = 10; cb.upkeepAt = 3;
+  const capAgain = { rng: 1, rngCalls: 0 };
+  const capRoll = dice(capAgain, 1, 6, -1);
+  const capAt = cap.rngCalls;
+  expect(aiGarrisonHold(cap, w, 1, ci, false, 4, 4, 2, 0, false)).toBe(capRoll !== 0); // index 100 does not count
+  expect(cap.rng).toBe(capAgain.rng);
+  expect(cap.rngCalls - capAt).toBe(capAgain.rngCalls);
+  expect(past.types[0]).toBe(2);
+  expect(past.x).toBe(capCity.x + 1);
+  expect(cb.role[ci]).toBe(0);
+  expect(cb.unitCount[ci]).toBe(4);
+  expect(cap.armies.length).toBe(101);
+
+  expect(t.armies[survivor()]!.x).toBe(homeX);
+  expect(t.armies[survivor()]!.y).toBe(homeY);
+  expect(t.aiOrders[survivor()]!.group).toBe(42);
+  expect(b.role[ci]).toBe(0);
+  expect(b.unitCount[ci]).toBe(4);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+

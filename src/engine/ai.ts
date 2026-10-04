@@ -15,7 +15,9 @@
 // AIStackAt gathers this side's records on a tile. It does not move them.
 // AIGarrisonStrike is AIGarrisonSort's g (the table and the free
 // adjustment). AIGarrisonSort is the pick order and min(g, fast picks).
-// Neither moves a record.
+// AIGarrisonList collects the city's own units. AIGarrisonHold is the
+// pass-through and the performance skip. Neither moves a record, and
+// neither is called from aiTurn.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1297,6 +1299,55 @@ export function aiGarrisonList(
   if (spec !== 0) flags |= 0x10;
   b.cflags[ci] = flags;
   return { ok: true, list, ordered, heroes, flyers, spec, heroRec, disbanded };
+}
+
+
+/** main.c AITileHasUnits. Any record below index 100, of any owner,
+ *  whose lead slot is not 0xFF and whose x, y are this tile. A lead of
+ *  0xFF does not count, and index 100 does not count. Writes nothing. */
+function aiTileHasUnits(s: GameState, x: number, y: number): boolean {
+  const n = Math.min(s.armies.length, 100);
+  for (let i = 0; i < n; i++) {
+    const a = s.armies[i];
+    if (!a) continue;
+    if (a.x === x && a.y === y && (a.types[0] ?? 0xff) !== 0xff) return true;
+  }
+  return false;
+}
+
+/** main.c AIGarrison (FUN_10010b30), the two returns after listed > 16
+ *  wipes the local ordered and prevCount. ordered > 2 and a role other
+ *  than 7 returns without a roll. Otherwise, and only when not fromFront,
+ *  with no hero, with that local prevCount equal to the stored unitCount,
+ *  and with upkeepAt < incomeAt, it rolls dice(1, 6, -1) and returns when
+ *  that roll is not 0 and (cx+1, cy+1) has no lead unit. A true return
+ *  compacts only when disbanded. A miss returns false and does not
+ *  compact. The stored unitCount, the role, and the order words stay.
+ *  Not called from aiTurn. Not a move. */
+export function aiGarrisonHold(
+  s: GameState, w: World, p: number, ci: number,
+  fromFront: boolean, prevCount: number, listed: number,
+  ordered: number, heroes: number, disbanded: boolean,
+): boolean {
+  const limit = Math.min(s.cityCount, AI_CITIES);
+  if (ci < 0 || ci >= limit) return false;
+  const city = s.cities[ci];
+  const b = s.ai[p];
+  if (!city || !b) return false;
+  let pc = prevCount;
+  let ord = ordered;
+  if (listed > 16) { pc = 0; ord = 0; }
+  if (ord > 2 && b.role[ci] !== 7) {
+    if (disbanded) aiCompactEmpty(s, w, p);
+    return true;
+  }
+  if (!fromFront && heroes === 0 && pc === (b.unitCount[ci] ?? 0) && b.upkeepAt < b.incomeAt) {
+    if (dice(s, 1, 6, -1) !== 0 && !aiTileHasUnits(s, city.x + 1, city.y + 1)) {
+      if (disbanded) aiCompactEmpty(s, w, p);
+      return true;
+    }
+  }
+  return false;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
