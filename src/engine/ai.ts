@@ -828,6 +828,25 @@ export function aiStepHeroCities(s: GameState, w: World, p: number): void {
   }
 }
 
+/** main.c AINewGroup (FUN_10021d50). The first group id from 1 through 254
+ *  that this side does not already hold. A counted record is owner p with
+ *  a lead slot other than 0xFF, even when x < 0 (not AIRecMine). The group
+ *  byte is the order's low 8 bits; a missing order is 0. Group 0 and 255
+ *  are never issued. The scan stops at 100 records. If 1..254 are all
+ *  taken the result is 0 (unreachable at this cap). Writes nothing. No
+ *  dice. Not called from aiTurn. */
+export function aiNewGroup(s: GameState, p: number): number {
+  const used = new Uint8Array(256);
+  const n = Math.min(s.armies.length, 100);
+  for (let i = n - 1; i >= 0; i--) {
+    const a = s.armies[i];
+    if (!a || a.owner !== p || (a.types[0] ?? 0xff) === 0xff) continue;
+    used[(s.aiOrders[i]?.group ?? 0) & 0xff] = 1;
+  }
+  for (let i = 1; i < 0xff; i++) if (used[i] === 0) return i;
+  return 0;
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);

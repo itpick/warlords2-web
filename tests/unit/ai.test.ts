@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -1271,4 +1271,63 @@ test('an idle hero city becomes role 13 and the hero is not sent', () => {
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
   expect(played.ai[1]!.role[owned]).not.toBe(13);
+});
+
+test('a new group id is the first unused id from 1 and stops at 100 records', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const other = t.armies.findIndex(a => a.owner === 0 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(other).toBeGreaterThanOrEqual(0);
+  const calls = t.rngCalls;
+  const x = t.armies[mine]!.x;
+  expect(aiNewGroup(t, 1)).toBe(1);
+  t.aiOrders[other]!.group = 1;
+  expect(aiNewGroup(t, 1)).toBe(1);                 // another side does not take an id
+  t.aiOrders[mine]!.group = 1;
+  expect(aiNewGroup(t, 1)).toBe(2);
+  t.aiOrders[mine]!.group = 257;                    // low byte 1
+  expect(aiNewGroup(t, 1)).toBe(2);
+  t.aiOrders[mine]!.group = 0;
+  expect(aiNewGroup(t, 1)).toBe(1);                 // 0 is not an id
+  t.aiOrders[mine]!.group = 255;
+  expect(aiNewGroup(t, 1)).toBe(1);                 // 255 is never issued
+  t.armies[mine]!.x = -1;
+  t.aiOrders[mine]!.group = 1;
+  expect(aiNewGroup(t, 1)).toBe(2);                 // off the map still holds the id
+  t.armies[mine]!.x = x;
+  t.armies[mine]!.types = [0xff, 1, 0xff, 0xff];
+  expect(aiNewGroup(t, 1)).toBe(1);                 // an empty lead holds nothing
+  t.armies[mine]!.types = [1, 0xff, 0xff, 0xff];
+  t.aiOrders[mine]!.group = 2;
+  const proto = t.armies[mine]!;
+  const extra = structuredClone(proto);
+  extra.owner = 1;
+  extra.types = [1, 0xff, 0xff, 0xff];
+  extra.x = 4;
+  t.armies.push(extra);
+  syncAIOrders(t);
+  const hi = t.armies.length - 1;
+  t.aiOrders[hi]!.group = 1;
+  expect(aiNewGroup(t, 1)).toBe(3);                 // 1 and 2 taken
+  for (const a of t.armies) a.types = [0xff, 0xff, 0xff, 0xff];
+  while (t.armies.length < 101) {
+    const a = structuredClone(proto);
+    a.owner = 1;
+    a.types = [0xff, 0xff, 0xff, 0xff];
+    t.armies.push(a);
+  }
+  t.armies[100]!.owner = 1;
+  t.armies[100]!.types = [1, 0xff, 0xff, 0xff];
+  t.aiOrders[100] = clearAIOrder();
+  t.aiOrders[100]!.group = 1;                       // index 100 is past the record table
+  expect(t.armies.length).toBeGreaterThan(100);
+  expect(aiNewGroup(t, 1)).toBe(1);
+  expect(t.aiOrders[mine]!.group).toBe(2);          // nothing was written
+  expect(t.armies[mine]!.x).toBe(x);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
 });
