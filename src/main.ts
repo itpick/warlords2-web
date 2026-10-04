@@ -1,5 +1,5 @@
-// Browser entry: loads the assets, runs the App on the 1024x768 canvas at the largest integer
-// scale that fits, maps pointer and keys into game coordinates, and offers full screen.
+// Browser entry: loads the assets, runs the App on the 1024x768 canvas at the largest uniform
+// scale that fits the window, maps pointer and keys into game coordinates, and offers full screen.
 import { loadAssets } from './data/assets';
 import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
@@ -14,15 +14,44 @@ ctx.fillStyle = '#000';
 ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
 const fsButton = document.getElementById('fullscreen') as HTMLButtonElement | null;
 const params = new URLSearchParams(location.search);
-/** ?scale=N pins the scale (tests); otherwise the largest integer scale that fits. */
+/** ?scale=N pins an integer scale (tests); otherwise the largest uniform scale that fits. */
 const pinnedScale = Number(params.get('scale')) || 0;
 let scale = 1;
+const wrap = document.getElementById('wrap') as HTMLElement | null;
+
+/** Dev speed toggle and Full screen sit in the letterbox, never on the game canvas. */
+function layoutChrome() {
+  const mx = Math.max(0, (window.innerWidth - SCREEN_W * scale) / 2);
+  const my = Math.max(0, (window.innerHeight - SCREEN_H * scale) / 2);
+  const gap = 6;
+  const place = (el: HTMLElement | null, side: 'left' | 'right') => {
+    if (!el) return;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    el.style.top = 'auto';
+    el.style.left = 'auto';
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+    // Bottom bar when it can hold the control; otherwise the side pillar (the thicker bar if neither fits).
+    if (h + gap <= my || (w + gap > mx && my >= mx)) {
+      el.style.bottom = `${gap}px`;
+      el.style.setProperty(side, `${gap}px`);
+    } else {
+      el.style.setProperty(side, `${gap}px`);
+      el.style.bottom = `${my + gap}px`;
+    }
+  };
+  place(fsButton, 'right');
+  place(document.getElementById('speed'), 'left');
+}
 
 function rescale() {
   scale = pinnedScale > 0 ? Math.trunc(pinnedScale) : fitScale(window.innerWidth, window.innerHeight);
   canvas.style.width = `${SCREEN_W * scale}px`;
   canvas.style.height = `${SCREEN_H * scale}px`;
+  // Unpinned fit stays inside the window. A pinned test scale may be larger, so it can still scroll.
+  if (wrap) wrap.style.overflow = pinnedScale > 0 ? 'auto' : 'hidden';
   if (fsButton) fsButton.hidden = !!document.fullscreenElement;
+  layoutChrome();
 }
 function toggleFullScreen() {
   if (document.fullscreenElement) void document.exitFullscreen();
@@ -35,7 +64,7 @@ fsButton?.addEventListener('click', toggleFullScreen);
 
 if (import.meta.env.DEV) mountSpeedToggle();
 
-/** Two labelled buttons, bottom-left, outside the game port. Only development builds call this. */
+/** Two labelled buttons in the letterbox, outside the game port. Only development builds call this. */
 function mountSpeedToggle(): void {
   const box = document.createElement('div');
   box.id = 'speed';
@@ -58,6 +87,7 @@ function mountSpeedToggle(): void {
   }
   paint();
   document.body.appendChild(box);
+  layoutChrome();
 }
 
 

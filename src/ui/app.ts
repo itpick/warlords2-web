@@ -29,9 +29,11 @@ export const SCREEN_W = 1024, SCREEN_H = 768;
 /** main.c:35132: at the picker Edit..History (menus 3-8) are disabled; File, Game stay enabled. */
 const MENU_IDS_DISABLED_MODAL = [3, 4, 5, 6, 7, 8];
 
-/** The largest integer scale s >= 1 with the whole screen inside the viewport. */
+/** Largest uniform scale that keeps the 1024×768 screen inside the viewport.
+ *  Fractional, so a window that is not a multiple of the screen does not letterbox down
+ *  to the next integer. Aspect ratio is preserved (the tighter axis wins). */
 export function fitScale(viewW: number, viewH: number): number {
-  return Math.max(1, Math.min(Math.trunc(viewW / SCREEN_W), Math.trunc(viewH / SCREEN_H)));
+  return Math.min(viewW / SCREEN_W, viewH / SCREEN_H);
 }
 
 /** A client (CSS pixel) position on the scaled canvas back to game coordinates. */
