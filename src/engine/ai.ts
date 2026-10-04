@@ -937,6 +937,24 @@ export function aiClearOrders(s: GameState, recs: number[], clearDest: boolean, 
   }
 }
 
+/** main.c AIRetarget (FUN_10013150 / FUN_10017ddc). Writes type and target
+ *  as low bytes. Group, flags, front, and home stay, so continue and
+ *  released are not cleared and a group id already on the record is not
+ *  replaced. When setDest is true, aiOrderDest runs with the same type
+ *  and target (type 4 writes no destination). An empty list writes
+ *  nothing. A missing order word is not created. Coordinates and MP
+ *  stay. No dice. Not called from aiTurn. Not AIMoveStack. */
+export function aiRetarget(s: GameState, p: number, recs: number[], type: number, target: number, setDest: boolean): void {
+  if (recs.length === 0) return;
+  for (const r of recs) {
+    const o = s.aiOrders[r];
+    if (!o) continue;
+    o.type = type & 0xff;
+    o.target = target & 0xff;
+    if (setDest) aiOrderDest(s, p, r, type, target);
+  }
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);

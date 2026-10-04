@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -1525,4 +1525,79 @@ test('clearing orders zeroes type and target and does not move the stack', () =>
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('retargeting writes type and target and does not move the stack', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const owned = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 1 && c.sType < 2 && terrainAt(t, w, c.x, c.y) === 10);
+  const site = t.cities.findIndex((c, i) => i >= t.cityCount && c.sType >= 2);
+  expect(owned).toBeGreaterThanOrEqual(0);
+  expect(site).toBeGreaterThanOrEqual(0);
+  const a = t.armies[mine]!;
+  const o = t.aiOrders[mine]!;
+  const homeX = a.x, homeY = a.y, mp = a.mp;
+  const calls = t.rngCalls;
+  o.type = 0; o.target = 0; o.front = 3; o.home = 0xff; o.group = 9;
+  o.flags = 0x2a0; o.destX = 9; o.destY = 8;
+  aiRetarget(t, 1, [], 1, owned, true);
+  expect(o.type).toBe(0);                            // an empty list writes nothing
+  expect(o.destX).toBe(9);
+  aiRetarget(t, 1, [mine], 1, owned, false);
+  expect(o.type).toBe(1);
+  expect(o.target).toBe(owned & 0xff);
+  expect(o.destX).toBe(9);                           // setDest false leaves the destination
+  expect(o.destY).toBe(8);
+  expect(o.flags).toBe(0x2a0);                       // continue and released are not cleared
+  expect(o.group).toBe(9);                           // no new group id
+  expect(o.front).toBe(3);
+  expect(o.home).toBe(0xff);
+  expect(a.x).toBe(homeX);
+  expect(a.mp).toBe(mp);
+  aiRetarget(t, 1, [mine], 1, owned, true);
+  expect(o.destX).toBe(t.cities[owned]!.x + 1);     // type 1 is the far corner
+  expect(o.destY).toBe(t.cities[owned]!.y + 1);
+  expect(o.flags).toBe(0x2a0);
+  expect(o.group).toBe(9);
+  aiRetarget(t, 1, [mine], 4, owned, true);
+  expect(o.type).toBe(4);
+  expect(o.destX).toBe(t.cities[owned]!.x + 1);     // type 4 keeps the destination
+  expect(o.destY).toBe(t.cities[owned]!.y + 1);
+  aiRetarget(t, 1, [mine], 3, site, true);
+  expect(o.type).toBe(3);
+  expect(o.target).toBe(site & 0xff);
+  expect(o.destX).toBe(t.cities[site]!.x);          // a site past cityCount
+  expect(o.destY).toBe(t.cities[site]!.y);
+  const extra = structuredClone(a);
+  extra.owner = 1; extra.x = homeX; extra.y = homeY;
+  extra.types = [1, 0xff, 0xff, 0xff];
+  t.armies.push(extra);
+  syncAIOrders(t);
+  const hi = t.armies.length - 1;
+  t.aiOrders[hi]!.group = 4; t.aiOrders[hi]!.flags = 0x20; t.aiOrders[hi]!.front = 1;
+  t.aiOrders[hi]!.destX = 2; t.aiOrders[hi]!.destY = 3;
+  aiRetarget(t, 1, [hi, mine], 0x101, owned, false);
+  expect(o.type).toBe(1);                            // low byte
+  expect(t.aiOrders[hi]!.type).toBe(1);
+  expect(t.aiOrders[hi]!.target).toBe(owned & 0xff);
+  expect(o.group).toBe(9);
+  expect(t.aiOrders[hi]!.group).toBe(4);             // each record keeps its own id
+  expect(t.aiOrders[hi]!.flags).toBe(0x20);
+  expect(t.aiOrders[hi]!.front).toBe(1);
+  expect(t.aiOrders[hi]!.destX).toBe(2);             // setDest false
+  expect(o.flags).toBe(0x2a0);
+  expect(a.x).toBe(homeX);
+  expect(t.armies[hi]!.x).toBe(homeX);
+  const hole = t.aiOrders[mine];
+  t.aiOrders[mine] = undefined as unknown as AIOrder;
+  aiRetarget(t, 1, [mine], 1, owned, true);
+  expect(t.aiOrders[mine]).toBeUndefined();          // a missing order is not created
+  t.aiOrders[mine] = hole!;
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.aiOrders[mine]?.type ?? 0).toBe(0);
 });
