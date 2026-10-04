@@ -20,8 +20,11 @@ import { dice } from './rng';
 import type { AIBlock, AIFront, AIOrder, GameState } from './state';
 import { aiDist } from './move';
 import { terrainAt } from './terrain';
+import { MAP_H, MAP_W } from '../data/scenario';
+import { recalcArmyStrength } from './armies';
+import { ITEM_ST_GROUND, ITEM_ST_NONE } from './heroes';
 import { citySlotStat } from './production';
-import { S } from '../data/units';
+import { HERO, S } from '../data/units';
 import { playerIncome, playerUpkeep, techFlag } from './turnstart';
 
 export const AI_CITIES = 140;
@@ -953,6 +956,57 @@ export function aiRetarget(s: GameState, p: number, recs: number[], type: number
     o.target = target & 0xff;
     if (setDest) aiOrderDest(s, p, r, type, target);
   }
+}
+
+
+/** main.c AIDisbandUnit (FUN_1000fc38). Clears one slot and slides the
+ *  later filled slots down. An empty slot writes nothing. A hero slot
+ *  drops the record's items at its own tile first (terrain 2 sinks them)
+ *  and zeroes the item ids. No history line. The name-slot table, the
+ *  hero-instance byte and the quest record are not in this state and are
+ *  not added. When a unit remains, sprite becomes the lead type's id and
+ *  power is the sum of strength times 2. An emptied record keeps sprite
+ *  and power and stays in the table. Coordinates, MP, name, group, and
+ *  the order word stay. No dice. Not called from aiTurn. Not
+ *  AIDisbandRecord, AICompactEmpty, or AIMoveStack. */
+export function aiDisbandUnit(s: GameState, w: World, rec: number, slot: number): void {
+  const a = s.armies[rec];
+  if (!a || slot < 0 || slot > 3) return;
+  if ((a.types[slot] ?? 0xff) === 0xff) return;
+  if (a.types[slot] === HERO) {
+    const water = a.x >= 0 && a.x < MAP_W && a.y >= 0 && a.y < MAP_H && terrainAt(s, w, a.x, a.y) === 2;
+    for (const id of a.items) {
+      const it = id > 0 ? s.items[id - 1] : undefined;
+      if (!it) continue;
+      it.carrier = -1;
+      if (water) { it.status = ITEM_ST_NONE; it.x = -1; it.y = -1; }
+      else { it.status = ITEM_ST_GROUND; it.x = a.x; it.y = a.y; }
+    }
+    a.items = [0, 0, 0, 0];
+  }
+  a.types[slot] = 0xff;
+  a.baseMove[slot] = 0;
+  a.strength[slot] = 0;
+  a.upkeep[slot] = 0;
+  a.xp[slot] = 0;
+  a.medals[slot] = 0;
+  const live = [0, 1, 2, 3].filter(k => a.types[k] !== 0xff);
+  if (live.length === 0) return;
+  if (live.length !== 4 && !live.every((k, i) => k === i)) {
+    const take = (arr: number[], empty: number): number[] => {
+      const out = live.map(k => arr[k]!);
+      while (out.length < 4) out.push(empty);
+      return out;
+    };
+    a.types = take(a.types, 0xff);
+    a.baseMove = take(a.baseMove, 0);
+    a.strength = take(a.strength, 0);
+    a.upkeep = take(a.upkeep, 0);
+    a.xp = take(a.xp, 0);
+    a.medals = take(a.medals, 0);
+  }
+  a.sprite = a.types[0]!;
+  recalcArmyStrength(a);
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

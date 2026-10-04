@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
 import { aiDist } from '../../src/engine/move';
 import { S } from '../../src/data/units';
+import { MAP_H, MAP_W } from '../../src/data/scenario';
 import { removeArmy } from '../../src/engine/armies';
 import { decodeSave, encodeSave } from '../../src/engine/save';
 import { dice } from '../../src/engine/rng';
@@ -1600,4 +1601,111 @@ test('retargeting writes type and target and does not move the stack', () => {
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
   expect(played.aiOrders[mine]?.type ?? 0).toBe(0);
+});
+
+test('disbanding one slot clears it and does not remove the record', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const a = t.armies[mine]!;
+  const n = t.armies.length;
+  const homeX = a.x, homeY = a.y, mp = a.mp, name = a.name;
+  const calls = t.rngCalls;
+  const o = t.aiOrders[mine]!;
+  o.type = 1; o.target = 4; o.group = 9; o.flags = 0x2a0; o.destX = 9; o.destY = 8;
+  a.types = [2, 4, 0xff, 0xff];
+  a.baseMove = [8, 10, 0, 0];
+  a.strength = [3, 5, 0, 0];
+  a.upkeep = [1, 2, 0, 0];
+  a.xp = [0, 7, 0, 0];
+  a.medals = [1, 2, 0, 0];
+  a.sprite = 0x1d; a.power = 99; a.items = [0, 0, 0, 0];
+  aiDisbandUnit(t, w, mine, 3);
+  expect(a.types[1]).toBe(4);                         // an empty slot writes nothing
+  expect(a.power).toBe(99);
+  expect(t.armies.length).toBe(n);
+  aiDisbandUnit(t, w, t.armies.length, 0);
+  expect(t.armies.length).toBe(n);                    // a missing record is not created
+  aiDisbandUnit(t, w, mine, 1);
+  expect(a.types).toEqual([2, 0xff, 0xff, 0xff]);
+  expect(a.baseMove).toEqual([8, 0, 0, 0]);
+  expect(a.strength).toEqual([3, 0, 0, 0]);
+  expect(a.upkeep).toEqual([1, 0, 0, 0]);
+  expect(a.xp).toEqual([0, 0, 0, 0]);
+  expect(a.medals).toEqual([1, 0, 0, 0]);
+  expect(a.sprite).toBe(2);                           // the lead type's id, not the old 0x1D
+  expect(a.power).toBe(6);                            // strength 3 times 2
+  expect(a.x).toBe(homeX);
+  expect(a.y).toBe(homeY);
+  expect(a.mp).toBe(mp);
+  expect(a.name).toBe(name);
+  expect(o.type).toBe(1);
+  expect(o.group).toBe(9);
+  expect(o.flags).toBe(0x2a0);
+  expect(o.destX).toBe(9);
+  expect(t.armies.length).toBe(n);                    // the record stays
+  aiDisbandUnit(t, w, mine, 0);
+  expect(a.types[0]).toBe(0xff);                      // emptied, and not removed
+  expect(a.sprite).toBe(2);                           // an empty record keeps sprite and power
+  expect(a.power).toBe(6);
+  expect(a.x).toBe(homeX);
+  expect(t.armies.length).toBe(n);
+  expect(o.type).toBe(1);
+  a.types = [0x1c, 4, 0xff, 0xff];
+  a.baseMove = [14, 10, 0, 0];
+  a.strength = [5, 5, 0, 0];
+  a.upkeep = [0, 2, 0, 0];
+  a.xp = [3, 7, 0, 0];
+  a.medals = [0, 2, 0, 0];
+  a.sprite = 0x1d; a.power = 99;
+  const it = t.items[0]!;
+  it.status = 3; it.carrier = mine; it.x = 0; it.y = 0; it.type = 1;
+  a.items = [1, 0, 0, 0];
+  aiDisbandUnit(t, w, mine, 1);                       // the companion, not the hero
+  expect(a.types).toEqual([0x1c, 0xff, 0xff, 0xff]);
+  expect(a.sprite).toBe(0x1c);                        // female 0x1D does not survive
+  expect(a.power).toBe(10);
+  expect(a.items).toEqual([1, 0, 0, 0]);              // items stay while the hero stays
+  expect(it.status).toBe(3);
+  expect(it.carrier).toBe(mine);
+  expect(a.x).toBe(homeX);
+  aiDisbandUnit(t, w, mine, 0);
+  expect(a.types[0]).toBe(0xff);
+  expect(a.items).toEqual([0, 0, 0, 0]);
+  expect(it.status).toBe(1);                          // on the ground at the record's tile
+  expect(it.x).toBe(homeX);
+  expect(it.y).toBe(homeY);
+  expect(it.carrier).toBe(-1);
+  expect(a.sprite).toBe(0x1c);                        // empty: sprite and power stay
+  expect(a.power).toBe(10);
+  expect(a.x).toBe(homeX);
+  expect(t.armies.length).toBe(n);
+  let wx = -1, wy = -1;
+  for (let y = 0; y < MAP_H && wx < 0; y++) {
+    for (let x = 0; x < MAP_W; x++) if (terrainAt(t, w, x, y) === 2) { wx = x; wy = y; break; }
+  }
+  expect(wx).toBeGreaterThanOrEqual(0);
+  a.x = wx; a.y = wy;
+  a.types = [0x1c, 0xff, 0xff, 0xff];
+  a.strength = [5, 0, 0, 0];
+  a.sprite = 0x1d;
+  it.status = 3; it.carrier = mine; it.x = 0; it.y = 0;
+  a.items = [1, 0, 0, 0];
+  aiDisbandUnit(t, w, mine, 0);
+  expect(it.status).toBe(0);                          // terrain 2 sinks the items
+  expect(it.x).toBe(-1);
+  expect(it.y).toBe(-1);
+  expect(it.carrier).toBe(-1);
+  expect(a.x).toBe(wx);                               // the record does not move
+  expect(a.y).toBe(wy);
+  expect(a.sprite).toBe(0x1d);                        // emptied before the sprite write
+  expect(t.armies.length).toBe(n);
+  expect(t.rngCalls).toBe(calls);
+  const other = t.armies.findIndex((u, i) => i !== mine && (u.types[0] ?? 0xff) !== 0xff);
+  expect(other).toBeGreaterThanOrEqual(0);
+  expect(t.armies[other]!.x).toBe(s.armies[other]!.x);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
 });
