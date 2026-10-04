@@ -185,14 +185,19 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     for (let k = 0; k < 4; k++) if (a.types[k] !== EMPTY && a.strength[k]! > 0) live++;
     if (live === 0) { a.types = [EMPTY, EMPTY, EMPTY, EMPTY]; a.owner = NEUTRAL; }
   }
-  // --- 2c. Disband single-record groups (68k CODE_080 FUN_00000098; main.c 2c): a tag 1..8 that
-  // only one of p's records carries is cleared
+  // --- 2c. Disband single-member groups (PPC FUN_10021e20): tags 2..254 only (1 is a
+  // defending group), on-map records only, counted per unit. A tag one unit carries is cleared.
   {
-    const count = new Array<number>(9).fill(0);
-    for (const a of s.armies.slice(0, 100))
-      if (a.owner === p && a.types[0] !== EMPTY && a.group >= 1 && a.group <= 8) count[a.group]!++;
-    for (const a of s.armies.slice(0, 100))
-      if (a.owner === p && a.types[0] !== EMPTY && a.group >= 1 && a.group <= 8 && count[a.group]! <= 1) a.group = 0;
+    const count = new Array<number>(256).fill(0);
+    for (const a of s.armies.slice(0, 100)) {
+      if (a.owner !== p || a.types[0] === EMPTY || a.x < 0) continue;
+      if (a.group < 2 || a.group > 254) continue;
+      for (let k = 0; k < 4; k++) if (a.types[k] !== EMPTY) count[a.group]!++;
+    }
+    for (const a of s.armies.slice(0, 100)) {
+      if (a.owner !== p || a.types[0] === EMPTY || a.x < 0) continue;
+      if (a.group >= 2 && a.group <= 254 && count[a.group] === 1) a.group = 0;
+    }
   }
 
   // --- 3. Moves reset (PPC FUN_10064f24, 68k CODE_080 FUN_000029ba): carry = min(left, 2);

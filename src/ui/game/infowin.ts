@@ -145,7 +145,7 @@ export function stackPanelClick(ctl: GameController, x: number, y: number): bool
   const first = slots.find(sl => sl.selected)!;
   const lead = slots.some(sl => sl.selected && sl.army === sel.lead) ? sel.lead : first.army;
   ctl.selection = { lead, slots };
-  ctl.send({ type: 'setGroups', slots: slots.map(sl => ({ army: sl.army, group: sl.group })) });
+  ctl.send({ type: 'setGroups', slots: slots.map(sl => ({ army: sl.army, group: sl.group, selected: sl.selected })) });
   return true;
 }
 

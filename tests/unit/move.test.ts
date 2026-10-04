@@ -186,11 +186,66 @@ describe('group tags (+0x11)', () => {
     const slots = buildStack(g, w, stackLeadAt(g, w, 86, 8, 0));
     expect(slots.filter(x => x.selected).map(x => x.army)).toEqual([hero]);
   });
-  test('turn start clears a tag only one record carries (68k CODE_080 FUN_00000098)', () => {
+  test('turn start clears a tag only one on-map unit carries (PPC FUN_10021e20)', () => {
     const t = structuredClone(s);
     t.armies[hero]!.group = 3;
     processStartOfTurn(t, w, 0);
     expect(t.armies[hero]!.group).toBe(0);
+  });
+  test('turn start keeps tag 1 and a tag held by two units of one record', () => {
+    const t = structuredClone(s);
+    t.armies[hero]!.group = 1;
+    t.armies[cav]!.group = 4;
+    t.armies[cav]!.types[1] = 1;
+    processStartOfTurn(t, w, 0);
+    expect(t.armies[hero]!.group).toBe(1);
+    expect(t.armies[cav]!.group).toBe(4);
+  });
+  test('turn start clears tags 2..254 on one unit and leaves an off-map record', () => {
+    const t = structuredClone(s);
+    t.armies[hero]!.group = 200;
+    const off = addRecord(t, w, 0, -1, -1, [4]);
+    t.armies[off]!.group = 6;
+    processStartOfTurn(t, w, 0);
+    expect(t.armies[hero]!.group).toBe(0);
+    expect(t.armies[off]!.group).toBe(6);
+  });
+  test('a stack commit gives a defending group tag 1 and reuses the later active tag', () => {
+    const t = structuredClone(s);
+    t.armies[hero]!.group = 5;
+    t.armies[cav]!.group = 7;
+    const a = addRecord(t, w, 0, 10, 10, [4]);
+    const b = addRecord(t, w, 0, 10, 10, [4]);
+    t.armies[a]!.defending = true;
+    t.armies[b]!.fortify = 3;
+    const g = apply(t, { type: 'setGroups', slots: [
+      { army: hero, group: 0 }, { army: cav, group: 0 },
+      { army: a, group: 1 }, { army: b, group: 1 },
+    ] }, w).state;
+    expect([g.armies[hero]!.group, g.armies[cav]!.group]).toEqual([7, 7]);
+    expect([g.armies[a]!.group, g.armies[b]!.group]).toEqual([1, 1]);
+  });
+  test('an active group takes a new tag the side does not already carry', () => {
+    const t = structuredClone(s);
+    const other = addRecord(t, w, 0, 20, 20, [4]);
+    t.armies[other]!.group = 1;
+    const g = apply(t, { type: 'setGroups', slots: [{ army: hero, group: 0 }, { army: cav, group: 0 }] }, w).state;
+    expect([g.armies[hero]!.group, g.armies[cav]!.group]).toEqual([2, 2]);
+    expect(g.armies[other]!.group).toBe(1);
+  });
+  test('selected records stop defending, and the skip bit stays', () => {
+    const t = structuredClone(s);
+    t.armies[hero]!.defending = true;
+    t.armies[hero]!.fortify = 0x43;
+    t.armies[cav]!.defending = true;
+    t.armies[cav]!.fortify = 3;
+    const g = apply(t, { type: 'setGroups', slots: [
+      { army: hero, group: 0, selected: true }, { army: cav, group: 0, selected: true },
+    ] }, w).state;
+    expect(g.armies[hero]!.defending).toBe(false);
+    expect(g.armies[hero]!.fortify).toBe(0x40);
+    expect(g.armies[cav]!.defending).toBe(false);
+    expect(g.armies[cav]!.fortify).toBe(0);
   });
 });
 
@@ -287,4 +342,12 @@ describe('Move All Armies (PPC FUN_10041cf8)', () => {
     expect(m.events[0]).toMatchObject({ type: 'moved', armies: [hero] });
     expect([m.state.armies[hero]!.x, m.state.armies[hero]!.y]).toEqual([86, 11]);
   });
+});
+
+test('a traced path stops at 198 steps (PATH_TRACE_MAX)', () => {
+  const { w, s, hero } = heroAt(0, 0, 99);
+  const path = computePath(s, w, [hero], { x: 111, y: 155 });
+  expect(path).not.toBeNull();
+  expect(path!.length).toBe(198);
+  expect(path!.at(-1)).not.toEqual({ x: 111, y: 155 });
 });

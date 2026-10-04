@@ -26,7 +26,7 @@ export const PFLAG_WATER = 0x08, PFLAG_PORT = 0x10, PFLAG_HILLS = 0x20, PFLAG_FO
 export const PMODE_NAVAL = 0, PMODE_GROUND = 1, PMODE_FLYING = 2;
 export const PABIL_HILLS = 1, PABIL_FOREST = 2, PABIL_EMBARKED = 8;
 export const ARMY_EMBARKED_BIT = 0x10;    // army +0x2C (status word 0x1000)
-const PATH_COST_MAX = 30000, PATH_COST_BLOCK = 30001, PATH_MAX_STEPS = 200, PATH_CACHE_N = 20;
+const PATH_COST_MAX = 30000, PATH_COST_BLOCK = 30001, PATH_MAX_STEPS = 200, PATH_TRACE_MAX = 198, PATH_CACHE_N = 20;
 const ITEM_TYPE_FLYING = 5;
 const DIPLO_PEACE = 0;
 
@@ -307,7 +307,8 @@ function dirToward(x1: number, y1: number, x2: number, y2: number): number {
 
 /** main.c PathTrace (PPC FUN_100439a4): forward from the unit, at each step the strictly lowest
  *  label, ties to the first in the order base = dir(cur -> dest), offsets 0,7,1,6,2,5,3,4; a
- *  ground stack never steps land <-> water unless one of the two tiles is a port. */
+ *  ground stack never steps land <-> water unless one of the two tiles is a port. At most
+ *  PATH_TRACE_MAX (198) steps. */
 function pathTrace(sr: Search, src: Point, dst: Point, maxSteps: number): number[] {
   const kOff = [0, 7, 1, 6, 2, 5, 3, 4];
   const { g, m, cost } = sr, out: number[] = [];
@@ -423,7 +424,7 @@ function wavefront(s: GameState, w: World, m: PathMode, src: Point, dst: Point):
   const sr: Search = { g, m, cost: new Int16Array(MAP_W * MAP_H), radius: 0, penalty: 0 };
   setPenalty(sr, s, w, src, dst);
   if (!pathSearch(s, sr, src, dst, 0) && !pathSearch(s, sr, src, dst, 1)) return null;
-  const dirs = pathTrace(sr, src, dst, PATH_MAX_STEPS - 1);
+  const dirs = pathTrace(sr, src, dst, PATH_TRACE_MAX);
   cacheStore(s, m, dirs, dist, src, dst);
   return dirs.length > 0 ? dirs : null;
 }
@@ -458,7 +459,7 @@ export function previewPath(s: GameState, w: World, movers: number[], dst: Point
   const sr: Search = { g: buildFlagGrid(s, w, m), m, cost: new Int16Array(MAP_W * MAP_H), radius: 0, penalty: 0 };
   setPenalty(sr, s, w, src, dst);
   if (!pathSearch(s, sr, src, dst, 0) && !pathSearch(s, sr, src, dst, 1)) return null;
-  const dirs = pathTrace(sr, src, dst, PATH_MAX_STEPS - 1);
+  const dirs = pathTrace(sr, src, dst, PATH_TRACE_MAX);
   const steps = dirsToSteps(src, dirs), cum: number[] = [], trans = { v: 0 };
   let total = 0;
   for (const p of steps) { total += pathStepCost(sr.g, m, p.x, p.y, trans); cum.push(Math.min(total, 255)); }

@@ -23,7 +23,7 @@ export type Command =
   | { type: 'step'; armies: number[]; dir: number }                // MoveSelectedArmyBy, dir 0..7 = N, NE, E, SE, S, SW, W, NW
   | { type: 'leaveGroup'; armies: number[] }                       // Leave Group 0x57E: the turn's skip bit, MP kept
   | { type: 'nextGroup' }
-  | { type: 'setGroups'; slots: { army: number; group: number }[] }   // StackCommitGroups: group tags
+  | { type: 'setGroups'; slots: { army: number; group: number; selected?: boolean }[] }   // StackCommitGroups: group tags
   | { type: 'moveAll'; armies: number[] }                          // Move All Armies; armies = the selection
   | { type: 'endTurn' }
   | { type: 'answerTreaty'; yes: boolean }

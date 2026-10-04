@@ -33,19 +33,73 @@ export function stackLeadAt(s: GameState, w: World, x: number, y: number, p: num
   return best;
 }
 
-/** main.c StackCommitGroups: each stack group of two or more records gets the next tag 1, 2, ...
- *  in slot order; a single record's tag is 0. */
-export function commitGroups(s: GameState, slots: { army: number; group: number }[]): void {
-  const tagMap = new Map<number, number>();
-  let next = 1;
+/** A record still left to Defend: status bit 1 clear (a.defending) or fortify byte +0x2D
+ *  nonzero. The turn's skip bit 0x40 is not that byte in the original. */
+function stillDefending(a: Army): boolean {
+  return a.defending || (a.fortify & ~0x40) !== 0;
+}
+
+/** FUN_10021d50: the first tag 1..254 no on-map record of the current side carries. Tag 1
+ *  counts as taken only when a record carries it. 0 when 1..254 are all taken. */
+function newGroupTag(s: GameState): number {
+  const used = new Uint8Array(256);
+  const cur = s.current;
+  const n = Math.min(s.armies.length, 100);
+  for (let i = 0; i < n; i++) {
+    const a = s.armies[i]!;
+    if (a.types[0] === EMPTY || a.owner !== cur || a.x < 0) continue;
+    used[a.group & 0xff] = 1;
+  }
+  for (let tag = 1; tag < 0xff; tag++) if (!used[tag]) return tag;
+  return 0;
+}
+
+/** main.c StackCommitGroups (PPC_0002.c:17000): selected records stop defending (+0x2D = 0;
+ *  the turn's skip bit 0x40 stays). Then each window group, in order: one record -> tag 0;
+ *  several whose first record is still defending -> tag 1; several active -> a tag this stack
+ *  already carried (2..254, popped from the end, so the first entry is never reused) or a new
+ *  side-unique tag (FUN_10021d50). */
+export function commitGroups(s: GameState, slots: { army: number; group: number; selected?: boolean }[]): void {
   for (const sl of slots) {
-    if (sl.group < 0 || sl.group >= MAX_STACK || tagMap.has(sl.group)) continue;
-    const cnt = slots.filter(o => o.group === sl.group).length;
-    tagMap.set(sl.group, cnt > 1 ? next++ : 0);
+    if (!sl.selected) continue;
+    const a = s.armies[sl.army];
+    if (!a) continue;
+    a.defending = false;
+    a.fortify &= 0x40;
+  }
+  const oldTags: number[] = [];
+  for (const sl of slots) {
+    const a = s.armies[sl.army];
+    if (!a) continue;
+    const tag = a.group;
+    if (tag === 0 || tag === 1 || oldTags.includes(tag)) continue;
+    oldTags.push(tag);
+  }
+  const order: number[] = [];
+  for (const sl of slots) {
+    if (sl.group < 0 || sl.group >= MAX_STACK || order.includes(sl.group)) continue;
+    order.push(sl.group);
+  }
+  const assigned = new Map<number, number>();
+  let nOld = oldTags.length;
+  for (const g of order) {
+    const members = slots.filter(sl => sl.group === g && s.armies[sl.army]);
+    if (members.length === 0) continue;
+    let tag: number;
+    const first = s.armies[members[0]!.army]!;
+    if (members.length === 1) tag = 0;
+    else if (stillDefending(first)) tag = 1;
+    else {
+      nOld--;
+      tag = nOld < 1 ? newGroupTag(s) : oldTags[nOld]!;
+    }
+    assigned.set(g, tag);
+    for (const sl of members) s.armies[sl.army]!.group = tag;
   }
   for (const sl of slots) {
     const a = s.armies[sl.army];
-    if (a) a.group = tagMap.get(sl.group) ?? 0;
+    if (!a) continue;
+    a.group = sl.group < 0 || sl.group >= MAX_STACK ? 0 : assigned.get(sl.group) ?? 0;
   }
 }
 
