@@ -1551,6 +1551,25 @@ export function aiGarrisonHeroes(s: GameState, p: number, ci: number): number[] 
   return out;
 }
 
+/** main.c AIGarrison (FUN_10010b30), the two calls after the list.
+ *  A missing block or city does neither. Otherwise a heroRec of at
+ *  least 0 is aiGroundPickup and no other record is. heroes above 1
+ *  then hands that side's aiGarrisonHeroes over. The count is the
+ *  caller's hero-slot count, not the gathered length. Pickup is first,
+ *  so an item just taken can move. No role write, no dice of its own.
+ *  Not called from aiTurn. Not a move. */
+export function aiGarrisonItems(
+  s: GameState, p: number, ci: number, heroRec: number, heroes: number,
+): void {
+  const limit = Math.min(s.cityCount, AI_CITIES);
+  if (ci < 0 || ci >= limit) return;
+  const city = s.cities[ci];
+  const b = s.ai[p];
+  if (!city || !b) return;
+  if (heroRec >= 0) aiGroundPickup(s, heroRec);
+  if (heroes > 1) aiHeroHandover(s, aiGarrisonHeroes(s, p, ci));
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
