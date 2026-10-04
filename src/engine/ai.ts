@@ -21,7 +21,7 @@ import type { AIBlock, AIFront, AIOrder, GameState } from './state';
 import { aiDist } from './move';
 import { terrainAt } from './terrain';
 import { MAP_H, MAP_W } from '../data/scenario';
-import { recalcArmyStrength } from './armies';
+import { recalcArmyStrength, removeArmy } from './armies';
 import { ITEM_ST_GROUND, ITEM_ST_NONE } from './heroes';
 import { citySlotStat } from './production';
 import { HERO, S } from '../data/units';
@@ -1007,6 +1007,38 @@ export function aiDisbandUnit(s: GameState, w: World, rec: number, slot: number)
   }
   a.sprite = a.types[0]!;
   recalcArmyStrength(a);
+}
+
+/** main.c AIDisbandRecord. Slots 3, 2, 1, then 0, because clearing
+ *  slot 0 slides the next unit into it. A missing record returns. Does
+ *  not remove the record and does not move it. No dice. Not called from
+ *  aiTurn. */
+export function aiDisbandRecord(s: GameState, w: World, rec: number): void {
+  if (!s.armies[rec]) return;
+  for (let k = 3; k >= 0; k--) aiDisbandUnit(s, w, rec, k);
+}
+
+/** main.c AICompactEmpty. Highest index first, removeArmy each record
+ *  whose owner is p and whose lead slot is 0xFF. Another side's empty
+ *  record stays. Orders and carried-item carriers follow removeArmy. A
+ *  hero's items were already dropped, so this does not drop them again.
+ *  No dice. Not called from aiTurn. Not AIMoveStack. */
+export function aiCompactEmpty(s: GameState, w: World, p: number): void {
+  for (let i = s.armies.length - 1; i >= 0; i--) {
+    const a = s.armies[i]!;
+    if (a.owner !== p) continue;
+    if ((a.types[0] ?? 0xff) === 0xff) removeArmy(s, w, i);
+  }
+}
+
+/** main.c AIDisbandStack (FUN_1000fccc / FUN_1000fde4). Disbands each
+ *  listed record, including another side's, then always compacts p's
+ *  emptied records. An empty list still compacts. A survivor's
+ *  coordinates and MP stay. No dice. Not called from aiTurn. Not
+ *  AIMoveStack. */
+export function aiDisbandStack(s: GameState, w: World, p: number, recs: number[]): void {
+  for (const r of recs) aiDisbandRecord(s, w, r);
+  aiCompactEmpty(s, w, p);
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

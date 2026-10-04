@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -1706,6 +1706,88 @@ test('disbanding one slot clears it and does not remove the record', () => {
   const other = t.armies.findIndex((u, i) => i !== mine && (u.types[0] ?? 0xff) !== 0xff);
   expect(other).toBeGreaterThanOrEqual(0);
   expect(t.armies[other]!.x).toBe(s.armies[other]!.x);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('disbanding a stack removes this side\'s emptied records and does not move the rest', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  const other = t.armies.findIndex(a => a.owner === 0 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  expect(other).toBeGreaterThanOrEqual(0);
+  const keep = structuredClone(t.armies[mine]!);
+  keep.types = [2, 0xff, 0xff, 0xff];
+  keep.strength = [3, 0, 0, 0];
+  keep.medals = [4, 0, 0, 0];
+  keep.items = [0, 0, 0, 0];
+  const doomed = structuredClone(t.armies[mine]!);
+  doomed.types = [1, 2, 3, 4];
+  doomed.baseMove = [8, 8, 8, 8];
+  doomed.strength = [1, 1, 1, 1];
+  doomed.upkeep = [0, 0, 0, 0];
+  doomed.xp = [0, 0, 0, 0];
+  doomed.medals = [0, 0, 0, 0];
+  doomed.items = [0, 0, 0, 0];
+  const foreign = structuredClone(t.armies[other]!);
+  foreign.x = 3; foreign.y = 5;
+  foreign.types = [6, 7, 0xff, 0xff];
+  foreign.strength = [2, 2, 0, 0];
+  foreign.items = [0, 0, 0, 0];
+  const already = structuredClone(t.armies[mine]!);
+  already.types = [0xff, 0xff, 0xff, 0xff];
+  already.items = [0, 0, 0, 0];
+  const foreignEmpty = structuredClone(t.armies[other]!);
+  foreignEmpty.types = [0xff, 0xff, 0xff, 0xff];
+  foreignEmpty.items = [0, 0, 0, 0];
+  t.armies.push(keep, doomed, foreign, already, foreignEmpty);
+  syncAIOrders(t);
+  const base = t.armies.length - 5;
+  const iKeep = base, iDoom = base + 1, iFor = base + 2, iEmpty = base + 3, iForEmpty = base + 4;
+  const keepX = t.armies[iKeep]!.x, keepY = t.armies[iKeep]!.y, keepMp = t.armies[iKeep]!.mp;
+  const calls = t.rngCalls;
+  t.aiOrders[iKeep]!.type = 1; t.aiOrders[iKeep]!.group = 6;
+  t.aiOrders[iDoom]!.type = 3; t.aiOrders[iDoom]!.group = 7;
+  t.aiOrders[iFor]!.type = 2;
+  t.aiOrders[iEmpty]!.type = 4;
+  t.aiOrders[iForEmpty]!.type = 5;
+  const it = t.items[0]!;
+  it.status = 3; it.carrier = iDoom; it.x = 0; it.y = 0;
+  t.armies[iDoom]!.types = [0x1c, 2, 3, 4];
+  t.armies[iDoom]!.items = [1, 0, 0, 0];
+  const later = t.items[1]!;
+  later.status = 3; later.carrier = iForEmpty; later.x = 1; later.y = 1;
+  aiDisbandStack(t, w, 1, []);
+  expect(t.armies.length).toBe(base + 4);              // the empty list still removes p's empty record
+  expect(t.armies[iEmpty]!.owner).toBe(0);             // iEmpty is gone; the foreign empty slid down
+  expect(t.armies[iEmpty]!.types[0]).toBe(0xff);
+  expect(t.aiOrders[iKeep]!.type).toBe(1);             // orders below the hole stay
+  expect(t.aiOrders[iDoom]!.type).toBe(3);
+  expect(later.carrier).toBe(iForEmpty - 1);           // a carrier above the hole shifts
+  const fx = t.armies[iFor]!.x, fy = t.armies[iFor]!.y;
+  aiDisbandStack(t, w, 1, [iDoom, iFor]);
+  expect(t.armies.length).toBe(base + 3);              // the doomed record is gone; the foreign one stays
+  expect(t.armies.some(u => u.owner === 1 && u.items[0] === 1)).toBe(false);
+  const kept = t.armies.findIndex(u => u.owner === 1 && u.medals[0] === 4);
+  expect(kept).toBeGreaterThanOrEqual(0);
+  expect(t.armies[kept]!.x).toBe(keepX);               // a survivor does not move
+  expect(t.armies[kept]!.y).toBe(keepY);
+  expect(t.armies[kept]!.mp).toBe(keepMp);
+  expect(t.armies[kept]!.types[0]).toBe(2);
+  expect(t.aiOrders[kept]!.type).toBe(1);
+  expect(t.aiOrders[kept]!.group).toBe(6);
+  const emptied = t.armies.findIndex(u => u.owner === 0 && u.x === fx && u.y === fy);
+  expect(emptied).toBeGreaterThanOrEqual(0);           // the other side is emptied and stays
+  expect(t.armies[emptied]!.types[0]).toBe(0xff);
+  expect(later.carrier).toBe(iForEmpty - 2);           // both removals were below this carrier
+  expect(it.status).toBe(1);                           // dropped once, at the doomed record's old tile
+  expect(it.x).toBe(doomed.x);
+  expect(it.y).toBe(doomed.y);
+  expect(it.carrier).toBe(-1);
+  expect(t.aiOrders.some(ord => ord.type === 3)).toBe(false);   // the removed record's order is gone
+  expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
 });
