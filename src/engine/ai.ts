@@ -17,8 +17,9 @@
 // adjustment). AIGarrisonSort is the pick order and min(g, fast picks).
 // AIGarrisonList collects the city's own units. AIGarrisonHold is the
 // pass-through and the performance skip. AIGarrisonThin disbands past
-// index 24 and may set role 4. None of them moves a record, and none
-// is called from aiTurn.
+// index 24 and may set role 4. AIGroundPickup takes the ground items
+// on a hero's own tile. None of them moves a record, and none is
+// called from aiTurn.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -28,7 +29,7 @@ import { aiDist } from './move';
 import { terrainAt } from './terrain';
 import { MAP_H, MAP_W } from '../data/scenario';
 import { recalcArmyStrength, removeArmy } from './armies';
-import { ITEM_ST_GROUND, ITEM_ST_NONE } from './heroes';
+import { ITEM_ST_CARRIED, ITEM_ST_GROUND, ITEM_ST_NONE } from './heroes';
 import { citySlotStat } from './production';
 import { HERO, S } from '../data/units';
 import { playerIncome, playerUpkeep, techFlag } from './turnstart';
@@ -1378,6 +1379,37 @@ export function aiGarrisonThin(
   const turn = s.turn < 2 ? 1 : s.turn;
   if (!(s.options.quickStart && turn < 3) && listed < 2) b.role[ci] = 4;
   return out;
+}
+
+
+/** main.c CheckGroundItemPickup (FUN_100169c0) and GiveItemToHero.
+ *  A record with no type 0x1C writes nothing; 0x1D is not a hero.
+ *  Item ids 1..22: status 1 at this record's own tile becomes status 3,
+ *  carrier is the record, and x, y stay. The id is also written into
+ *  the first items slot that is 0, unless that id is already slotted.
+ *  A full hero is still a carrier. No sound, no quest, no dice. Not
+ *  called from aiTurn or from the movement step. Not a move. */
+export function aiGroundPickup(s: GameState, rec: number): boolean {
+  const a = s.armies[rec];
+  if (!a) return false;
+  let hero = false;
+  for (let k = 0; k < 4; k++) if ((a.types[k] ?? 0xff) === 0x1c) hero = true;
+  if (!hero) return false;
+  let picked = false;
+  const n = Math.min(s.items.length, 22);
+  for (let ii = 0; ii < n; ii++) {
+    const it = s.items[ii];
+    if (!it || it.status !== ITEM_ST_GROUND || it.x !== a.x || it.y !== a.y) continue;
+    it.status = ITEM_ST_CARRIED;
+    it.carrier = rec;
+    const id = ii + 1;
+    if (!a.items.includes(id)) {
+      const slot = a.items.indexOf(0);
+      if (slot >= 0) a.items[slot] = id;
+    }
+    picked = true;
+  }
+  return picked;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -2614,6 +2614,87 @@ test('units past the 24th are disbanded and a thin city is role 4', () => {
   expect(b.role[ci]).toBe(1);                                // listed 2 leaves the role
   expect(b.role[other]).toBe(6);
   expect(t.armies[quadAt]!.x).toBe(qx);
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[mine]!.y).toBe(homeY);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('a hero picks up a ground item and does not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  const home = t.armies[mine]!;
+  const homeX = home.x, homeY = home.y, homeMp = home.mp;
+  const hero = structuredClone(home);
+  hero.types = [2, 0x1c, 0xff, 0xff];
+  hero.items = [0, 0, 0, 0];
+  hero.x = home.x + 3; hero.y = home.y; hero.mp = 11; hero.owner = 1;
+  const lady = structuredClone(hero);
+  lady.types = [0x1d, 0xff, 0xff, 0xff];
+  lady.x = home.x + 4; lady.items = [0, 0, 0, 0];
+  t.armies.push(hero, lady);
+  syncAIOrders(t);
+  const hAt = t.armies.length - 2, dAt = t.armies.length - 1;
+  t.aiOrders[hAt]!.type = 4; t.aiOrders[hAt]!.flags = 3;
+  expect(t.items.length).toBeGreaterThanOrEqual(13);
+  const place = (i: number, status: number, x: number, y: number) => {
+    const it = t.items[i]!;
+    it.status = status; it.x = x; it.y = y; it.carrier = -1;
+  };
+  place(8, 1, hero.x, hero.y);          // id 9, ground, on the hero
+  place(10, 1, hero.x, hero.y);         // id 11, ground, on the hero
+  place(9, 2, hero.x, hero.y);          // id 10, a ruin item on the same tile
+  place(11, 1, hero.x + 1, hero.y);     // id 12, ground, one tile away
+  const ix = t.items[8]!.x, iy = t.items[8]!.y;
+  expect(aiGroundPickup(t, t.armies.length)).toBe(false);
+  expect(aiGroundPickup(t, dAt)).toBe(false);
+  expect(t.items[8]!.status).toBe(1);
+  expect(t.items[8]!.carrier).toBe(-1);
+  expect(lady.items).toEqual([0, 0, 0, 0]);
+  expect(aiGroundPickup(t, hAt)).toBe(true);
+  expect(t.items[8]!.status).toBe(3);
+  expect(t.items[8]!.carrier).toBe(hAt);
+  expect(t.items[8]!.x).toBe(ix);
+  expect(t.items[8]!.y).toBe(iy);
+  expect(t.items[10]!.status).toBe(3);
+  expect(t.items[10]!.carrier).toBe(hAt);
+  expect(t.items[10]!.x).toBe(hero.x);
+  expect(t.armies[hAt]!.items).toEqual([9, 11, 0, 0]);   // id order, first 0 slot then the next
+  expect(t.items[9]!.status).toBe(2);
+  expect(t.items[9]!.carrier).toBe(-1);
+  expect(t.items[11]!.status).toBe(1);
+  expect(t.items[11]!.x).toBe(hero.x + 1);
+  expect(aiGroundPickup(t, hAt)).toBe(false);            // nothing ground left on the tile
+  t.armies[hAt]!.items = [9, 0, 3, 4];                   // a hole, and id 9 is already slotted
+  place(8, 1, hero.x, hero.y);
+  place(12, 1, hero.x, hero.y);                          // id 13
+  expect(aiGroundPickup(t, hAt)).toBe(true);
+  expect(t.items[8]!.status).toBe(3);
+  expect(t.items[8]!.carrier).toBe(hAt);
+  expect(t.items[12]!.status).toBe(3);
+  expect(t.items[12]!.carrier).toBe(hAt);
+  expect(t.armies[hAt]!.items).toEqual([9, 13, 3, 4]);   // 9 is not written twice; 13 takes the hole
+  t.armies[hAt]!.items = [9, 11, 13, 2];
+  place(13, 1, hero.x, hero.y);                          // id 14, a fifth item
+  expect(aiGroundPickup(t, hAt)).toBe(true);
+  expect(t.items[13]!.status).toBe(3);
+  expect(t.items[13]!.carrier).toBe(hAt);
+  expect(t.items[13]!.x).toBe(hero.x);
+  expect(t.armies[hAt]!.items).toEqual([9, 11, 13, 2]);  // no free slot, and it is still carried
+  expect(t.armies[hAt]!.x).toBe(hero.x);
+  expect(t.armies[hAt]!.y).toBe(hero.y);
+  expect(t.armies[hAt]!.mp).toBe(11);
+  expect(t.armies[hAt]!.types).toEqual([2, 0x1c, 0xff, 0xff]);
+  expect(t.aiOrders[hAt]!.type).toBe(4);
+  expect(t.aiOrders[hAt]!.flags).toBe(3);
   expect(t.armies[mine]!.x).toBe(homeX);
   expect(t.armies[mine]!.y).toBe(homeY);
   expect(t.armies[mine]!.mp).toBe(homeMp);
