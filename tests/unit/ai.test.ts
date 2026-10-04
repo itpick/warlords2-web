@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -2695,6 +2695,133 @@ test('a hero picks up a ground item and does not move', () => {
   expect(t.armies[hAt]!.types).toEqual([2, 0x1c, 0xff, 0xff]);
   expect(t.aiOrders[hAt]!.type).toBe(4);
   expect(t.aiOrders[hAt]!.flags).toBe(3);
+  expect(t.armies[mine]!.x).toBe(homeX);
+  expect(t.armies[mine]!.y).toBe(homeY);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('heroes hand carried items over and do not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  const home = t.armies[mine]!;
+  const homeX = home.x, homeY = home.y, homeMp = home.mp;
+  const mk = (dx: number) => {
+    const a = structuredClone(home);
+    a.types = [0x1c, 0xff, 0xff, 0xff];
+    a.items = [0, 0, 0, 0];
+    a.x = home.x + dx; a.y = home.y; a.mp = 11; a.owner = 1;
+    return a;
+  };
+  const heroes = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(dx => mk(dx + 2));
+  t.armies.push(...heroes);
+  syncAIOrders(t);
+  const at = t.armies.length - 9;
+  const A = at, B = at + 1, C = at + 2, D = at + 3;
+  const rest = [4, 5, 6, 7, 8].map(i => at + i);
+  const wipe = () => {
+    for (const it of t.items) { it.status = 0; it.carrier = -1; it.type = 0; }
+    for (let i = 0; i < 9; i++) t.armies[at + i]!.items = [0, 0, 0, 0];
+  };
+  const carry = (id: number, type: number, rec: number, slot?: number) => {
+    const it = t.items[id - 1]!;
+    it.status = 3; it.type = type; it.carrier = rec;
+    if (slot !== undefined) t.armies[rec]!.items[slot] = id;
+  };
+  wipe();
+  carry(1, 6, A, 0);
+  aiHeroHandover(t, [A]);
+  expect(t.items[0]!.carrier).toBe(A);
+  expect(t.armies[A]!.items).toEqual([1, 0, 0, 0]);
+
+  wipe();
+  carry(1, 6, A, 0);
+  carry(5, 4, A, 1);
+  carry(2, 6, A, 2);
+  carry(8, 5, A, 3);
+  carry(10, 7, A);
+  carry(7, 3, B, 0);
+  aiHeroHandover(t, [A, B, C]);
+  expect(t.items[0]!.carrier).toBe(B);
+  expect(t.items[1]!.carrier).toBe(C);
+  expect(t.items[4]!.carrier).toBe(A);
+  expect(t.items[7]!.carrier).toBe(A);
+  expect(t.items[9]!.carrier).toBe(A);
+  expect(t.armies[A]!.items).toEqual([0, 5, 0, 8]);
+  expect(t.armies[B]!.items).toEqual([7, 1, 0, 0]);
+  expect(t.armies[C]!.items).toEqual([2, 0, 0, 0]);
+
+  wipe();
+  carry(3, 6, A, 0);
+  aiHeroHandover(t, [A, B, C]);
+  expect(t.items[2]!.carrier).toBe(A);
+  expect(t.armies[A]!.items[0]).toBe(3);
+
+  wipe();
+  carry(8, 5, A, 0);
+  carry(9, 5, A, 1);
+  carry(10, 7, A, 2);
+  aiHeroHandover(t, [A, B]);
+  expect(t.items[7]!.carrier).toBe(B);
+  expect(t.items[8]!.carrier).toBe(A);
+  expect(t.items[9]!.carrier).toBe(A);
+  expect(t.armies[A]!.items).toEqual([0, 9, 10, 0]);
+  expect(t.armies[B]!.items).toEqual([8, 0, 0, 0]);
+
+  wipe();
+  carry(12, 8, A, 0);
+  carry(4, 4, A, 1);
+  carry(13, 8, A, 2);
+  carry(14, 8, A, 3);
+  aiHeroHandover(t, [A, B, C]);
+  expect(t.items[11]!.carrier).toBe(B);
+  expect(t.items[12]!.carrier).toBe(C);
+  expect(t.items[13]!.carrier).toBe(A);
+  expect(t.items[3]!.carrier).toBe(A);
+  expect(t.armies[A]!.items).toEqual([0, 4, 0, 14]);
+  expect(t.armies[B]!.items[0]).toBe(12);
+  expect(t.armies[C]!.items[0]).toBe(13);
+
+  wipe();
+  carry(1, 6, 50);
+  carry(2, 6, 50);
+  aiHeroHandover(t, [50, A]);
+  expect(t.items[0]!.carrier).toBe(A);                 // one receiver, so the second pass stops at 1
+  expect(t.items[1]!.carrier).toBe(50);
+  expect(t.armies[A]!.items).toEqual([0, 0, 0, 0]);    // the giver has no slots, so only the carrier changes
+
+  wipe();
+  carry(1, 6, A, 0);
+  carry(2, 6, A, 1);
+  carry(3, 3, D, 0); carry(4, 3, D, 1); carry(5, 3, D, 2); carry(6, 3, D, 3);
+  aiHeroHandover(t, [A, D]);
+  expect(t.items[0]!.carrier).toBe(D);
+  expect(t.items[1]!.carrier).toBe(A);
+  expect(t.armies[A]!.items).toEqual([0, 2, 0, 0]);
+  expect(t.armies[D]!.items).toEqual([3, 4, 5, 6]);
+
+  wipe();
+  carry(1, 6, A, 0);
+  carry(2, 6, A, 1);
+  for (let i = 0; i < 7; i++) carry(3 + i, 6, at + 1 + i, 0);
+  aiHeroHandover(t, [A, B, C, D, ...rest]);
+  expect(t.items[0]!.carrier).toBe(A);
+  expect(t.items[1]!.carrier).toBe(A);
+  expect(t.armies[rest[4]!]!.items).toEqual([0, 0, 0, 0]); // the ninth index is not a receiver
+
+  for (let i = 0; i < 9; i++) {
+    expect(t.armies[at + i]!.x).toBe(home.x + i + 2);
+    expect(t.armies[at + i]!.y).toBe(homeY);
+    expect(t.armies[at + i]!.mp).toBe(11);
+  }
   expect(t.armies[mine]!.x).toBe(homeX);
   expect(t.armies[mine]!.y).toBe(homeY);
   expect(t.armies[mine]!.mp).toBe(homeMp);

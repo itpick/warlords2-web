@@ -18,7 +18,8 @@
 // AIGarrisonList collects the city's own units. AIGarrisonHold is the
 // pass-through and the performance skip. AIGarrisonThin disbands past
 // index 24 and may set role 4. AIGroundPickup takes the ground items
-// on a hero's own tile. None of them moves a record, and none is
+// on a hero's own tile. AIHeroHandover hands carried items between
+// the caller's indexes. None of them moves a record, and none is
 // called from aiTurn.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
@@ -1410,6 +1411,113 @@ export function aiGroundPickup(s: GameState, rec: number): boolean {
     picked = true;
   }
   return picked;
+}
+
+
+/** main.c AIHeroHandover (FUN_10016df0) and AIHandoverKind (FUN_10016cc4).
+ *  Fewer than two indexes writes nothing. Only the first eight are
+ *  used. Movement (6), then flying (5), then gold (7): a count below 2
+ *  at the start of the visit gives nothing, and that test is not
+ *  repeated inside the visit. Then types 1, 2 and 8 share one count,
+ *  one gift per hero per pass to the strictly smallest count, earlier
+ *  index on a tie. A received item counts and is not on the give-list.
+ *  The carrier changes. A slot that held the id becomes 0 and is not
+ *  slid; the receiver's first 0 slot takes it when the giver had the
+ *  slot. No dice. Not called from aiTurn. Not a move. */
+export function aiHeroHandover(s: GameState, heroes: number[]): void {
+  if (heroes.length < 2) return;
+  const nh = Math.min(heroes.length, 8);
+  const lists: number[][] = [];
+  const bat: number[] = [];
+  const c5: number[] = [];
+  const c6: number[] = [];
+  const c7: number[] = [];
+  const nItems = Math.min(s.items.length, 22);
+  for (let i = 0; i < nh; i++) {
+    const row = Array<number>(22).fill(-1);
+    let n = 0;
+    let b = 0, f = 0, m = 0, g = 0;
+    for (let id = 1; id <= nItems; id++) {
+      const r = s.items[id - 1];
+      if (!r || r.status !== ITEM_ST_CARRIED || r.carrier !== heroes[i]) continue;
+      row[n++] = id;
+      if (r.type === 1 || r.type === 2 || r.type === 8) b++;
+      else if (r.type === 5) f++;
+      else if (r.type === 6) m++;
+      else if (r.type === 7) g++;
+    }
+    lists.push(row);
+    bat.push(b); c5.push(f); c6.push(m); c7.push(g);
+  }
+  const moveId = (from: number, to: number, id: number): void => {
+    const it = s.items[id - 1];
+    if (it) it.carrier = heroes[to]!;
+    const giver = s.armies[heroes[from]!];
+    if (!giver) return;
+    const k = giver.items.indexOf(id);
+    if (k < 0) return;
+    giver.items[k] = 0;
+    const recv = s.armies[heroes[to]!];
+    if (!recv) return;
+    const slot = recv.items.indexOf(0);
+    if (slot >= 0) recv.items[slot] = id;
+  };
+  const kind = (cnt: number[], type: number): void => {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let i = 0; i < nh; i++) {
+        if (cnt[i]! < 2) continue;
+        for (let j = 0; j < nh; j++) {
+          if (j === i || cnt[j] !== 0) continue;
+          const row = lists[i]!;
+          for (let k = 0; k < 22; k++) {
+            const id = row[k]!;
+            if (id <= 0) continue;
+            const r = s.items[id - 1];
+            if (!r || r.type !== type) continue;
+            moveId(i, j, id);
+            row[k] = -1;
+            cnt[i]!--;
+            cnt[j]!++;
+            changed = true;
+            break;
+          }
+        }
+      }
+    }
+  };
+  kind(c6, 6);
+  kind(c5, 5);
+  kind(c7, 7);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < nh; i++) {
+      if (bat[i] === 0) continue;
+      let m = -1;
+      let c = bat[i]!;
+      for (let j = 0; j < nh; j++) {
+        if (j !== i && bat[j]! < c) { m = j; c = bat[j]!; }
+      }
+      if (m === -1) continue;
+      const row = lists[i]!;
+      for (let k = 0; k < 22; k++) {
+        const id = row[k]!;
+        if (id <= 0) continue;
+        const r = s.items[id - 1];
+        if (!r) continue;
+        const ty = r.type;
+        if (ty !== 1 && ty !== 2 && ty !== 8) continue;
+        moveId(i, m, id);
+        row[k] = -1;
+        bat[i]!--;
+        bat[m]!++;
+        changed = true;
+        break;
+      }
+    }
+  }
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
