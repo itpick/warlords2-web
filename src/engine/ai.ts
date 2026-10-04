@@ -1228,6 +1228,77 @@ export function aiGarrisonSort(
   return { kept: fastPicked < g ? fastPicked : g, order };
 }
 
+
+/** main.c AIGarrison (FUN_10010b30), the collect only. Walks records from
+ *  the last index down and stops before index 100. A record outside the
+ *  city's 2x2, a lead slot of 0xFF, or another owner is skipped. A
+ *  stranger is not disbanded. unitCount is an unsigned byte, added before
+ *  any overflow disband. A type-1 order aimed at this city loses type and
+ *  target and nothing else. The first 32 slots are the list. A later slot
+ *  is disbanded and the index is retried, so a unit that slides down is
+ *  counted too. The record stays. cflags bit 2 is set, bits 0x30 are
+ *  cleared, and the hero and spec bits follow the counts. No pickup, no
+ *  handover, no dice. Not called from aiTurn. Not a move. */
+export function aiGarrisonList(
+  s: GameState, w: World, p: number, ci: number,
+): {
+  ok: boolean;
+  list: { rec: number; slot: number }[];
+  ordered: number;
+  heroes: number;
+  flyers: number;
+  spec: number;
+  heroRec: number;
+  disbanded: boolean;
+} {
+  const empty = {
+    ok: false, list: [] as { rec: number; slot: number }[],
+    ordered: 0, heroes: 0, flyers: 0, spec: 0, heroRec: -1, disbanded: false,
+  };
+  const limit = Math.min(s.cityCount, 140);
+  if (ci < 0 || ci >= limit) return empty;
+  const city = s.cities[ci];
+  const b = s.ai[p];
+  if (!city || !b) return empty;
+  const cx = city.x, cy = city.y;
+  b.cflags[ci] = (b.cflags[ci] ?? 0) | 4;
+  b.unitCount[ci] = 0;
+  const list: { rec: number; slot: number }[] = [];
+  let ordered = 0, heroes = 0, flyers = 0, spec = 0, heroRec = -1;
+  let disbanded = false;
+  const n = Math.min(s.armies.length, 100);
+  for (let i = n - 1; i >= 0; i--) {
+    const a = s.armies[i];
+    if (!a) continue;
+    if (a.x < cx || a.x > cx + 1 || a.y < cy || a.y > cy + 1) continue;
+    if ((a.types[0] ?? 0xff) === 0xff) continue;
+    if (a.owner !== p) continue;
+    const units = aiRecUnits(a);
+    b.unitCount[ci] = ((b.unitCount[ci] ?? 0) + units) & 0xff;
+    const o = s.aiOrders[i];
+    if (o && o.type === 1 && o.target === ci) { o.type = 0; o.target = 0; }
+    if (o && o.type !== 0) ordered += units;
+    for (let k = 0; k < 4; k++) {
+      const t = a.types[k] ?? 0xff;
+      if (t === 0xff) continue;
+      if (t === 0x1c) { heroes++; heroRec = i; }
+      if (aiTypeFlag(w, t, 0) !== 0) flyers++;
+      if (aiTypeFlag(w, t, 4) !== 0) spec++;
+      if (list.length < 32) list.push({ rec: i, slot: k });
+      else {
+        aiDisbandUnit(s, w, i, k);
+        disbanded = true;
+        k--;
+      }
+    }
+  }
+  let flags = (b.cflags[ci] ?? 0) & ~0x30;
+  if (heroes !== 0) flags |= 0x20;
+  if (spec !== 0) flags |= 0x10;
+  b.cflags[ci] = flags;
+  return { ok: true, list, ordered, heroes, flyers, spec, heroRec, disbanded };
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);

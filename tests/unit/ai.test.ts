@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonList, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -2019,6 +2019,215 @@ test('sorting a garrison does not move it', () => {
   expect(b.turnsOwned[0]).toBe(9);
   expect(b.fronts[3]!.flags).toBe(0x20);
   expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('listing a city does not move its units', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const homeMp = t.armies[mine]!.mp;
+  const calls = t.rngCalls;
+  const b = t.ai[1]!;
+  const cityAt = (n: number) => {
+    let k = -1;
+    for (let i = 0; i < t.cityCount && n >= 0; i++) {
+      if (t.cities[i]!.sType >= 2) continue;
+      if (n-- === 0) k = i;
+    }
+    return k;
+  };
+  const ci = cityAt(0), other = cityAt(1);
+  expect(ci).toBeGreaterThanOrEqual(0);
+  expect(other).toBeGreaterThan(ci);
+  const before = { cOther: b.cflags[other], uOther: b.unitCount[other] };
+  expect(aiGarrisonList(t, w, 1, -1).ok).toBe(false);
+  expect(aiGarrisonList(t, w, 1, t.cityCount).ok).toBe(false);
+  expect(aiGarrisonList(t, w, 8, ci).ok).toBe(false);
+  expect(b.cflags[ci]).toBe(0);
+  const c = t.cities[ci]!;
+  const cx = c.x, cy = c.y;
+  for (const a of t.armies) {
+    if (a.x >= cx && a.x <= cx + 1 && a.y >= cy && a.y <= cy + 1) a.x = cx + 5;
+  }
+  const spot = (x: number, y: number, types: number[], owner = 1) => {
+    const a = structuredClone(t.armies[mine]!);
+    a.x = x; a.y = y; a.owner = owner; a.mp = 11;
+    a.types = [types[0] ?? 0xff, types[1] ?? 0xff, types[2] ?? 0xff, types[3] ?? 0xff];
+    a.strength = [1, 1, 1, 1];
+    a.baseMove = [10, 10, 10, 10];
+    a.items = [0, 0, 0, 0];
+    return a;
+  };
+  t.armies[mine]!.x = cx + 5; t.armies[mine]!.y = cy;
+  t.armies.push(
+    spot(cx + 2, cy, [2]),                 // outside, even with an order at this city
+    spot(cx, cy, [2], 0),                  // a stranger stays
+    spot(cx, cy, [0xff, 2]),               // an empty lead skips the filled slot
+    spot(cx + 1, cy, [19]),                // Archon: flies and flag 4
+    spot(cx, cy + 1, [0x1c]),              // the lower hero
+    spot(cx + 1, cy + 1, [2, 10]),         // type 1 at this city is cleared
+    spot(cx, cy, [0x1c, 2]),               // the higher hero
+    spot(cx + 1, cy + 1, [8, 23]),         // Pegasi, then a Wizard
+  );
+  syncAIOrders(t);
+  const base = t.armies.length - 8;
+  t.aiOrders[base]!.type = 1; t.aiOrders[base]!.target = ci; t.aiOrders[base]!.flags = 3;
+  t.aiOrders[base + 3]!.type = 1; t.aiOrders[base + 3]!.target = other; t.aiOrders[base + 3]!.destX = 4;
+  t.aiOrders[base + 4]!.type = 2; t.aiOrders[base + 4]!.flags = 0x20; t.aiOrders[base + 4]!.destX = 3; t.aiOrders[base + 4]!.destY = 4;
+  t.aiOrders[base + 5]!.type = 1; t.aiOrders[base + 5]!.target = ci; t.aiOrders[base + 5]!.flags = 7; t.aiOrders[base + 5]!.destX = 1;
+  b.cflags[ci] = 0x01;
+  b.role[ci] = 5; b.turnsOwned[ci] = 4; b.poolCount[ci] = 6;
+  const listed = aiGarrisonList(t, w, 1, ci);
+  expect(listed.ok).toBe(true);
+  expect(listed.list).toEqual([
+    { rec: base + 7, slot: 0 }, { rec: base + 7, slot: 1 },
+    { rec: base + 6, slot: 0 }, { rec: base + 6, slot: 1 },
+    { rec: base + 5, slot: 0 }, { rec: base + 5, slot: 1 },
+    { rec: base + 4, slot: 0 },
+    { rec: base + 3, slot: 0 },
+  ]);
+  expect(listed.ordered).toBe(2);                         // the hero's type 2 and the Archon; the cleared order adds 0
+  expect(listed.heroes).toBe(2);
+  expect(listed.flyers).toBe(2);
+  expect(listed.spec).toBe(2);
+  expect(listed.heroRec).toBe(base + 4);                  // the lower index wins
+  expect(listed.disbanded).toBe(false);
+  expect(b.unitCount[ci]).toBe(8);
+  expect(b.cflags[ci]).toBe(0x35);                        // bit 2, the hero bit, and the spec bit
+  expect(t.aiOrders[base]!.type).toBe(1);                 // outside the square: not cleared
+  expect(t.aiOrders[base]!.target).toBe(ci);
+  expect(t.aiOrders[base + 3]!.type).toBe(1);
+  expect(t.aiOrders[base + 3]!.destX).toBe(4);
+  expect(t.aiOrders[base + 4]!.type).toBe(2);
+  expect(t.aiOrders[base + 4]!.flags).toBe(0x20);
+  expect(t.aiOrders[base + 5]!.type).toBe(0);
+  expect(t.aiOrders[base + 5]!.target).toBe(0);
+  expect(t.aiOrders[base + 5]!.flags).toBe(7);
+  expect(t.aiOrders[base + 5]!.destX).toBe(1);
+  expect(t.armies[base + 1]!.owner).toBe(0);              // the stranger is not disbanded
+  expect(t.armies[base + 1]!.types[0]).toBe(2);
+  expect(t.armies[base + 2]!.types).toEqual([0xff, 2, 0xff, 0xff]);
+  expect(t.armies[base + 7]!.x).toBe(cx + 1);
+  expect(t.armies[base + 7]!.mp).toBe(11);
+  expect(t.armies[mine]!.x).toBe(cx + 5);
+  expect(t.armies[mine]!.mp).toBe(homeMp);
+  expect(b.role[ci]).toBe(5);
+  expect(b.turnsOwned[ci]).toBe(4);
+  expect(b.poolCount[ci]).toBe(6);
+  expect(b.cflags[other]).toBe(before.cOther);
+  expect(b.unitCount[other]).toBe(before.uOther);
+
+  const bare = cityAt(2);
+  expect(bare).toBeGreaterThan(other);
+  const bc = t.cities[bare]!;
+  for (const a of t.armies) { if (a.x >= bc.x && a.x <= bc.x + 1 && a.y >= bc.y && a.y <= bc.y + 1) { a.x = bc.x + 3; } }
+  b.cflags[bare] = 0x30;                                  // stale hero and spec bits
+  const none = aiGarrisonList(t, w, 1, bare);
+  expect(none.ok).toBe(true);
+  expect(none.list).toEqual([]);
+  expect(none.heroes).toBe(0);
+  expect(none.heroRec).toBe(-1);
+  expect(b.unitCount[bare]).toBe(0);
+  expect(b.cflags[bare]).toBe(0x04);                      // bit 2 only
+
+  const over = cityAt(3);
+  const oc = t.cities[over]!;
+  for (const a of t.armies) { if (a.x >= oc.x && a.x <= oc.x + 1 && a.y >= oc.y && a.y <= oc.y + 1) a.x = oc.x + 3; }
+  const doom = spot(oc.x, oc.y, [2, 0x1c]);
+  doom.items = [1, 0, 0, 0];
+  t.armies.push(doom);
+  for (let n = 0; n < 8; n++) t.armies.push(spot(oc.x, oc.y, [2, 2, 2, 2]));
+  syncAIOrders(t);
+  const doomAt = t.armies.length - 9;
+  t.aiOrders[doomAt]!.type = 3; t.aiOrders[doomAt]!.flags = 9;
+  const it = t.items[0]!;
+  it.status = 3; it.carrier = doomAt; it.x = 0; it.y = 0;
+  const nBefore = t.armies.length;
+  const overflow = aiGarrisonList(t, w, 1, over);
+  expect(overflow.list).toHaveLength(32);
+  expect(overflow.list[0]).toEqual({ rec: nBefore - 1, slot: 0 });
+  expect(overflow.list.every(u => u.rec !== doomAt)).toBe(true);
+  expect(overflow.ordered).toBe(2);                       // counted before the disband
+  expect(overflow.heroes).toBe(1);                        // the slid hero is seen, then disbanded
+  expect(overflow.heroRec).toBe(doomAt);
+  expect(overflow.disbanded).toBe(true);
+  expect(b.unitCount[over]).toBe(34);
+  expect(b.cflags[over]! & 0x20).not.toBe(0);
+  expect(t.armies[doomAt]!.types[0]).toBe(0xff);          // emptied, and not removed
+  expect(t.armies[doomAt]!.x).toBe(oc.x);
+  expect(t.armies[doomAt]!.mp).toBe(11);
+  expect(t.armies[doomAt]!.items).toEqual([0, 0, 0, 0]);
+  expect(it.status).toBe(1);
+  expect(it.x).toBe(oc.x);
+  expect(it.y).toBe(oc.y);
+  expect(it.carrier).toBe(-1);
+  expect(t.aiOrders[doomAt]!.type).toBe(3);               // the order word stays
+  expect(t.armies.length).toBe(nBefore);
+  expect(t.armies[nBefore - 1]!.x).toBe(oc.x);
+
+  const wrap = structuredClone(s);
+  syncAIOrders(wrap);
+  const wb = wrap.ai[1]!;
+  const wci = wrap.cities.findIndex((c, i) => i < wrap.cityCount && c.sType < 2);
+  const wc = wrap.cities[wci]!;
+  const kept = structuredClone(wrap.armies[mine]!);
+  kept.x = wc.x + 4; kept.y = wc.y; kept.mp = 11;
+  wrap.armies = [kept];
+  wrap.aiOrders = [];
+  const quad = structuredClone(kept);
+  quad.x = wc.x; quad.y = wc.y; quad.owner = 1; quad.mp = 11;
+  quad.types = [2, 2, 2, 2];
+  quad.strength = [1, 1, 1, 1];
+  quad.baseMove = [10, 10, 10, 10];
+  quad.items = [0, 0, 0, 0];
+  for (let n = 0; n < 64; n++) wrap.armies.push(structuredClone(quad));
+  syncAIOrders(wrap);
+  const wrapped = aiGarrisonList(wrap, w, 1, wci);
+  expect(wrapped.list).toHaveLength(32);
+  expect(wrapped.list[0]).toEqual({ rec: 64, slot: 0 });
+  expect(wrapped.list[31]).toEqual({ rec: 57, slot: 3 });
+  expect(wb.unitCount[wci]).toBe(0);                      // 256 as an unsigned byte
+  expect(wrapped.disbanded).toBe(true);
+  expect(wrapped.heroes).toBe(0);
+  expect(wrap.armies[56]!.types[0]).toBe(0xff);
+  expect(wrap.armies[56]!.x).toBe(wc.x);                  // emptied, not moved, not removed
+  expect(wrap.armies.length).toBe(65);
+  expect(wrap.armies[0]!.x).toBe(wc.x + 4);
+
+  const cap = structuredClone(s);
+  syncAIOrders(cap);
+  const cb = cap.ai[1]!;
+  const capMine = cap.armies[mine]!;
+  const capCity = cap.cities[ci]!;
+  while (cap.armies.length < 100) {
+    const a = structuredClone(capMine);
+    a.x = capCity.x + 5; a.y = capCity.y; a.owner = 1;
+    cap.armies.push(a);
+  }
+  const past = structuredClone(capMine);
+  past.x = capCity.x; past.y = capCity.y; past.owner = 1;
+  past.types = [2, 0xff, 0xff, 0xff];
+  cap.armies.push(past);
+  syncAIOrders(cap);
+  for (const a of cap.armies) {
+    if (a === past) continue;
+    if (a.x >= capCity.x && a.x <= capCity.x + 1 && a.y >= capCity.y && a.y <= capCity.y + 1) a.x = capCity.x + 5;
+  }
+  cb.cflags[ci] = 0;
+  const ignored = aiGarrisonList(cap, w, 1, ci);
+  expect(cap.armies.length).toBe(101);
+  expect(ignored.list).toEqual([]);
+  expect(cb.unitCount[ci]).toBe(0);                       // index 100 is past the table
+  expect(past.types[0]).toBe(2);
+  expect(past.x).toBe(capCity.x);
+  expect(cb.cflags[ci]).toBe(0x04);
+
+  expect(t.rngCalls).toBe(calls);
+  expect(wrap.rngCalls).toBe(s.rngCalls);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
 });
