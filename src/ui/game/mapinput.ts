@@ -250,8 +250,9 @@ export class MapInput {
   }
 
   /** PPC FUN_1008330c's keys, with a stack selected: steps; S / 5 and Space centre on the stack
-   *  (FUN_1003fe04); Backspace / Delete Cancel Path; Tab Leave Group (0x57E). Return / Enter end
-   *  the turn with or without a selection. */
+   *  (FUN_1003fe04); Backspace / Delete Cancel Path; Escape cancels a pending path (0x57C) or
+   *  else Deselect (0x580, main.c key 0x1B); Tab Leave Group (0x57E). Return / Enter end the
+   *  turn with or without a selection. */
   key(e: KeyEv): boolean {
     if (!this.live()) return false;
     const c = this.ctl;
@@ -272,6 +273,8 @@ export class MapInput {
       return true;
     }
     if (k === 'Backspace' || k === 'Delete') { c.command(0x057c); return true; }
+    // main.c key 0x1B: order length (army+0x32) cancels the path; otherwise the stack is deselected
+    if (k === 'Escape') { c.command(c.state.armies[lead]!.orders !== 0 ? 0x057c : 0x0580); return true; }
     return false;
   }
 }

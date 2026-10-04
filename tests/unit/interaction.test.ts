@@ -312,6 +312,17 @@ describe('keys', () => {
     g.key('Tab');
     expect(g.ctl.state.armies[lead]!.fortify & 0x40).toBe(0x40);
   });
+  test('Escape cancels a pending path and keeps the selection; with none it deselects', () => {
+    const g = selected();
+    const lead = g.ctl.selection!.lead;
+    g.click(...at(g.ctl, 86, 14), { command: true });
+    expect(g.ctl.state.armies[lead]!.orders).not.toBe(0);
+    g.key('Escape');
+    expect(g.ctl.state.armies[lead]).toMatchObject({ orders: 0, dest: { x: -1, y: -1 } });
+    expect(g.ctl.selection?.lead).toBe(lead);
+    g.key('Escape');
+    expect(g.ctl.selection).toBe(null);
+  });
   test('Return asks for End Turn', () => {
     const g = selected();
     let ended = 0;
