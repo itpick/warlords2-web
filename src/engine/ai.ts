@@ -37,8 +37,12 @@
 // site is hard, then replaced by 2*turn when this side is passive.
 // A turn below 2 counts as 1. Hidden Map uses the 3x3 explored rule.
 // The corner must be terrain 11. Kind 1 ignores map bit 0x40; any
-// other kind needs that bit clear. None of them moves a record, and
-// none is called from aiTurn. AINearestCity is not AICityAt.
+// other kind needs that bit clear. An invalid ruin order (type 3,
+// and AIRuinValid false) clears that type on this side's records on
+// the hero's tile: type 0, target bits 0-6, destination -1. Bit 7 of
+// the target stays. A valid ruin is not cleared and is not sent.
+// None of them moves a record, and none is called from aiTurn.
+// AINearestCity is not AICityAt.
 import type { World } from '../data/world';
 import type { GameEvent } from './commands';
 import { fogBit } from './fog';
@@ -1735,6 +1739,33 @@ export function aiRuinValid(s: GameState, w: World, me: number, si: number, hero
   if (terrainAt(s, w, x, y) !== 11) return false;
   if (site.site.kind === 1) return true;
   return (s.tileFlags[y * MAP_W + x]! & 0x40) === 0;
+}
+
+
+/** PPC FUN_100164e4's type-3 clear, not the send. A missing hero, a
+ *  missing order word, or a type other than 3 writes nothing. A type
+ *  of 3 that aiRuinValid accepts also writes nothing: FUN_10015554
+ *  stays out. Otherwise records below index 100, from the top down,
+ *  whose owner byte is me, whose tile is the hero's, and whose type
+ *  is 3, lose the type and target bits 0-6. Target bit 7 stays.
+ *  Both destination fields become -1. Front, flags, group, and home
+ *  stay. The target passed to aiRuinValid is bits 0-6. Writes no
+ *  other field. No dice. Not called from aiTurn. Not a move. */
+export function aiDropInvalidRuin(s: GameState, w: World, me: number, heroRec: number): void {
+  const hero = heroRec >= 0 && heroRec < s.armies.length ? s.armies[heroRec] : undefined;
+  const ho = hero ? s.aiOrders[heroRec] : undefined;
+  if (!hero || !ho || ho.type !== 3) return;
+  if (aiRuinValid(s, w, me, ho.target & 0x7f, heroRec)) return;
+  const n = Math.min(s.armies.length, 100);
+  for (let i = n - 1; i >= 0; i--) {
+    const a = s.armies[i];
+    const o = s.aiOrders[i];
+    if (!a || !o || a.owner !== me || a.x !== hero.x || a.y !== hero.y || o.type !== 3) continue;
+    o.type = 0;
+    o.target &= 0x80;
+    o.destX = -1;
+    o.destY = -1;
+  }
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

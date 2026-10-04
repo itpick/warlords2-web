@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiDropInvalidRuin, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -3463,6 +3463,101 @@ test('a ruin the hero may go for does not move', () => {
   expect(site.site.hard).toBe(1);
   expect(block.passive).toBe(1);
   expect(t.tileFlags[ti]! & 0x40).toBe(0);
+  expect(t.rng).toBe(1);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('an invalid ruin order does not move', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const calls = t.rngCalls;
+  t.rng = 1;
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const hero = t.armies[mine]!;
+  const homeX = hero.x, homeY = hero.y, homeMp = hero.mp;
+  const spot = (owner: number, x: number, y: number) => {
+    const a = structuredClone(hero);
+    a.owner = owner; a.x = x; a.y = y;
+    return a;
+  };
+  const base = t.armies.length;
+  t.armies.push(spot(1, homeX, homeY), spot(2, homeX, homeY), spot(1, homeX + 3, homeY), spot(1, homeX, homeY));
+  const own = base, stranger = base + 1, away = base + 2, cityOrder = base + 3;
+  syncAIOrders(t);
+
+  const stamp = (rec: number, type: number, target: number) => {
+    const o = t.aiOrders[rec]!;
+    o.type = type; o.target = target; o.destX = 5; o.destY = 6;
+    o.front = 2; o.flags = 0x80; o.group = 4; o.home = 9;
+  };
+  stamp(mine, 3, 0xff);
+  stamp(own, 3, 0x3f);
+  stamp(stranger, 3, 0x7f);
+  stamp(away, 3, 0x11);
+  stamp(cityOrder, 1, 0x7f);
+
+  while (t.armies.length < 100) t.armies.push(spot(1, 0, 0));
+  t.armies.push(spot(1, homeX, homeY));
+  const past = 100;
+  syncAIOrders(t);
+  expect(t.aiOrders).toHaveLength(100);
+  t.aiOrders.push({ type: 3, target: 0x7f, front: 2, home: 9, group: 4, flags: 0x80, destX: 5, destY: 6 });
+
+  aiDropInvalidRuin(t, w, 1, mine);
+
+  expect(t.aiOrders[mine]!.type).toBe(0);
+  expect(t.aiOrders[mine]!.target).toBe(0x80);
+  expect(t.aiOrders[mine]!.destX).toBe(-1);
+  expect(t.aiOrders[mine]!.destY).toBe(-1);
+  expect(t.aiOrders[mine]!.front).toBe(2);
+  expect(t.aiOrders[mine]!.flags).toBe(0x80);
+  expect(t.aiOrders[mine]!.group).toBe(4);
+  expect(t.aiOrders[mine]!.home).toBe(9);
+  expect(t.aiOrders[own]!.type).toBe(0);
+  expect(t.aiOrders[own]!.target).toBe(0);
+  expect(t.aiOrders[own]!.destX).toBe(-1);
+  expect(t.aiOrders[stranger]!.type).toBe(3);
+  expect(t.aiOrders[stranger]!.target).toBe(0x7f);
+  expect(t.aiOrders[stranger]!.destX).toBe(5);
+  expect(t.aiOrders[away]!.type).toBe(3);
+  expect(t.aiOrders[away]!.target).toBe(0x11);
+  expect(t.aiOrders[cityOrder]!.type).toBe(1);
+  expect(t.aiOrders[cityOrder]!.target).toBe(0x7f);
+  expect(t.aiOrders[cityOrder]!.destX).toBe(5);
+  expect(t.aiOrders[past]!.type).toBe(3);
+  expect(t.aiOrders[past]!.target).toBe(0x7f);
+  expect(t.aiOrders[past]!.destX).toBe(5);
+
+  const si = t.cities.findIndex(c => c.sType >= 2);
+  expect(si).toBeGreaterThanOrEqual(0);
+  expect(si).toBeLessThan(128);
+  const site = t.cities[si]!;
+  const sx = 30, sy = 40;
+  site.x = sx; site.y = sy;
+  site.site.kind = 2; site.site.hard = 0;
+  let ruinTile = -1;
+  for (let i = 0; i < 256; i++) if (w.scenario.scn[0x710 + i] === 11) { ruinTile = i; break; }
+  expect(ruinTile).toBeGreaterThanOrEqual(0);
+  t.tiles[sy * MAP_W + sx] = ruinTile;
+  t.tileFlags[sy * MAP_W + sx] = (t.tileFlags[sy * MAP_W + sx] ?? 0) & ~0x40;
+  t.turn = 1;
+  t.options.hiddenMap = false;
+  t.ai[1]!.passive = 0;
+  hero.x = sx; hero.y = sy;
+  stamp(mine, 3, si);
+  aiDropInvalidRuin(t, w, 1, mine);
+  expect(t.aiOrders[mine]!.type).toBe(3);
+  expect(t.aiOrders[mine]!.target).toBe(si);
+  expect(t.aiOrders[mine]!.destX).toBe(5);
+  expect(t.aiOrders[mine]!.destY).toBe(6);
+
+  expect(hero.x).toBe(sx);
+  expect(hero.y).toBe(sy);
+  expect(hero.mp).toBe(homeMp);
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
