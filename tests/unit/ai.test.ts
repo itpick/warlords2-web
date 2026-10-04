@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -1396,4 +1396,63 @@ test('an order destination is the city corner and type 4 writes nothing', () => 
   a.x = homeX; a.y = homeY;
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+test('setting orders groups more than one unit and does not move the stack', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const owned = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 1 && c.sType < 2 && terrainAt(t, w, c.x, c.y) === 10);
+  expect(owned).toBeGreaterThanOrEqual(0);
+  const a = t.armies[mine]!;
+  const o = t.aiOrders[mine]!;
+  const homeX = a.x, homeY = a.y, mp = a.mp;
+  for (const ord of t.aiOrders) ord.group = 0;
+  o.front = 3; o.home = 0xff; o.flags = 0x2a0; o.destX = 9; o.destY = 8;   // done | continue | released
+  a.types = [1, 2, 0xff, 0xff];
+  const calls = t.rngCalls;
+  aiSetOrders(t, 1, [], 1, owned, 0);
+  expect(o.type).toBe(0);                            // an empty list writes nothing
+  expect(o.group).toBe(0);
+  aiSetOrders(t, 1, [mine], 1, owned, 0x100);
+  expect(o.type).toBe(1);
+  expect(o.target).toBe(owned & 0xff);
+  expect(o.group).toBe(1);                           // two units share a new id
+  expect(o.front).toBe(3);
+  expect(o.home).toBe(0xff);
+  expect(o.flags).toBe(0x300);                       // continue and released cleared, expedition kept, done kept
+  expect(o.destX).toBe(t.cities[owned]!.x + 1);
+  expect(o.destY).toBe(t.cities[owned]!.y + 1);
+  expect(a.x).toBe(homeX);
+  expect(a.y).toBe(homeY);
+  expect(a.mp).toBe(mp);
+  a.types = [1, 0xff, 0xff, 0xff];
+  o.group = 4;
+  aiSetOrders(t, 1, [mine], 4, owned, 0);
+  expect(o.group).toBe(0);                           // one unit is not a group
+  expect(o.type).toBe(4);
+  expect(o.destX).toBe(t.cities[owned]!.x + 1);     // type 4 keeps the destination
+  expect(o.destY).toBe(t.cities[owned]!.y + 1);
+  const extra = structuredClone(a);
+  extra.types = [1, 0xff, 0xff, 0xff];
+  extra.x = homeX; extra.y = homeY; extra.owner = 1;
+  t.armies.push(extra);
+  syncAIOrders(t);
+  const hi = t.armies.length - 1;
+  for (const ord of t.aiOrders) ord.group = 0;
+  t.aiOrders[hi]!.front = 1;
+  aiSetOrders(t, 1, [hi, mine], 0x101, owned, 0);
+  expect(t.aiOrders[hi]!.group).toBe(1);
+  expect(o.group).toBe(1);                           // both records, one id
+  expect(o.type).toBe(1);                            // low byte
+  expect(t.aiOrders[hi]!.type).toBe(1);
+  expect(t.aiOrders[hi]!.front).toBe(1);
+  expect(t.armies[hi]!.x).toBe(homeX);
+  expect(a.x).toBe(homeX);
+  expect(t.rngCalls).toBe(calls);
+  const played = apply(s, { type: 'endTurn' }, w).state;
+  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.aiOrders[mine]?.group ?? 0).toBe(0);
 });

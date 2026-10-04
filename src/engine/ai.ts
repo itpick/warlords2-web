@@ -887,6 +887,35 @@ export function aiOrderDest(s: GameState, p: number, rec: number, type: number, 
   o.destY = dy;
 }
 
+/** main.c AISetOrders (FUN_1001e160). Writes type, target, group, dest,
+ *  and flags. An empty list writes nothing. One filled slot across the
+ *  records, or none, stores group 0. More than one takes one aiNewGroup
+ *  id, read before any order is written, and every record gets that id.
+ *  Type and target are stored as low bytes, then aiOrderDest runs, so a
+ *  type of 4 keeps its destination. Bits 0x80 (continue) and 0x20
+ *  (released) are cleared, then flags is ORed in. A missing order word
+ *  is not created. Front, home, coordinates, and MP stay. No dice.
+ *  Not called from aiTurn. Not AIClearOrders, AIRetarget, or AIMoveStack. */
+export function aiSetOrders(s: GameState, p: number, recs: number[], type: number, target: number, flags: number): void {
+  if (recs.length === 0) return;
+  let units = 0;
+  for (const r of recs) {
+    const a = s.armies[r];
+    if (a) units += aiRecUnits(a);
+  }
+  const group = units > 1 ? aiNewGroup(s, p) : 0;
+  for (const r of recs) {
+    const o = s.aiOrders[r];
+    if (!o) continue;
+    o.type = type & 0xff;
+    o.target = target & 0xff;
+    o.group = group;
+    aiOrderDest(s, p, r, type, target);
+    o.flags &= ~(0x80 | 0x20);
+    o.flags |= flags;
+  }
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
