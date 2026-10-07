@@ -39,7 +39,9 @@ test('clicks land at scale 2 (2200×1600 viewport)', async ({ page }) => {
   await page.waitForFunction(() => (window as any).__wl?.screen === 'picker');
   const box = (await page.locator('#screen').boundingBox())!;
   const s = box.width / 1024;
-  expect(s).toBe(2);
+  // fractional scale (the screen fits the window); just needs to be a sane enlarge
+  expect(s).toBeGreaterThan(1.9);
+  expect(s).toBeLessThan(2.3);
   // Tutoria (the default) opens the tutorial briefing in the original, not Game Setup: first
   // click the Erythea Campaign row (row 1 of the list at (16,111), 18px rows) to select it.
   await page.mouse.click(box.x + (271 + 80) * s, box.y + (213 + 111 + 18 + 9) * s);

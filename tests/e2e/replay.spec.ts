@@ -134,6 +134,11 @@ async function replay(page: Page, script: string, shots: Record<string, [string,
         masks.push(...hillMask(world, 277, 170));                                            // the hero window's overview
       }
       if (st.shot.endsWith('city')) masks.push(...hillMask(world, 269, 170));               // the city window's overview
+      if (st.shot === 'battle.victory') {
+        // the result text names Sir Roger where the original names Sir Gregor
+        // (tests/golden/README.md, turn-3 battle shots) — mask the two name lines
+        masks.push(rect(340, 246, 680, 274));
+      }
       const ours = await canvas(page);
       const d = diffFraction(ours, gold, rect(0, 0, 1024, 768), masks);
       if (process.env.DUMP) { console.log(`${script} ${st.shot}: ${(d * 100).toFixed(4)}%`); dump(`${script}-${st.shot}`, ours, gold, masks); }
