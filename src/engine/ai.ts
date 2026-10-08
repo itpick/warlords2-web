@@ -1936,13 +1936,14 @@ export function aiIdealGarrison(s: GameState, w: World, p: number, ci: number): 
  *  slot (FUN_1000fc38; the PPC's records are one unit, so main.c's
  *  translation passes out[worst].slot) and only that entry is marked -1.
  *  A sibling entry of the same record re-reads its slot after the slide;
- *  one the slide emptied reads 0xFF — flags 0, stats 0 — scores 0 plus the
- *  die, wins, and its disband no-ops while removed still counts. The loop
- *  ends when the total (never re-read) is at most the ideal plus the
- *  removed — the PPC's iVar13 <= iVar3 + iVar12, so the disband stops once
- *  the live count is down to the ideal — or nothing scored. No compact, no
- *  move of a live record, and no roll anywhere else (End Turn's 29 stays
- *  when the caller's sites stay). Not called from aiTurn. */
+ *  one the slide emptied reads 0xFF — AITypeFlag 0 and UnitStatLE 0, so it
+ *  skips the strength gate and scores just the die — and can win a pass.
+ *  The break test (the total, never re-read, at most the ideal plus the
+ *  removed — the PPC's iVar13 <= iVar3 + iVar12) runs after the scan and
+ *  before the disband, so the final pass's winning die can roll for
+ *  nothing. No compact, no move of a live record, and no roll anywhere
+ *  else (End Turn's 29 stays when the caller's sites stay). Not called
+ *  from aiTurn. */
 export function aiGarrisonSurplus(
   s: GameState, w: World, p: number, ci: number,
   out: { rec: number; slot: number }[],
@@ -1984,13 +1985,11 @@ export function aiGarrisonSurplus(
         const a = s.armies[u.rec];
         if (!a) continue;
         const t = a.types[u.slot] ?? 0xff;                     // a slide-emptied slot reads 0xFF
-        const type = t === 0xff ? 0 : t;                       // the PPC's flags and stats read of an empty record
-        if (type === 0x1c || aiTypeFlag(w, type, 4) !== 0) continue;
+        if (t !== 0xff && (t === 0x1c || aiTypeFlag(w, t, 4) !== 0)) continue;
         const str = a.strength[u.slot] ?? 0;                   // the PPC's +8 of the entry's slot
-        if (!poor && str >= 4) continue;
+        if (!poor && t !== 0xff && str >= 4) continue;
         let sc = str;
-        const st = type !== 0 ? w.units[type]?.stats : undefined;
-        if (type !== 0 && !st) continue;
+        const st = t !== 0xff ? w.units[t]?.stats : undefined; // main.c UnitStatLE(0xFF) is 0: no adjustments
         if (st && st[S.PRICE]! > 399) sc++;
         if (st && st[S.PRICE]! > 799) sc++;
         if (st && st[S.MOVE]! > 11) sc++;

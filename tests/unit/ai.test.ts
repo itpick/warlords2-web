@@ -4037,6 +4037,51 @@ describe('aiGarrisonSurplus (FUN_1001072c)', () => {
     expect(f.out[3]!.rec).toBe(-1);                       // the phantom removal
     expect(f.t.rngCalls - calls).toBe(2);                 // one die per scored slot
   });
+
+  test('a stale entry scores just the die, so it beats a real weak unit', () => {
+    const { w, s } = turn1();
+    const t = structuredClone(s);
+    syncAIOrders(t);
+    const b = t.ai[1]!;
+    const ci = t.cities.findIndex((c, i) => i < t.cityCount && c.sType < 2 && c.owner === 1);
+    expect(ci).toBeGreaterThanOrEqual(0);
+    const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+    expect(mine).toBeGreaterThanOrEqual(0);
+    // record B holds a weak Light Inf at slot 0 and a strong one at slot 1;
+    // record A holds one middling Light Inf. Both stand in the city's 2x2.
+    const mk = (types: number[], strengths: number[]) => {
+      const rec = structuredClone(t.armies[mine]!);
+      rec.x = t.cities[ci]!.x + 1; rec.y = t.cities[ci]!.y; rec.owner = 1; rec.mp = 11;
+      rec.types = [types[0]!, types[1] ?? 0xff, 0xff, 0xff];
+      rec.strength = [strengths[0]!, strengths[1] ?? 0, 0, 0];
+      rec.baseMove = [10, 10, 10, 10];
+      rec.items = [0, 0, 0, 0];
+      t.armies.push(rec);
+      return t.armies.length - 1;
+    };
+    const recA = mk([2], [2]);
+    const recB = mk([2, 2], [1, 9]);
+    syncAIOrders(t);
+    const out = [{ rec: recB, slot: 0 }, { rec: recB, slot: 1 }, { rec: recA, slot: 0 }];
+    b.role[ci] = 4;
+    b.turnsOwned[ci] = 9;
+    const calls = t.rngCalls;
+    aiGarrisonSurplus(t, w, 1, ci, out);
+    // total 3, ideal 2. Pass 1: the scan walks {B,1} (str 9: skipped, no
+    // die), then {A,0} (Light Inf 2 + die 2 = 4), then {B,0} (1 + die 2 =
+    // 3). {B,0} wins, is disbanded, and the strong unit slides into slot 0.
+    // Pass 2 scans {A,0} (2 + die 1 = 3) and the now-stale {B,1}: a stale
+    // entry reads 0xFF — flags 0, stats 0 — and scores just its die (1), so
+    // it wins; the break test runs before the disband, and 3 <= 2 + 1 ends
+    // the loop with that die rolled for nothing. One live unit is gone.
+    expect(out[0]!.rec).toBe(-1);
+    expect(out[1]!.rec).toBe(recB);                       // the pick the break forestalled
+    expect(out[2]!.rec).toBe(recA);
+    expect(t.armies[recA]!.types).toEqual([2, 0xff, 0xff, 0xff]);
+    expect(t.armies[recB]!.types).toEqual([2, 0xff, 0xff, 0xff]);
+    expect(t.armies[recB]!.strength[0]).toBe(9);
+    expect(t.rngCalls - calls).toBe(4);                   // A and B slot 0 in pass 1, A and the stale slot in pass 2
+  });
 });
 
 
