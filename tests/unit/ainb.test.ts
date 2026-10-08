@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { encodeSave, decodeSave } from '../../src/engine/save';
-import { aiCityReachCost, aiFlood, AI_NB, NB_ROWS } from '../../src/engine/aiNb';
+import { aiCityReachCost, aiFlood, aiNeighbourBuild, aiNeighbourEnsure, aiNeighbours, aiNeutralNeighbours, AI_NB, NB_ROWS } from '../../src/engine/aiNb';
 import { buildFlagGrid, PMODE_GROUND } from '../../src/engine/move';
 import { terrainAt } from '../../src/engine/terrain';
 import { turn1 } from '../util/game';
@@ -94,3 +94,128 @@ describe('the flood (FUN_100448e4)', () => {
     expect(f0[sy * 112 + sx - 2]).toBe(-1);
   });
 });
+
+describe('aiNeighbourBuild (FUN_1001d66c / FUN_1001d27c)', () => {
+  test('building rolls nothing and marks nbValid', () => {
+    const { w, s } = turn1();
+    const calls = s.rngCalls;
+    aiNeighbourEnsure(s, w);
+    expect(s.nbValid).toBe(true);
+    expect(s.rngCalls).toBe(calls);
+  });
+
+  test('every listed neighbour is a real city within the big flood radius', () => {
+    const { w, s } = turn1();
+    aiNeighbourEnsure(s, w);
+    const n = Math.min(s.cityCount, NB_ROWS);
+    let filled = 0;
+    for (let ci = 0; ci < n; ci++) {
+      const c = s.cities[ci]!;
+      if (c.sType >= 2 || terrainAt(s, w, c.x, c.y) !== 10) continue;
+      for (let k = 0; k < AI_NB; k++) {
+        const nb = s.nbIdx[ci * AI_NB + k]!;
+        if (nb === 0xff) continue;
+        filled++;
+        expect(nb).toBeLessThan(n);
+        const cn = s.cities[nb]!;
+        expect(cn.sType).toBeLessThan(2);
+        expect(terrainAt(s, w, cn.x, cn.y)).toBe(10);
+        expect(Math.abs(cn.x - c.x)).toBeLessThanOrEqual(61);
+        expect(Math.abs(cn.y - c.y)).toBeLessThanOrEqual(61);
+        expect(s.nbDist[ci * AI_NB + k]!).toBeLessThanOrEqual(100);
+      }
+    }
+    expect(filled).toBeGreaterThan(0);          // Erythea has dense city clusters
+  });
+
+  test('two close cities list each other; a rebuild is a no-op', () => {
+    const { w, s } = turn1();
+    aiNeighbourEnsure(s, w);
+    let found = false;
+    for (let ci = 0; ci < s.cityCount && !found; ci++) {
+      for (let k = 0; k < AI_NB; k++) {
+        const nb = s.nbIdx[ci * AI_NB + k]!;
+        if (nb === 0xff) continue;
+        const back = Array.from({ length: AI_NB }, (_, j) => s.nbIdx[nb * AI_NB + j]!);
+        if (back.includes(ci)) { found = true; break; }
+      }
+    }
+    expect(found).toBe(true);
+    const before = s.nbIdx.slice();
+    aiNeighbourEnsure(s, w);
+    expect(s.nbIdx).toEqual(before);
+  });
+
+  test('the readers copy the row; the neutral reader keeps only neutral cities', () => {
+    const { w, s } = turn1();
+    aiNeighbourEnsure(s, w);
+    const ci = s.cities.findIndex((c, i) => i < s.cityCount && c.sType < 2 && c.owner === 1 &&
+      s.nbIdx.slice(i * AI_NB, i * AI_NB + AI_NB).some(b => b !== 0xff));
+    expect(ci).toBeGreaterThanOrEqual(0);
+    const all = aiNeighbours(s, ci);
+    expect(all.idx.filter(b => b !== 0xff).length).toBeGreaterThan(0);
+    const neu = aiNeutralNeighbours(s, w, 1, ci);
+    let any = false;
+    for (let k = 0; k < AI_NB; k++) {
+      const nb = neu.idx[k]!;
+      if (nb === 0xff) continue;
+      any = true;
+      const c = s.cities[nb]!;
+      const owner = c.owner >= 0 && c.owner <= 7 ? c.owner : 0x0f;
+      expect(owner).toBe(0x0f);
+    }
+    expect(any).toBe(true);
+  });
+
+  test('the keep rule: the first found, the first two slots, and distance < 20', () => {
+    const { w, s } = turn1();
+    // six real neutral cities as row contents; city 3 is the query
+    const makeNeutral = (x: number, y: number, name: string) => {
+      const c = { x, y, name, owner: 0x0f, defence: 0, income: 0, sType: 0,
+        slots: [-1, -1, -1, -1], slotTurns: [0, 0, 0, 0], slotStrength: [0, 0, 0, 0], slotMove: [0, 0, 0, 0], slotCost: [0, 0, 0, 0],
+        production: -1, progress: -1, flags: 0, attackedBy: 0, origin: 0x0f, site: {} } as typeof s.cities[number];
+      s.cities.push(c);
+      return s.cities.length - 1;
+    };
+    const ids = [0, 1, 2, 3, 4, 5, 6].map(k => {
+      // reuse the first seven real cities if they are neutral, else append synthetic ones
+      const c = s.cities[k]!;
+      if (c && c.sType < 2 && (c.owner < 0 || c.owner > 7) && terrainAt(s, w, c.x, c.y) === 10) return k;
+      return makeNeutral(10 + k * 2, 10 + (k % 2) * 2, `NB${k}`);
+    });
+    s.cityCount = s.cities.length;
+    s.nbValid = true;
+    s.nbIdx = blankRow(ids);
+    s.nbDist = Array<number>(NB_ROWS * AI_NB).fill(0);
+    const row = 3 * AI_NB;
+    // slot 0: neutral, dist 30 — kept (found == 0)
+    s.nbIdx[row + 0] = ids[0]!; s.nbDist[row + 0] = 30;
+    // slot 1: enemy — dropped even though slot < 2
+    s.nbIdx[row + 1] = ids[1]!; s.nbDist[row + 1] = 5;
+    s.cities[ids[1]!]!.owner = 2;
+    // slot 2: neutral, slot < 2? No, slot 2, dist 25 — dropped
+    s.nbIdx[row + 2] = ids[2]!; s.nbDist[row + 2] = 25;
+    // slot 3: neutral, dist 19 — kept (dist < 20)
+    s.nbIdx[row + 3] = ids[4]!; s.nbDist[row + 3] = 19;
+    // slot 4: neutral, dist 25 — dropped
+    s.nbIdx[row + 4] = ids[5]!; s.nbDist[row + 4] = 25;
+    // slot 5: the quest city — dropped
+    s.nbIdx[row + 5] = ids[6]!; s.nbDist[row + 5] = 3;
+    s.ai[1]!.questCity = ids[6]!;
+    const neu = aiNeutralNeighbours(s, w, 1, 3);
+    expect(neu.idx[0]!).toBe(ids[0]!);
+    expect(neu.idx[1]!).toBe(0xff);
+    expect(neu.idx[2]!).toBe(0xff);
+    expect(neu.idx[3]!).toBe(ids[4]!);
+    expect(neu.idx[4]!).toBe(0xff);
+    expect(neu.idx[5]!).toBe(0xff);
+    expect(neu.found).toBe(2);
+  });
+});
+
+/** A row set pointing every slot of city 3 at the given ids (others 0xFF). */
+function blankRow(ids: number[]): number[] {
+  const out = Array<number>(NB_ROWS * AI_NB).fill(0xff);
+  ids.forEach((id, k) => { out[3 * AI_NB + k] = id; });
+  return out;
+}
