@@ -4017,19 +4017,24 @@ describe('aiGarrisonSurplus (FUN_1001072c)', () => {
     expect(spec.t.rngCalls).toBe(hc);                     // ideal 4, total 4: no pick
   });
 
-  test('the PPC wins on the array: the disband reads slot 0 and slides all four', () => {
+  test('the loop disbands down to the ideal, and a stale slot after the slide scores and no-ops', () => {
     const { w, s } = turn1();
-    const f = surplusFixture(w, s, [2, 3, 4, 5], [1, 9, 1, 9]);
+    const f = surplusFixture(w, s, [2, 3, 4, 5], [1, 9, 9, 9]);
     const before = f.t.armies[f.at]!.types.slice();
     const calls = f.t.rngCalls;
     aiGarrisonSurplus(f.t, w, 1, f.ci, f.out);
-    // total 4, ideal 2: one disband (4 - 1 <= 2 + 1 after the first). At
-    // peace a strength of 4 or more is skipped, so only the two 1s are
-    // scored and the die picks between them; the survivor slides to slot 0.
+    // total 4 (never re-read), ideal 2: the PPC's break is 4 <= 2 + removed.
+    // Pass 1 scores only the str-1 Light Inf (one die); disbanding slot 0
+    // slides [2,3,4,5] to [3,4,5,ff] with strengths [9,9,9,0]. Pass 2's
+    // stale slot-3 entry reads 0xFF, scores 0 plus its die (a stat read of
+    // an empty type is 0), wins, and its disband no-ops while removed still
+    // counts. Pass 3 finds nothing scored and breaks.
     expect(f.t.armies[f.at]!.types).not.toEqual(before);
-    expect(f.t.armies[f.at]!.types.filter(t => t !== 0xff).length).toBe(3);
-    expect(f.t.armies[f.at]!.types[3]).toBe(0xff);
-    expect(f.out.every(u => u.rec === -1)).toBe(true);    // the whole record's list entries are dropped
+    expect(f.t.armies[f.at]!.types).toEqual([3, 4, 5, 0xff]);
+    expect(f.out[0]!.rec).toBe(-1);                       // the pick, marked -1
+    expect(f.out[1]!.rec).toBe(f.at);                     // a stale entry re-reads its shifted slot
+    expect(f.out[2]!.rec).toBe(f.at);
+    expect(f.out[3]!.rec).toBe(-1);                       // the phantom removal
     expect(f.t.rngCalls - calls).toBe(2);                 // one die per scored slot
   });
 });

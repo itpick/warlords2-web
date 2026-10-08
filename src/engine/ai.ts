@@ -1926,22 +1926,23 @@ export function aiIdealGarrison(s: GameState, w: World, p: number, ci: number): 
  *  PPC's gate (main.c's `heroes != 0 && total <= 15` is not it): with no
  *  hero at all, or a total above 15, a spec (flag 4) lifts the ideal to 4,
  *  and the disband runs only when the ideal is below the total. Each pass
- *  scores the PPC's eligible slots — flag 4 units and heroes never, a
- *  strength of 4 or more only when poor (the PPC's stat-3 byte), and the
- *  score adds 1 at stat 4 above 399 and 799, 1 at stat 3 above 11 and 15,
- *  1 each for stats 16, 17|18, 12|11|10, 9, 5, and 2 for stat 14, and
- *  loses 1 at stat 2 above 5, 10 and 15 — with one Dice(1,2,0) rolled per
- *  scored slot, inside the scan. The strictly smallest score wins; an equal
- *  score keeps the earlier pick (higher slot index). The pick's slot 0 is
- *  then disbanded (FUN_1000fc38), which clears that unit and slides the
- *  record's later filled slots down, so the list's later slots of the same
- *  record must be re-read: the PPC marks only the entry 0xFFFF and re-reads
- *  +4 next pass, so every stale entry of that record is dropped from the
- *  list before the next pass. The loop ends when the total less the removed
- *  is at most the ideal plus the removed (the PPC's iVar13 <= iVar3 + iVar12,
- *  with iVar13 never re-read), or nothing scored. No compact, no move of a
- *  live record, and no roll anywhere else (End Turn's 29 stays when the
- *  caller's sites stay). Not called from aiTurn. */
+ *  scores the PPC's eligible slots — heroes never, a strength of 4 or more
+ *  only when poor (the PPC's stat-3 byte) — and the score adds 1 at stat 4
+ *  above 399 and 799, 1 at stat 3 above 11 and 15, 1 each for stats 16,
+ *  17|18, 12|11|10, 9, 5, and 2 for stat 14, and loses 1 at stat 2 above
+ *  5, 10 and 15 — with one Dice(1,2,0) rolled per scored slot, inside the
+ *  scan. The strictly smallest score wins; an equal score keeps the earlier
+ *  pick (higher slot index). The pick's own entry is then disbanded at its
+ *  slot (FUN_1000fc38; the PPC's records are one unit, so main.c's
+ *  translation passes out[worst].slot) and only that entry is marked -1.
+ *  A sibling entry of the same record re-reads its slot after the slide;
+ *  one the slide emptied reads 0xFF — flags 0, stats 0 — scores 0 plus the
+ *  die, wins, and its disband no-ops while removed still counts. The loop
+ *  ends when the total (never re-read) is at most the ideal plus the
+ *  removed — the PPC's iVar13 <= iVar3 + iVar12, so the disband stops once
+ *  the live count is down to the ideal — or nothing scored. No compact, no
+ *  move of a live record, and no roll anywhere else (End Turn's 29 stays
+ *  when the caller's sites stay). Not called from aiTurn. */
 export function aiGarrisonSurplus(
   s: GameState, w: World, p: number, ci: number,
   out: { rec: number; slot: number }[],
@@ -1982,39 +1983,35 @@ export function aiGarrisonSurplus(
         if (u.rec === -1) continue;
         const a = s.armies[u.rec];
         if (!a) continue;
-        const t = a.types[u.slot] ?? 0xff;
-        if (t === 0xff || t === 0x1c || aiTypeFlag(w, t, 4) !== 0) continue;
-        const str = a.strength[u.slot] ?? 0;                   // the PPC's +8 of slot 0
+        const t = a.types[u.slot] ?? 0xff;                     // a slide-emptied slot reads 0xFF
+        const type = t === 0xff ? 0 : t;                       // the PPC's flags and stats read of an empty record
+        if (type === 0x1c || aiTypeFlag(w, type, 4) !== 0) continue;
+        const str = a.strength[u.slot] ?? 0;                   // the PPC's +8 of the entry's slot
         if (!poor && str >= 4) continue;
         let sc = str;
-        const st = w.units[t]?.stats;
-        if (!st) continue;
-        if (st[S.PRICE]! > 399) sc++;
-        if (st[S.PRICE]! > 799) sc++;
-        if (st[S.MOVE]! > 11) sc++;
-        if (st[S.MOVE]! > 15) sc++;
-        if (st[16]) sc++;
-        if (st[17] || st[18]) sc++;
-        if (st[12] || st[11] || st[10]) sc++;
-        if (st[9]) sc++;
-        if (st[5]) sc++;
-        if (st[14]) sc += 2;
-        if ((st[2] ?? 0) > 5) sc--;
-        if ((st[2] ?? 0) > 10) sc--;
-        if ((st[2] ?? 0) > 15) sc--;
+        const st = type !== 0 ? w.units[type]?.stats : undefined;
+        if (type !== 0 && !st) continue;
+        if (st && st[S.PRICE]! > 399) sc++;
+        if (st && st[S.PRICE]! > 799) sc++;
+        if (st && st[S.MOVE]! > 11) sc++;
+        if (st && st[S.MOVE]! > 15) sc++;
+        if (st && st[16]) sc++;
+        if (st && (st[17] || st[18])) sc++;
+        if (st && (st[12] || st[11] || st[10])) sc++;
+        if (st && st[9]) sc++;
+        if (st && st[5]) sc++;
+        if (st && st[14]) sc += 2;
+        if (st && (st[2] ?? 0) > 5) sc--;
+        if (st && (st[2] ?? 0) > 10) sc--;
+        if (st && (st[2] ?? 0) > 15) sc--;
         sc += dice(s, 1, 2, 0);                                // FUN_1005f230(1,2,0), inside the scan
         if (sc < worstScore) { worst = i; worstScore = sc; }
       }
-      if (total - removed <= ideal + removed || worst === -1) break;
+      if (total <= ideal + removed || worst === -1) break;     // iVar13 is never re-read
       const u = out[worst]!;
-      const alive = u.rec;
-      aiDisbandUnit(s, w, u.rec, 0);                           // FUN_1000fc38(rec, 0): slot 0
-      u.rec = -1;
-      for (const other of out) {
-        if (other.rec === alive) other.rec = -1;               // the slide: the record's other slots are gone
-      }
+      aiDisbandUnit(s, w, u.rec, u.slot);                      // FUN_1000fc38(rec, 0): the entry's slot
+      u.rec = -1;                                              // main.c 28781: only this entry
       removed++;
-      total--;
     }
   }
 }
