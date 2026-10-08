@@ -30,7 +30,9 @@ const PATH_COST_MAX = 30000, PATH_COST_BLOCK = 30001, PATH_MAX_STEPS = 200, PATH
 const ITEM_TYPE_FLYING = 5;
 const DIPLO_PEACE = 0;
 
-export type PathMode = { mode: 0 | 1 | 2; flags: number; movers: number[]; owner: number };   // 0 naval, 1 ground, 2 flying; flags 1 hills, 2 forest, 8 embarked
+export type PathMode = { mode: 0 | 1 | 2; flags: number; movers: number[]; owner: number;
+  /** internal: the AI neighbour build treats the mover as a computer (main.c sPathForceAI) */
+  forceAI?: boolean };   // 0 naval, 1 ground, 2 flying; flags 1 hills, 2 forest, 8 embarked
 
 /** main.c PathDirFromDelta: the direction index of a one-tile delta, or -1. */
 export function dirFromDelta(dx: number, dy: number): number {
@@ -96,7 +98,7 @@ function terr(s: Pick<GameState, 'tiles'>, w: World, x: number, y: number): numb
 }
 
 /** main.c CityIsCoastal (PPC FUN_10042a24): a bridge/water/shore tile in the ring around the 2x2. */
-function cityIsCoastal(s: GameState, w: World, cx: number, cy: number): boolean {
+export function cityIsCoastal(s: GameState, w: World, cx: number, cy: number): boolean {
   for (let dy = -1; dy <= 2; dy++)
     for (let dx = -1; dx <= 2; dx++) {
       if (dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1) continue;
@@ -150,8 +152,9 @@ export function buildFlagGrid(s: GameState, w: World, m: PathMode): Uint8Array {
         const x = ct.x + dx, y = ct.y + dy;
         if (x < 0 || x >= MAP_W || y < 0 || y >= MAP_H) continue;
         let f = g[y * MAP_W + x]!;
-        // FUN_10042d2c: a neutral city is opened (cost 1) for a ground stack of a non-human player
-        if (owner !== me && !(neutral && !human && m.mode === PMODE_GROUND)) f &= ~7;
+        // FUN_10042d2c: a neutral city is opened (cost 1) for a ground stack of a
+        // non-human player; the neighbour build forces that rule (sPathForceAI)
+        if (owner !== me && !(neutral && (!human || m.forceAI) && m.mode === PMODE_GROUND)) f &= ~7;
         if (coastal) f |= PFLAG_WATER | PFLAG_PORT;
         g[y * MAP_W + x] = f | PFLAG_CITY;
       }
@@ -192,9 +195,10 @@ export function stepCost(grid: Uint8Array, m: PathMode, from: Point, to: Point):
 /** The search's working state (main.c sPathCostGrid, sPathRadius, sPathPenalty). */
 type Search = { g: Uint8Array; m: PathMode; cost: Int16Array; radius: number; penalty: number };
 
-/** main.c PathRelaxCost (PPC FUN_10043248): the cost charged for labelling nbr from cur; -1 = no. */
-function relaxCost(sr: Search, fc: number, fn: number, nbrIsSrc: boolean): number {
-  const m = sr.m;
+/** main.c PathRelaxCost (PPC FUN_10043248): the cost charged for labelling nbr from cur; -1 = no.
+ *  `nbrIsSrc` is the search's "this neighbour is the unit's own tile" special case; the AI
+ *  neighbour flood always passes false (its source is pre-labelled 0). */
+export function relaxCostOf(m: PathMode, fc: number, fn: number, nbrIsSrc: boolean, penalty: number): number {
   let c = fn & 7;
   const portOk = (fc & PFLAG_PORT) || (fn & PFLAG_PORT) || ((fn & PFLAG_WATER) === (fc & PFLAG_WATER));
   if (nbrIsSrc) return (m.mode !== PMODE_GROUND || portOk) ? 1 : -1;
@@ -209,8 +213,12 @@ function relaxCost(sr: Search, fc: number, fn: number, nbrIsSrc: boolean): numbe
     (((m.flags & PABIL_HILLS) && (fn & PFLAG_HILLS)) || ((m.flags & PABIL_FOREST) && (fn & PFLAG_FOREST))))
     c = 2;
   // landing from open water onto land / a port: embark penalty (path choice only)
-  if ((!(fc & PFLAG_WATER) || (fc & PFLAG_PORT)) && (fn & PFLAG_WATER) && !(fn & PFLAG_PORT)) c += sr.penalty;
+  if ((!(fc & PFLAG_WATER) || (fc & PFLAG_PORT)) && (fn & PFLAG_WATER) && !(fn & PFLAG_PORT)) c += penalty;
   return c;
+}
+
+function relaxCost(sr: Search, fc: number, fn: number, nbrIsSrc: boolean): number {
+  return relaxCostOf(sr.m, fc, fn, nbrIsSrc, sr.penalty);
 }
 
 /** main.c PathSetPenalty (FUN_10042ee4): 30 near (< 10 tiles), 10 far, 20 to water/shore. */

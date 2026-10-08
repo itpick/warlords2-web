@@ -191,6 +191,12 @@ export interface GameState extends RngState {
   aiOrigValid: boolean;
   /** main.c sAIAllyFlag (DAT_40820014): allyHumans copied on each computer turn, before step 0. */
   aiAllyFlag: number[];
+  /** The AI's city neighbour table (PPC _DAT_2c030000): 140 rows x 6 of neighbour city
+   *  indices (0xFF none) and path distances. Built once per game by aiTurn's step 0
+   *  (FUN_1000c7b4). */
+  nbIdx: number[];
+  nbDist: number[];
+  nbValid: boolean;
   /** The game has stopped: 'noHuman' when the last human side fell (the original lets the
    *  computer sides play on: milestone 4). */
   over: 'noHuman' | null;

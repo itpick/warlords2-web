@@ -19,6 +19,7 @@ import { FOG_BYTES_PER_PLAYER, fogAllKnown, fogUpdatePlayer } from './fog';
 import { newPathCache } from './move';
 import { advanceToNextPlayer, beginHumanTurn } from './turn';
 import { blankAIAllyFlag, blankAIBlocks, blankAIOrig } from './ai';
+import { blankNbDist, blankNbIdx } from './aiNb';
 import { ITEM_ST_NONE, ITEM_ST_RUIN } from './heroes';
 import { citySlotStat, slotUpkeep, typeStat } from './production';
 import { processStartOfTurn, techFlag } from './turnstart';
@@ -79,6 +80,7 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
     items: [], fightOrder: [], lastAttTypes: [0, 0, 0, 0, 0, 0, 0, 0], pending: null, decision: null,
     diplomacy: new Uint8Array(64), pathCache: [], hillPool: [], over: null,
     ai: blankAIBlocks(), aiOrders: [], aiOrig: blankAIOrig(), aiOrigValid: false, aiAllyFlag: blankAIAllyFlag(),
+    nbIdx: blankNbIdx(), nbDist: blankNbDist(), nbValid: false,
     tiles: scenarioTiles(w.scenario),
   };
   // main.c:8240 (68k CODE_117 FUN_00000ad2): every pair at Peace with Diplomacy on, else at War;
