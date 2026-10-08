@@ -127,13 +127,13 @@ describe('the first computer turns initialise the block once', () => {
       expect(r.state.ai[p]!.pPersonality).toBe(30);
       expect(r.state.ai[p]!.frontCount).toBe(1);
       expect(r.state.diplomacy[p * 8 + p]).toBe(0);   // beginner War 0x0A, low nibble cleared
-      expect(r.state.ai[p]!.rolesPassCount).toBe(0);
       const nOwn = ownedReal(r.state, p);
+      // step 7 is complete: the pass counted when the side owns a city
+      expect(r.state.ai[p]!.rolesPassCount).toBe(nOwn > 0 ? 1 : 0);
       expect(r.state.ai[p]!.ownCities).toBe(nOwn);
       for (let ci = 0; ci < r.state.cityCount; ci++) {
         const c = r.state.cities[ci]!;
         if (c.sType < 2 && terrainAt(r.state, w, c.x, c.y) === 10 && c.owner === p) {
-          expect(r.state.ai[p]!.role[ci]).toBe(1);
           expect(r.state.ai[p]!.turnsOwned[ci]).toBe(1);
         }
       }
@@ -146,7 +146,7 @@ describe('the first computer turns initialise the block once', () => {
     const again = apply(r.state, { type: 'endTurn' }, w);
     for (let p = 1; p < 8; p++) {
       expect(biases(again.state, p)).toEqual(biases(r.state, p));
-      expect(again.state.ai[p]!.rolesPassCount).toBe(0);
+      expect(again.state.ai[p]!.rolesPassCount).toBe(r.state.ai[p]!.rolesPassCount + (ownedReal(again.state, p) > 0 ? 1 : 0));
       for (let ci = 0; ci < again.state.cityCount; ci++) {
         const c = again.state.cities[ci]!;
         if (c.sType < 2 && terrainAt(again.state, w, c.x, c.y) === 10 && c.owner === p)
@@ -294,7 +294,7 @@ test('the original owner of each city is taken once, on the first computer turn,
 const realCity = (s: GameState, w: World, ci: number) =>
   ci < s.cityCount && s.cities[ci]!.sType < 2 && terrainAt(s, w, s.cities[ci]!.x, s.cities[ci]!.y) === 10;
 
-test('step 7 tallies cities and sets the flyer bit, and does not rewrite role 1', () => {
+test('step 7 tallies cities, sets the flyer bit, and classifies new cities', () => {
   const { w, s } = turn1();
   const t = structuredClone(s);
   t.players[1]!.human = false;
@@ -319,11 +319,13 @@ test('step 7 tallies cities and sets the flyer bit, and does not rewrite role 1'
   expect(t.ai[1]!.cflags[owned]! & 2).toBe(2);
   expect(t.ai[1]!.cflags[owned]! & 0xfd).toBe(0xfd);
   expect(t.ai[1]!.cflags[other]! & 2).toBe(0);
-  expect(t.ai[1]!.role[owned]).toBe(1);
+  // role 0 became 1 in the tally loop and was classified in the same pass
+  // (3 with a neutral neighbour, 5 without) — FUN_1001f9e4's two loops
+  expect([3, 5]).toContain(t.ai[1]!.role[owned]);
   expect(t.ai[1]!.turnsOwned[owned]).toBe(0);
   expect(t.ai[1]!.role[other]).toBe(0);
   expect(t.ai[1]!.turnsOwned[other]).toBe(0);
-  expect(t.ai[1]!.rolesPassCount).toBe(0);
+  expect(t.ai[1]!.rolesPassCount).toBe(1);
   expect(t.ai[1]!.ownCities).toBe(t.cities.filter((c, i) => realCity(t, w, i) && c.owner === 1).length);
   expect(t.ai[1]!.ownCities).toBeGreaterThan(0);
   const neutrals = t.cities.filter((c, i) => realCity(t, w, i) && (c.owner < 0 || c.owner > 7)).length;
@@ -335,9 +337,26 @@ test('step 7 tallies cities and sets the flyer bit, and does not rewrite role 1'
   expect(t.ai[1]!.enemyUnexplored).toBe(1);
   t.ai[1]!.role[owned] = 1;
   aiStep7(t, w, 1);
-  expect(t.ai[1]!.role[owned]).toBe(1);    // not 3 or 5: that is AINeutralNeighbours
-  expect(t.ai[1]!.rolesPassCount).toBe(0);
+  // role 1 is now rewritten with the neighbour table: 3 with a neutral
+  // neighbour, 5 without; each call counts one more pass
+  expect([3, 5]).toContain(t.ai[1]!.role[owned]);
+  expect(t.ai[1]!.rolesPassCount).toBe(2);
   expect(t.ai[1]!.turnsOwned[owned]).toBe(1);
+});
+
+test('step 7 classifies role 1 by the neutral neighbours the table reports', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  initAIBlock(t, 1);
+  const owned = t.cities.findIndex((c, i) => realCity(t, w, i) && c.owner === 1);
+  expect(owned).toBeGreaterThanOrEqual(0);
+  aiStep7(t, w, 1);
+  expect(t.ai[1]!.rolesPassCount).toBe(1);
+  const withNeutral = t.ai[1]!.role[owned] === 3;
+  // the second call counts one more pass; the role is stable on a static map
+  aiStep7(t, w, 1);
+  expect(t.ai[1]!.rolesPassCount).toBe(2);
+  expect(t.ai[1]!.role[owned]).toBe(withNeutral ? 3 : 5);
 });
 
 test('step 7 sends role 8 to 11 only with an unexplored enemy, room for flyers, and the flyer bit', () => {

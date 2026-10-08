@@ -1,6 +1,7 @@
 // The computer side (main.c ExecuteAITurn, PPC FUN_1000c9c8 .. FUN_1000d808).
-// So far: AIInitBlock, AIOrdSync, AIStep0 without the neighbour table,
-// AIStepRoles without the neighbour rewrite, the orphan-city claim, AITurnTotals,
+// So far: AIInitBlock, AIOrdSync, AIStep0 with AINeighbourEnsure, AIStepRoles
+// (FUN_1001f9e4 complete, rolesPassCount included), the orphan-city claim,
+// AITurnTotals,
 // NotorietyOnStanceDrop, the ally-flag copy, the hero census, AIMayAllyHuman,
 // the dry production scorers (AIChooseProduction, AICityGoodSlot,
 // AIWeakestSlot, AICityProducing), AISetProduction, and the production
@@ -9,9 +10,9 @@
 // a type and does not spend. AIPickCityForType is the longest-held weak
 // own city that lacks the type. No dice. AIStepBuyProduction spends the
 // price, fills the weakest slot, and sets that city's role to 5. No stack
-// moves. AINeighbourEnsure (24f7a29) is not ported. No feeder pass, no
-// AIRolesNoNeutral. aiTurn does not set production, does not pick a type
-// to buy, does not pick a city, and does not install one.
+// moves. The neighbour table (aiNb.ts) is built once per game at step 0.
+// No feeder pass, no AIRolesNoNeutral. aiTurn does not set production, does not
+// pick a type to buy, does not pick a city, and does not install one.
 // AIStackAt gathers this side's records on a tile. It does not move them.
 // AIGarrisonStrike is AIGarrisonSort's g (the table and the free
 // adjustment). AIGarrisonSort is the pick order and min(g, fast picks).
@@ -60,6 +61,7 @@ import { MAP_H, MAP_W } from '../data/scenario';
 import { cityAt, recalcArmyStrength, removeArmy } from './armies';
 import { ITEM_ST_CARRIED, ITEM_ST_GROUND, ITEM_ST_NONE } from './heroes';
 import { citySlotStat } from './production';
+import { aiNeighbourEnsure, aiNeutralNeighbours } from './aiNb';
 import { HERO, S } from '../data/units';
 import { playerIncome, playerUpkeep, techFlag } from './turnstart';
 
@@ -200,16 +202,17 @@ export function aiTypeFlag(w: World, t: number, k: number): number {
   return ((u.stats[stat]! & 0xff) << 24) >> 24;
 }
 
-/** main.c AIStep0 (FUN_1000c844 / FUN_1000c9c8) without AINeighbourEnsure.
- *  The self diplomacy byte loses bits 0-3. Own cities (sType < 2, terrain 10)
- *  rewrite roles 13 and 11, then the quick-start hidden-map roles, and clear cflags bit 2.
- *  No dice. No neighbour table. */
+/** main.c AIStep0 (FUN_1000c844 / FUN_1000c9c8) with AINeighbourEnsure
+ *  (FUN_1000c7b4, the dispatcher's step-0 call). The self diplomacy byte loses
+ *  bits 0-3. Own cities (sType < 2, terrain 10) rewrite roles 13 and 11, then
+ *  the quick-start hidden-map roles, and clear cflags bit 2. No dice. */
 function realCity(s: GameState, w: World, ci: number): boolean {
   const c = s.cities[ci];
   return ci >= 0 && ci < s.cityCount && !!c && c.sType < 2 && terrainAt(s, w, c.x, c.y) === 10;
 }
 
 export function aiStep0(s: GameState, w: World, p: number): void {
+  aiNeighbourEnsure(s, w);                     // FUN_1000c7b4
   const self = p * 8 + p;
   s.diplomacy[self] = s.diplomacy[self]! & 0xf0;
   const b = s.ai[p]!;
@@ -230,10 +233,10 @@ export function aiStep0(s: GameState, w: World, p: number): void {
 }
 
 
-/** main.c AIStepRoles (FUN_1001f9e4) without AINeutralNeighbours.
- *  The flyer bit (FUN_1001f758), the hidden-map explored bit (FUN_1001f958),
- *  the city tally, and role 8 to 11. Role 1 is not rewritten. rolesPassCount
- *  is not incremented. No dice. No neighbour table. */
+/** main.c AIStepRoles (FUN_1001f9e4) complete. The flyer bit (FUN_1001f758),
+ *  the hidden-map explored bit (FUN_1001f958), the city tally, role 8 to 11,
+ *  role 1 to 3 or 5 by AINeutralNeighbours, and rolesPassCount++ when the side
+ *  owns a city. No dice. */
 export function aiStep7(s: GameState, w: World, p: number): void {
   const b = s.ai[p]!;
   const n = Math.min(s.cityCount, AI_CITIES);
@@ -289,7 +292,10 @@ export function aiStep7(s: GameState, w: World, p: number): void {
     for (let ci = n - 1; ci >= 0; ci--) {
       if (b.role[ci] === 8 && b.enemyUnexplored !== 0 && b.releasedOther < 5 && (b.cflags[ci]! & 2) !== 0)
         b.role[ci] = 11;
+      // FUN_1001f9e4's role-1 line: AINeutralNeighbours finds one -> 3, else 5
+      if (b.role[ci] === 1) b.role[ci] = aiNeutralNeighbours(s, w, p, ci).found > 0 ? 3 : 5;
     }
+    b.rolesPassCount++;
   }
 }
 
