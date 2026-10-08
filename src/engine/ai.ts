@@ -61,7 +61,7 @@ import { MAP_H, MAP_W } from '../data/scenario';
 import { cityAt, recalcArmyStrength, removeArmy } from './armies';
 import { ITEM_ST_CARRIED, ITEM_ST_GROUND, ITEM_ST_NONE } from './heroes';
 import { citySlotStat } from './production';
-import { aiNeighbourEnsure, aiNeutralNeighbours } from './aiNb';
+import { aiNeutralNeighbours, aiNeighbourEnsure, aiNeighbours, AI_NB } from './aiNb';
 import { HERO, S } from '../data/units';
 import { playerIncome, playerUpkeep, techFlag } from './turnstart';
 
@@ -1888,6 +1888,34 @@ export function aiHeroChoose(
     if (picks.item !== -1 && best < itemRoll - picks.itemDist + 100) choice = 2;
   }
   return choice;
+}
+
+/** main.c AIIdealGarrison (PPC FUN_1000fe90). The ideal garrison of a real city
+ *  from the neighbour table: a neighbour that is a real city (PPC FUN_1001132c:
+ *  sType < 2 and terrain 10), whose signed owner byte is neither 0x0F nor this
+ *  side, is foreign; a foreign neighbour is at war when the diplomacy word's
+ *  bits 26-27 (the web's byte bits 0-1) are 2. Any war is 8; two or more
+ *  foreign is 4; one is 3; none is 2. The row is read verbatim: a stale 0xFF
+ *  slot outside cityCount is not a city, and the PPC's diplomacy read runs for
+ *  any owner nibble that survives the filter. Writes nothing. No dice. Not
+ *  called from aiTurn. Not AIGarrisonSort's g. */
+export function aiIdealGarrison(s: GameState, w: World, p: number, ci: number): number {
+  const { idx } = aiNeighbours(s, ci);
+  let foreign = 0;
+  let war = 0;
+  for (let k = AI_NB - 1; k >= 0; k--) {
+    const nb = idx[k]!;
+    if (nb === 0xff) continue;
+    const c = s.cities[nb];
+    if (!c || c.sType >= 2 || terrainAt(s, w, c.x, c.y) !== 10) continue;   // AIIsCity
+    const o = (c.owner << 24) >> 24;                                       // the signed byte
+    if (o === 0x0f || o === p) continue;
+    foreign++;
+    if (o >= 0 && o < 8 && (s.diplomacy[p * 8 + o]! & 3) === 2) war++;     // bits 26-27 of the word
+  }
+  if (war !== 0) return 8;
+  if (foreign >= 2) return 4;
+  return foreign !== 0 ? 3 : 2;
 }
 
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiDropInvalidRuin, aiItemReachable, aiHeroPickItem, aiHeroChoose, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiDropInvalidRuin, aiItemReachable, aiHeroPickItem, aiHeroChoose, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, aiIdealGarrison, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -10,6 +10,7 @@ import { MAP_H, MAP_W } from '../../src/data/scenario';
 import { cityAt, removeArmy } from '../../src/engine/armies';
 import { decodeSave, encodeSave } from '../../src/engine/save';
 import { dice } from '../../src/engine/rng';
+import { aiNeighbourEnsure } from '../../src/engine/aiNb';
 import { turn1 } from '../util/game';
 import type { AIOrder, GameState } from '../../src/engine/state';
 
@@ -3852,5 +3853,100 @@ test("the hero's choice does not move", () => {
   expect(hero.mp).toBe(homeMp);
   const played = apply(s, { type: 'endTurn' }, w).state;
   expect(played.rngCalls - s.rngCalls).toBe(29);
+});
+
+// PPC FUN_1000fe90's two counts, on a synthetic row. The row is side 1's.
+const setRow = (s: GameState, ci: number, nbs: number[]) => {
+  s.nbValid = true;
+  for (let k = 0; k < 6; k++) s.nbIdx[ci * 6 + k] = nbs[k] ?? 0xff;
+};
+
+describe('aiIdealGarrison (FUN_1000fe90)', () => {
+  test('war counts 8, two foreign 4, one 3, none 2; and it does not move or roll', () => {
+    const { w, s } = turn1();
+    const t = structuredClone(s);
+    aiNeighbourEnsure(t, w);
+    const b = t.ai[1]!;
+    const calls = t.rngCalls;
+    const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+    expect(mine).toBeGreaterThanOrEqual(0);
+    const homeX = t.armies[mine]!.x, homeMp = t.armies[mine]!.mp;
+    const nOrders = t.aiOrders.length;
+    // real cities to name from: Erythea's turn 1 gives side 1 one city (66);
+    // other cities are rewritten to owner 2 and 15 for the counts
+    const ci = t.cities.findIndex((c, i) => i < t.cityCount && c.sType < 2 && c.owner === 1);
+    expect(ci).toBeGreaterThanOrEqual(0);
+    const neutral = t.cities.findIndex((c, i) => i < t.cityCount && c.sType < 2 && (c.owner < 0 || c.owner > 7));
+    expect(neutral).toBeGreaterThanOrEqual(0);
+    const foreign = t.cities.findIndex((c, i) => i < t.cityCount && i !== ci && i !== neutral && c.sType < 2);
+    expect(foreign).toBeGreaterThanOrEqual(0);
+    t.cities[foreign]!.owner = 2;
+    const foreign2 = t.cities.findIndex((c, i) => i < t.cityCount && i !== ci && i !== neutral && i !== foreign && c.sType < 2);
+    expect(foreign2).toBeGreaterThanOrEqual(0);
+    t.cities[foreign2]!.owner = 2;
+    b.role[ci] = 4; b.role[neutral] = 0; b.role[foreign] = 5; b.role[foreign2] = 5;
+    // no foreign neighbour: 2 (a count of 2 — the PPC's uVar2 initial)
+    setRow(t, ci, [0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    expect(aiIdealGarrison(t, w, 1, ci)).toBe(2);
+    // a neutral neighbour (owner 0x0F) is not foreign: still 2
+    setRow(t, ci, [neutral, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    expect(aiIdealGarrison(t, w, 1, ci)).toBe(2);
+    // one foreign at peace: 3 (the scenario's row is at war, so clear it first)
+    t.diplomacy[1 * 8 + 2] = 0;
+    setRow(t, ci, [foreign, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    expect(aiIdealGarrison(t, w, 1, ci)).toBe(3);
+    // two foreign at peace: 4
+    setRow(t, ci, [foreign, foreign2, 0xff, 0xff, 0xff, 0xff]);
+    expect(aiIdealGarrison(t, w, 1, ci)).toBe(4);
+    // one at war: 8 — and it beats any foreign count
+    t.diplomacy[1 * 8 + 2] = 2;
+    setRow(t, ci, [neutral, foreign, 0xff, 0xff, 0xff, 0xff]);
+    expect(aiIdealGarrison(t, w, 1, ci)).toBe(8);
+    t.diplomacy[1 * 8 + 2] = 10;
+    t.cities[foreign]!.owner = 15;
+    // a razed slot is skipped (still 2)
+    t.cities[foreign]!.sType = 2;
+    setRow(t, ci, [foreign, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    expect(aiIdealGarrison(t, w, 1, ci)).toBe(2);
+    t.cities[foreign]!.sType = 0;
+    // the rows and the roles are untouched (slot 0 of the row is what the last
+    // setRow wrote: foreign, at peace)
+    expect(t.nbIdx[ci * 6]).toBe(foreign);
+    expect(b.role[ci]).toBe(4);
+    expect(b.role[foreign]).toBe(5);
+    expect(t.armies[mine]!.x).toBe(homeX);
+    expect(t.armies[mine]!.mp).toBe(homeMp);
+    expect(t.armies.length).toBe(s.armies.length);
+    expect(t.aiOrders.length).toBe(nOrders);
+    expect(t.rngCalls).toBe(calls);
+    const played = apply(s, { type: 'endTurn' }, w).state;
+    expect(played.rngCalls - s.rngCalls).toBe(29);
+  });
+
+  test('the PPC wins on the owner byte: 8 is a war side, 0x0F is not foreign, and the self row counts nothing', () => {
+    const { w, s } = turn1();
+    const t = structuredClone(s);
+    aiNeighbourEnsure(t, w);
+    const b = t.ai[1]!;
+    const ci = t.cities.findIndex((c, i) => i < t.cityCount && c.sType < 2 && c.owner === 1);
+    expect(ci).toBeGreaterThanOrEqual(0);
+    const neutral = t.cities.findIndex((c, i) => i < t.cityCount && c.sType < 2 && (c.owner < 0 || c.owner > 7));
+    expect(neutral).toBeGreaterThanOrEqual(0);
+    b.role[ci] = 4; b.role[neutral] = 0;
+    // main.c's AICityOwner would fold a row of 8 to 0x0F (not foreign); the PPC
+    // reads the raw owner byte and finds owner 8's diplomacy word. Owner 8 holds
+    // nothing here, so both give 2 — but the PPC's read is what runs.
+    setRow(t, ci, [8, 8, 0xff, 0xff, 0xff, 0xff]);
+    expect(aiIdealGarrison(t, w, 1, ci)).toBe(2);
+    // a dead side at war still raises 8 (the PPC reads the table, not aliveness)
+    const foe = t.cities.findIndex((c, i) => i < t.cityCount && c.sType < 2 && c.owner !== 1 && i !== ci && i !== neutral);
+    expect(foe).toBeGreaterThanOrEqual(0);
+    t.cities[foe]!.owner = 3;
+    setRow(t, ci, [foe, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    // the scenario's diplomacy is all 10 (war, proposed bits set); a 2 is the same read
+    expect(aiIdealGarrison(t, w, 1, ci)).toBe(8);
+    setRow(t, ci, [0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    expect(aiIdealGarrison(t, w, 1, ci)).toBe(2);
+  });
 });
 
