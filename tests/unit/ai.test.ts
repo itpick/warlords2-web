@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiDropInvalidRuin, aiItemReachable, aiHeroPickItem, aiHeroChoose, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, aiIdealGarrison, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiDropInvalidRuin, aiItemReachable, aiHeroPickItem, aiHeroChoose, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, aiIdealGarrison, aiGarrisonSurplus, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -3923,8 +3923,7 @@ describe('aiIdealGarrison (FUN_1000fe90)', () => {
     expect(played.rngCalls - s.rngCalls).toBe(29);
   });
 
-  test('the PPC wins on the owner byte: 8 is a war side, 0x0F is not foreign, and the self row counts nothing', () => {
-    const { w, s } = turn1();
+  test('the PPC wins on the owner byte: 8 is a war side, 0x0F is not foreign, and the self row counts nothing', () => {    const { w, s } = turn1();
     const t = structuredClone(s);
     aiNeighbourEnsure(t, w);
     const b = t.ai[1]!;
@@ -3949,4 +3948,90 @@ describe('aiIdealGarrison (FUN_1000fe90)', () => {
     expect(aiIdealGarrison(t, w, 1, ci)).toBe(2);
   });
 });
+
+// FUN_1001072c's common fixture: side 1 holds `ci` (turn 1's Erythea city 66,
+// the only Sirian city), with one record of `types` in its 2x2 and `out` fed
+// in as the garrison's pick list.
+const surplusFixture = (w: World, s: GameState, types: number[], strengths?: number[]) => {
+  const t = structuredClone(s);
+  syncAIOrders(t);
+  const b = t.ai[1]!;
+  const ci = t.cities.findIndex((c, i) => i < t.cityCount && c.sType < 2 && c.owner === 1);
+  expect(ci).toBeGreaterThanOrEqual(0);
+  const mine = t.armies.findIndex(a => a.owner === 1 && (a.types[0] ?? 0xff) !== 0xff);
+  expect(mine).toBeGreaterThanOrEqual(0);
+  const home = t.armies[mine]!;
+  const rec = structuredClone(home);
+  rec.x = t.cities[ci]!.x + 1; rec.y = t.cities[ci]!.y; rec.owner = 1; rec.mp = 11;
+  rec.types = [types[0] ?? 0xff, types[1] ?? 0xff, types[2] ?? 0xff, types[3] ?? 0xff];
+  rec.strength = [strengths?.[0] ?? 1, strengths?.[1] ?? 1, strengths?.[2] ?? 1, strengths?.[3] ?? 1];
+  rec.baseMove = [10, 10, 10, 10];
+  rec.items = [0, 0, 0, 0];
+  rec.medals = [0, 0, 0, 0];
+  t.armies.push(rec);
+  syncAIOrders(t);
+  const at = t.armies.length - 1;
+  const out: { rec: number; slot: number }[] = [];
+  for (let k = 0; k < 4; k++) if (rec.types[k] !== 0xff) out.push({ rec: at, slot: k });
+  b.role[ci] = 4;
+  b.turnsOwned[ci] = 9;
+  return { t, w, b, ci, at, rec, out };
+};
+
+describe('aiGarrisonSurplus (FUN_1001072c)', () => {
+  test('a total at or below the ideal is untouched; two weak units lose one', () => {
+    const { w, s } = turn1();
+    const one = surplusFixture(w, s, [2]);
+    const calls = one.t.rngCalls;
+    expect(aiIdealGarrison(one.t, w, 1, one.ci)).toBe(2);
+    aiGarrisonSurplus(one.t, w, 1, one.ci, one.out);
+    expect(one.t.armies[one.at]!.types).toEqual(one.rec.types);
+    expect(one.t.rngCalls).toBe(calls);                  // total 1 <= ideal 2
+    expect(one.t.armies.length).toBe(s.armies.length + 1);
+    const two = surplusFixture(w, s, [2, 2], [1, 1]);
+    const before = two.t.armies[two.at]!.types.slice();
+    const calls2 = two.t.rngCalls;
+    aiGarrisonSurplus(two.t, w, 1, two.ci, two.out);
+    // total 2, ideal 2: the PPC's gate is 2 <= 2 + 0 before any pick, so the
+    // scan — and its die — never run. The types are untouched.
+    expect(two.t.armies[two.at]!.types).toEqual(before);
+    expect(two.t.rngCalls).toBe(calls2);
+  });
+
+  test('the gates: no hero with 16 or fewer, a hero with 15, a spec raises the ideal to 4', () => {
+    const { w, s } = turn1();
+    // two units, one a hero: heroes != 0 and total 2 <= 15, so the whole
+    // block is skipped — the spec lift and the disband never run
+    const h2 = surplusFixture(w, s, [0x1c, 2]);
+    const hc = h2.t.rngCalls;
+    aiGarrisonSurplus(h2.t, w, 1, h2.ci, h2.out);
+    expect(h2.t.rngCalls).toBe(hc);
+    expect(h2.t.armies[h2.at]!.types[0]).toBe(0x1c);
+    // a spec (flag 4) lifts the ideal to 4: total 4, ideal 2 without the lift,
+    // so nothing is disbanded only because the lift closes the gap
+    const spec = surplusFixture(w, s, [23, 2, 2, 2]);
+    expect(aiTypeFlag(w, 23, 4)).not.toBe(0);
+    const specTypes = spec.t.armies[spec.at]!.types.slice();
+    aiGarrisonSurplus(spec.t, w, 1, spec.ci, spec.out);
+    expect(spec.t.armies[spec.at]!.types).toEqual(specTypes);
+    expect(spec.t.rngCalls).toBe(hc);                     // ideal 4, total 4: no pick
+  });
+
+  test('the PPC wins on the array: the disband reads slot 0 and slides all four', () => {
+    const { w, s } = turn1();
+    const f = surplusFixture(w, s, [2, 3, 4, 5], [1, 9, 1, 9]);
+    const before = f.t.armies[f.at]!.types.slice();
+    const calls = f.t.rngCalls;
+    aiGarrisonSurplus(f.t, w, 1, f.ci, f.out);
+    // total 4, ideal 2: one disband (4 - 1 <= 2 + 1 after the first). At
+    // peace a strength of 4 or more is skipped, so only the two 1s are
+    // scored and the die picks between them; the survivor slides to slot 0.
+    expect(f.t.armies[f.at]!.types).not.toEqual(before);
+    expect(f.t.armies[f.at]!.types.filter(t => t !== 0xff).length).toBe(3);
+    expect(f.t.armies[f.at]!.types[3]).toBe(0xff);
+    expect(f.out.every(u => u.rec === -1)).toBe(true);    // the whole record's list entries are dropped
+    expect(f.t.rngCalls - calls).toBe(2);                 // one die per scored slot
+  });
+});
+
 
