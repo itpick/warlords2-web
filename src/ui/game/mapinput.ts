@@ -25,7 +25,7 @@ const SCROLL_TILES = 3;
 const PAN_SLOP = 4;
 
 type Track =
-  | { kind: 'map'; tile: Point; last: Point; dragged: boolean; e: MouseEv }
+  | { kind: 'map'; tile: Point; last: Point; dragged: boolean; e: MouseEv; select: boolean }
   | { kind: 'pan'; start: MouseEv; view: Point; dragged: boolean; tile: Point }
   | { kind: 'scroll'; vertical: boolean; part: ScrollPart; grab: number; lead: number };
 
@@ -79,7 +79,20 @@ export class MapInput {
       this.ctl.setCursor(1000 + Cur.Option);
       return;
     }
-    this.track = { kind: 'map', tile, last: tile, dragged: false, e };
+    this.track = { kind: 'map', tile, last: tile, dragged: false, e, select: this.selectsOther(tile, e) };
+  }
+
+  /** The press is cursor 5 on another own stack while one is selected (Shift held: PPC
+   *  FUN_1003b4a4 returns 5 over an own army at distance >= 1 only with GetKeys 0x38). 68k
+   *  CODE_046 FUN_00000436 case 5 makes the tracker with command 0x834, not the move tracker
+   *  0x57A, and PPC FUN_100a03b0 selects the clicked stack (FUN_10021524) as the tracker is made:
+   *  no path preview, no pending orders run, a drag selects as a click does. */
+  private selectsOther(tile: Point, e: MouseEv): boolean {
+    const lead = this.lead();
+    if (lead < 0) return false;
+    const a = this.ctl.state.armies[lead]!;
+    if (a.x === tile.x && a.y === tile.y) return false;
+    return mapCursorType(this.ctl, tile, e.mods) === Cur.Select;
   }
 
   mouseMove(e: MouseEv, down: boolean): void {
@@ -103,7 +116,7 @@ export class MapInput {
     // a press with a stack selected: the path to the tile under the pointer, once it left the
     // pressed tile (main.c:35120 TracePreviewPath; sDragPreview)
     const lead = this.lead();
-    if (lead < 0) return;
+    if (lead < 0 || t.select) return;
     const tile = this.ctl.tileAt(e.x, e.y);
     if (!tile) return;
     if (tile.x !== t.tile.x || tile.y !== t.tile.y) t.dragged = true;
@@ -149,8 +162,10 @@ export class MapInput {
       this.click(t.tile, false, t.start);
       return;
     }
-    if (t.dragged) this.dragRelease(t.last);
+    if (t.dragged && !t.select) this.dragRelease(t.last);
     else this.click(t.tile, false, t.e);
+    // the cursor at the release for the new selection (the original recomputes it every idle)
+    if (this.ctl.tileAt(e.x, e.y)) this.hover(e);
   }
 
   /** A drag released on `tile` with a stack selected: the path there and the move (main.c:35147
@@ -175,11 +190,14 @@ export class MapInput {
     const c = this.ctl, s = c.state, cur = s.current;
     const lead = this.lead(), sel = lead >= 0 ? s.armies[lead]! : undefined;
     const armies = c.selectedArmies();
+    const type = mapCursorType(c, tile, e.mods);
 
     // Orders pending, and this tile is not the attack: the stack's own tile cancels them. An
     // adjacent tile is a step onto that tile (the original's turn-3 click at [478, 660] spends
     // the one step and does not walk the stored path). A distant tile runs the stored path.
-    if (sel && sel.orders !== 0 && !isAdjacentAttackTarget(s, lead, tile.x, tile.y)) {
+    // Shift on another own stack (cursor 5) is the select tracker 0x834 instead (selectsOther).
+    const selectOther = type === Cur.Select && !!sel && (sel.x !== tile.x || sel.y !== tile.y);
+    if (sel && sel.orders !== 0 && !selectOther && !isAdjacentAttackTarget(s, lead, tile.x, tile.y)) {
       if (sel.x === tile.x && sel.y === tile.y) {
         c.send({ type: 'cancelPath', armies });
         c.preview = null;
@@ -191,7 +209,7 @@ export class MapInput {
       return;
     }
 
-    switch (mapCursorType(c, tile, e.mods)) {
+    switch (type) {
       case Cur.Boat: case Cur.Move:                       // 0x57A: the path and the move
       case Cur.Attack: case Cur.AttackTreaty:             // FUN_1002da54
         if (armies.length) c.runMove({ type: 'move', armies, to: tile });
@@ -202,6 +220,9 @@ export class MapInput {
         return;
       }
       case Cur.Select: {                                  // 0x834: select the stack
+        // FUN_10021524: the clicked tile's stack REPLACES the selection (FUN_10055c64 takes
+        // only records on that one tile), Shift-click included; stacks on two tiles are never
+        // one group - they join by moving onto one tile, then the stack panel groups them
         if (sel && sel.x === tile.x && sel.y === tile.y) {
           // re-click on the selection: the city under it opens (main.c)
           const ci = cityAt(s, tile.x, tile.y);

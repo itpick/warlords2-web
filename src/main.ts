@@ -139,6 +139,11 @@ async function boot() {
     app.onInvalidate();
   }, 100);
 
+  // The idle pass (MacApp DoSetCursor; PPC FUN_10083144): the map cursor follows a changed
+  // selection, a finished move or a new turn with the pointer at rest, as the original's
+  // cursor is recomputed on every idle, not only on mouse motion.
+  setInterval(() => app.idle(), 50);
+
   canvas.style.touchAction = 'none';   // pointer events, not browser panning/zooming, on the desktop
   // Audio needs a user gesture before browsers allow it: the first click or key unlocks
   // the sound context (src/audio). Later gestures are cheap no-ops.
