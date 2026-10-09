@@ -65,9 +65,9 @@ window.addEventListener('resize', rescale);
 document.addEventListener('fullscreenchange', rescale);
 fsButton?.addEventListener('click', toggleFullScreen);
 
-if (import.meta.env.DEV) mountSpeedToggle();
+mountSpeedToggle();
 
-/** Two labelled buttons in the letterbox, outside the game port. Only development builds call this. */
+/** Two labelled buttons in the letterbox, outside the game port. */
 function mountSpeedToggle(): void {
   const box = document.createElement('div');
   box.id = 'speed';
@@ -80,8 +80,8 @@ function mountSpeedToggle(): void {
   for (const mode of modes) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = mode === 'original' ? 'Original speed' : 'Fast dev speed';
-    b.title = mode === 'original' ? 'Original pacing, including the WAR hold' : 'Fast dev speed: skip waits';
+    b.textContent = mode === 'original' ? 'Original speed' : 'Fast speed';
+    b.title = mode === 'original' ? 'Original pacing, including the WAR hold' : 'Fast speed: skip the waits and animations';
     // mousedown preventDefault keeps focus on the game (Space/Enter must not activate the button)
     b.addEventListener('mousedown', e => e.preventDefault());
     b.addEventListener('click', () => { setSpeed(mode); paint(); });

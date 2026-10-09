@@ -110,7 +110,7 @@ test('speed: dev is fast unless ?speed=original; production is always original',
   expect(speedFor(true, '?speed=original')).toBe('original');
   expect(speedFor(true, '?scale=1&speed=original')).toBe('original');
   expect(speedFor(false, '')).toBe('original');
-  expect(speedFor(false, '?speed=fast')).toBe('original');
+  expect(speedFor(false, '?speed=fast')).toBe('fast');
 });
 
 test('seed 0 (and 2^31-1) is the Park-Miller fixed point: mapped to 1, every other seed kept', () => {
