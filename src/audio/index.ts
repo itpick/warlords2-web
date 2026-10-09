@@ -4,7 +4,13 @@
 // main.c's snd ids become the file names in assets/sounds/<id>-<name>.wav.
 //
 // Browsers refuse audio before a user gesture: init() runs on the first click/keydown
-// (main.ts). Until then play() is a no-op, as if muted.
+// (main.ts). Until then play() is a no-op, as if muted. init() preloads every effect (SND
+// in ./events), so the first turn bong is not lost to a cold cache; a play() that still
+// finds its buffer loading fires when the decode lands, if that is within LATE_PLAY_MS.
+//
+// The background music (./music) shares this context and the mute flag: onReady /
+// onMuteChange let it start and stop without this module importing it.
+import { SND } from './events';
 
 /** The page's storage. Unit tests run in Node, whose localStorage getter warns, so this
  *  looks at window only (absent there), like ui/speed.ts. */
@@ -35,7 +41,39 @@ export function setMuted(muted: boolean): void {
   } catch {
     // private mode: the flag lives until the page reloads
   }
+  const was = mutedFlag;
   mutedFlag = muted;
+  if (was !== muted) for (const f of muteListeners) f(muted);
+}
+
+const muteListeners: Array<(muted: boolean) => void> = [];
+const readyListeners: Array<() => void> = [];
+
+/** `f` runs whenever the mute flag changes (the music stops / restores with it). */
+export function onMuteChange(f: (muted: boolean) => void): void {
+  muteListeners.push(f);
+}
+
+/** `f` runs once the context exists (init on the first gesture, or a test's setContext);
+ *  at once if it already does. Listeners stay registered across reset() (they are module
+ *  wiring, not page state). */
+export function onReady(f: () => void): void {
+  readyListeners.push(f);
+  if (ctx && !broken) f();
+}
+
+function fireReady(): void {
+  for (const f of readyListeners) f();
+}
+
+/** The shared AudioContext once init ran (null before, or when audio is unavailable). */
+export function audioContext(): AudioContext | null {
+  return broken ? null : ctx;
+}
+
+/** The assets directory init() was given ('' before init). */
+export function assetBase(): string {
+  return base;
 }
 
 export function muted(): boolean {
@@ -53,6 +91,13 @@ const buffers = new Map<string, AudioBuffer | null>();
 const pending = new Map<string, Promise<AudioBuffer | null>>();
 const playing = new Set<AudioBufferSourceNode>();
 
+/** A play() that finds its buffer still loading fires when it lands, if within this many ms
+ *  of the call; later than that the moment has passed (a bong 2 s after its banner would be
+ *  wrong), so it stays silent like the original's failed GetResource. */
+export const LATE_PLAY_MS = 300;
+
+const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
 /** Call once from a user gesture (click / keydown) before any sound may fire. Later
  *  calls are cheap. `baseUrl` is the assets directory (as loadAssets's `base`). */
 export function init(baseUrl = '/assets'): void {
@@ -65,6 +110,15 @@ export function init(baseUrl = '/assets'): void {
   }
   base = baseUrl;
   if (ctx.state === 'suspended') void ctx.resume();
+  preload(Object.values(SND));
+  fireReady();
+}
+
+/** Starts fetching and decoding `names` now (init does it for every effect), so their first
+ *  play() fires at once. */
+export function preload(names: readonly string[]): void {
+  if (!ctx || broken) return;
+  for (const n of names) cached(n);
 }
 
 /** The player is wired up (init ran and the context is usable). */
@@ -108,26 +162,27 @@ function load(name: string): Promise<AudioBuffer | null> {
   return p;
 }
 
-/** A decoded buffer from cache, or null if not loaded yet. */
+/** A decoded buffer from cache, or null if not loaded yet (the load starts here). */
 function cached(name: string): AudioBuffer | null {
   if (!ctx) return null;
-  let b = buffers.get(name);
-  if (b === undefined) {
-    b = null;
+  const b = buffers.get(name);
+  if (b !== undefined) return b;
+  if (!pending.has(name)) {
     void load(name).then(buf => {
-      if (buf) buffers.set(name, buf);
-      pending.delete(name);
+      // a failed decode is remembered as null: no refetch on every play
+      buffers.set(name, buf);
     });
   }
-  return b;
+  return null;
 }
 
 export type PlayOpts = { volume?: number };
 
 /** Fires one SoundHit (from audio/events) by name at its volume. Fire-and-forget: the
  *  call never waits and sounds overlap (main.c PlaySound -> SndPlay async). No-op before
- *  init(), while muted, with no loaded buffer yet (the first play warms the cache), or
- *  when decode failed. */
+ *  init(), while muted, or when decode failed. A buffer still loading (init preloads them
+ *  all; the first gesture may race the first sound) plays when it lands if that is within
+ *  LATE_PLAY_MS of the call. */
 export function play(hit: { name: string; volume?: number }): void;
 
 /** Fires `name` (assets/sounds/<name>.wav) now, at `volume` (0..1). */
@@ -138,7 +193,18 @@ export function play(nameOrHit: string | { name: string; volume?: number }, opts
   const volume = (typeof nameOrHit === 'string' ? opts.volume : nameOrHit.volume) ?? 1;
   if (!ctx || broken || mutedFlag) return;
   const b = cached(name);
-  if (!b) return;
+  if (b) { start(b, volume); return; }
+  const p = pending.get(name);
+  if (!p || buffers.has(name)) return;   // decode failed earlier: silence
+  const asked = clock(), c0 = ctx;
+  void p.then(buf => {
+    if (!buf || ctx !== c0 || mutedFlag || clock() - asked > LATE_PLAY_MS) return;
+    start(buf, volume);
+  });
+}
+
+function start(b: AudioBuffer, volume: number): void {
+  if (!ctx) return;
   try {
     const src = ctx.createBufferSource();
     src.buffer = b;
@@ -162,5 +228,6 @@ export function setContext(c: AudioContext | null, baseUrl = '/assets'): void {
   if (c !== null) {
     broken = false;
     if (base === '') base = baseUrl;
+    fireReady();
   }
 }
