@@ -25,7 +25,6 @@ import { citySlotStat } from './production';
 import { fogBit } from './fog';
 
 const turnOf = (s: GameState) => (s.turn < 2 ? 1 : s.turn);
-const stat = (w: World, t: number, k: number) => ((w.units[t]?.stats[k] ?? 0) << 16) >> 16;
 
 function setDefence(s: GameState, ci: number): void {
   s.cities[ci]!.defence = filledSlots(s, ci).length < 3 ? 1 : 2;
@@ -67,7 +66,11 @@ export function aiSack(s: GameState, w: World, p: number, ci: number): void {
 
 /** main.c AIRaze (PPC FUN_1001bbf0(city, forced)): refused with three own neighbours within 45
  *  (unless forced); a city worth >= 900, or razing off, is sacked instead (-1). A razed city:
- *  notoriety + 1d15+10, role 0, then FUN_1001f5e8 (flood 15) picks the city to carry on to. */
+ *  notoriety + 1d15+10, then FUN_1001f5e8 picks the city to carry on to: the stack's flood 15 from
+ *  the razed city's corner (FUN_100448e4(15, cityX, cityY, mode, flags)) and FUN_1001f220(x, y, 1),
+ *  which passes over the side's own cities (main.c flooded from the stack, scored its own cities
+ *  +20 / 15 % and set the razed city's role to 0: none of that is in the PPC; FUN_1004f438 only
+ *  makes the city neutral). */
 export function aiRaze(s: GameState, w: World, p: number, ci: number, recs: number[], forced: boolean, ev: GameEvent[]): number {
   const b = s.ai[p]!;
   const v = sackValue(s, w, ci);
@@ -79,19 +82,17 @@ export function aiRaze(s: GameState, w: World, p: number, ci: number, recs: numb
     razeCity(s, ci, p);
     ev.push({ type: 'razed', city: ci });
     s.players[p]!.notoriety += dice(s, 1, 15, 0) + 10;
-    b.role[ci] = 0;
     const n = Math.min(s.cityCount, AI_CITIES), minMP = aiStackMinMP(s, recs);
-    const flood = aiFloodForStack(s, w, p, recs, 15);
+    const flood = aiFloodForStack(s, w, p, recs, 15, { x: s.cities[ci]!.x, y: s.cities[ci]!.y });
     let best = -1, bestScore = -1;
     for (let k = n - 1; k >= 0; k--) {
-      if (!realCity(s, w, k) || k === b.questCity || (b.cflags[k]! & 1)) continue;
       const o = aiCityOwner(s, k);
-      if (!(o === 0x0f || o === p || aiAtWar(s, p, o))) continue;
+      if (o === p) continue;                             // FUN_1001f220 param_3 = 1
+      if (!realCity(s, w, k) || k === b.questCity || (b.cflags[k]! & 1)) continue;
+      if (!(o === 0x0f || aiAtWar(s, p, o))) continue;
       const r = aiReach(s, flood, k);
       if (!r.ok) continue;
-      let cost = r.cost, e: number;
-      if (o === p) { cost += 20; e = 15; }
-      else e = aiWinEstimate(s, w, p, recs, s.cities[k]!.x, s.cities[k]!.y);
+      const cost = r.cost, e = aiWinEstimate(s, w, p, recs, s.cities[k]!.x, s.cities[k]!.y);
       const score = (e < 51 || cost >= minMP) ? (e < 11 ? -2 : e * 5 - cost + 100) : e * 10 - cost + 400;
       if (bestScore < score) { bestScore = score; best = k; }
     }
@@ -111,12 +112,18 @@ function vectorTo(s: GameState, w: World, ci: number, dst: number): void {
   if (ci < 100) s.cities[ci]!.vector = dst;
 }
 
-/** main.c AIFrontReset (FUN_1000de24 + FUN_1001ae14): the front is given up; its staging city
- *  and feeders go back to role 8. */
+/** main.c AIFrontReset (PPC FUN_1001ae14): the front is given up; its staging city and feeders go
+ *  back to role 8, then FUN_1000de24 clears it. */
 export function aiFrontReset(s: GameState, p: number, f: number): void {
   const b = s.ai[p]!, fr = b.fronts[f]!;
   if (fr.staging >= 0 && fr.staging < AI_CITIES) b.role[fr.staging] = 8;
   for (const c of fr.feeders) if (c >= 0 && c < AI_CITIES) b.role[c] = 8;
+  frontClear(s, p, f);
+}
+
+/** PPC FUN_1000de24: the front's record cleared (no role changes; FUN_1000f410 calls it alone). */
+function frontClear(s: GameState, p: number, f: number): void {
+  const fr = s.ai[p]!.fronts[f]!;
   fr.active = 0; fr.targetPlayer = -1; fr.staging = -1; fr.flags = 0; fr.minMoves = 0;
   fr.feeders = [-1, -1, -1, -1]; fr.stacks = [-1, -1, -1, -1];
   fr.targets = [-1, -1, -1, -1, -1, -1]; fr.targetDist = [-1, -1, -1, -1, -1, -1];
@@ -285,9 +292,8 @@ export function aiPickFeeders(s: GameState, w: World, p: number, f: number): voi
     if (!(fr.flags & 0x38) && (cf & 0xc8)) continue;
     const good = aiCityGoodSlotIdx(s, w, p, ci);
     if (good < 0) continue;
-    const t = s.cities[ci]!.slots[good]!;
-    if (citySlotStat(s, w, ci, t, 3) < thr) continue;
-    const st = citySlotStat(s, w, ci, t, 0);
+    if (slotStat(s, w, ci, good, 3) < thr) continue;     // city +0x1626 + slot
+    const st = slotStat(s, w, ci, good, 0);              // city +0x1622 + slot
     let worst = -1, worstV = 100;
     for (let k = 0; k < 4; k++) {
       if (fr.feeders[k] === -1) { worst = k; break; }
@@ -296,6 +302,16 @@ export function aiPickFeeders(s: GameState, w: World, p: number, f: number): voi
     if (worst !== -1 && (fr.feeders[worst] === -1 || worstV <= st)) { fr.feeders[worst] = ci; slotStr[worst] = st; }
   }
   for (const c of fr.feeders) if (c !== -1) b.role[c] = 6;
+}
+
+/** The city's own stat of slot k (city record +0x1E+k strength, +0x22+k moves; PPC reads the
+ *  bytes by slot, not by type). A blank slot (strength and moves 0) falls back to the army set,
+ *  as citySlotStat does. */
+function slotStat(s: GameState, w: World, ci: number, k: number, which: 0 | 3): number {
+  const c = s.cities[ci]!, t = c.slots[k] ?? -1;
+  if (t < 0) return 0;
+  if ((c.slotStrength[k] ?? 0) !== 0 || (c.slotMove[k] ?? 0) !== 0) return which === 0 ? c.slotStrength[k]! : c.slotMove[k]!;
+  return citySlotStat(s, w, ci, t, which);
 }
 
 /** main.c AICityGoodSlot's slot index (FUN_1001f648 *slotOut): -1 when the city has no good slot. */
@@ -308,8 +324,11 @@ function aiCityGoodSlotIdx(s: GameState, w: World, p: number, ci: number): numbe
 }
 
 /** main.c AIClassifyCities (FUN_1001fcc0): the feeder classes A (strong flyers, 0x40), B (fast,
- *  0x80), C (quick, 0x08) and each front's class and minimum moves. */
-function classifyCities(s: GameState, w: World, p: number): void {
+ *  0x80), C (quick, 0x08) and each front's class and minimum moves. The strengths and moves are
+ *  the city's own slot bytes (+0x1622 / +0x1626 + slot; main.c read the army set's). The tail's
+ *  switch (jump table, disassembled 0x100204b4-0x10020604): front 0 moves 12 with more than 7
+ *  class-C slots (r29), fronts 1-3 the C / B / A flag and moves 12 / 16 / 12 with more than 3. */
+export function aiClassifyCities(s: GameState, w: World, p: number): void {
   const b = s.ai[p]!;
   const cc = Math.min(s.cityCount, AI_CITIES);
   let active = 0;
@@ -323,7 +342,7 @@ function classifyCities(s: GameState, w: World, p: number): void {
     const slot = aiCityGoodSlotIdx(s, w, p, ci);
     if (slot < 0) continue;
     const t = s.cities[ci]!.slots[slot]!;
-    let sv = stat(w, t, 0);
+    let sv = slotStat(s, w, ci, slot, 0);              // the city's slot strength (+0x1622 + slot)
     if (aiTypeFlag(w, t, 5) === 1) sv += 2;
     let worst = -1, worstV = sv;
     for (let i = 7; i >= 0; i--) {
@@ -339,7 +358,7 @@ function classifyCities(s: GameState, w: World, p: number): void {
   if (active === 4) {
     for (let ci = cc - 1; ci >= 0; ci--) {
       if (!realCity(s, w, ci) || aiCityOwner(s, ci) !== p || !aiFeederCandidate(s, p, ci, true) || !(b.cflags[ci]! & 2)) continue;
-      const ok = slotsOf(ci).some(t => t >= 0 && aiTypeFlag(w, t, 0) !== 0 && stat(w, t, 0) > 4);
+      const ok = slotsOf(ci).some((t, k) => t >= 0 && aiTypeFlag(w, t, 0) !== 0 && slotStat(s, w, ci, k, 0) > 4);
       if (ok) { b.clsAcnt++; b.cflags[ci] = b.cflags[ci]! | 0x40; }
     }
   }
@@ -348,7 +367,7 @@ function classifyCities(s: GameState, w: World, p: number): void {
     for (let ci = cc - 1; ci >= 0; ci--) {
       if (!realCity(s, w, ci) || aiCityOwner(s, ci) !== p || !aiFeederCandidate(s, p, ci, true)) continue;
       if (b.cflags[ci]! & 0x40) { if (budget === 0) continue; b.cflags[ci] = b.cflags[ci]! & ~0x40; budget--; }
-      const ok = slotsOf(ci).some(t => t >= 0 && (aiTypeFlag(w, t, 5) === 1 || b.minSlotStr <= stat(w, t, 0)) && stat(w, t, 3) > 15);
+      const ok = slotsOf(ci).some((t, k) => t >= 0 && (aiTypeFlag(w, t, 5) === 1 || b.minSlotStr <= slotStat(s, w, ci, k, 0)) && slotStat(s, w, ci, k, 3) > 15);
       if (ok) { b.clsBcnt++; b.cflags[ci] = b.cflags[ci]! | 0x80; }
     }
   }
@@ -363,8 +382,8 @@ function classifyCities(s: GameState, w: World, p: number): void {
       for (let i = 3; i >= 0; i--) {
         const t = s.cities[ci]!.slots[i]!;
         if (t < 0) continue;
-        const mv = stat(w, t, 3);
-        if ((aiTypeFlag(w, t, 5) === 1 || b.minSlotStr <= stat(w, t, 0)) && mv > 11) {
+        const mv = slotStat(s, w, ci, i, 3);
+        if ((aiTypeFlag(w, t, 5) === 1 || b.minSlotStr <= slotStat(s, w, ci, i, 0)) && mv > 11) {
           slotsC++;
           if (b.clsBcnt < 8 || mv > 15) ok = true;
         }
@@ -403,19 +422,19 @@ export function aiStepOpenFront(s: GameState, w: World, p: number): void {
   if (!(active < b.frontCount && S !== 0 && (active === 0 || S > 2))) return;
   for (let f = b.frontCount - 1; f >= 0; f--) if (!b.fronts[f]!.active) pick = f;
   if (pick === -1) return;
-  aiFrontReset(s, p, pick);
+  frontClear(s, p, pick);                              // FUN_1000de24, not FUN_1001ae14
   const target = aiPickTargetPlayer(s, w, p);
   if (target === -1) return;
   const fr = b.fronts[pick]!;
   const staging = pickStaging(s, w, p, target, fr.targets, fr.targetDist);
-  if (staging === -1) { aiFrontReset(s, p, pick); return; }
+  if (staging === -1) { frontClear(s, p, pick); return; }
   fr.active = 1; fr.targetPlayer = target; fr.staging = staging;
   b.role[staging] = 7;
   frontPolicy(s, p, pick);
   aiSetProposed(s, p, target, 2);
   removeFeeder(s, p, staging);
   frontTargetNeigh(s, p, pick);
-  classifyCities(s, w, p);
+  aiClassifyCities(s, w, p);
 }
 
 /** main.c AIFrontValidateTargets (FUN_1001af38): targets lost or the quest city go; the staging
@@ -609,14 +628,16 @@ function fieldAttack(s: GameState, w: World, p: number, st: number[], targetPlay
   for (let px = x - radius; px < x + radius; px++) {
     for (let py = y - radius; py < y + radius; py++) {
       if (px < 0 || py < 0 || px >= MAP_W || py >= MAP_H) continue;
-      let units = 0, str = 0, heroes = 0, enemy = false;
+      // the tile's army stamp (map bit 0x10) of the target player (low nibble)
+      const tf = s.tileFlags[py * MAP_W + px]!;
+      if (!(tf & 0x10) || (tf & 0x0f) !== targetPlayer) continue;
+      // FUN_1001f0ac: every unit on the tile, whoever's
+      let units = 0, str = 0, heroes = 0;
       for (let i = 0; i < Math.min(s.armies.length, 100); i++) {
         const a = s.armies[i]!;
-        if (a.x !== px || a.y !== py || a.types[0] === 0xff || a.owner !== targetPlayer) continue;
-        enemy = true;
+        if (a.x !== px || a.y !== py || a.types[0] === 0xff) continue;
         for (let k = 0; k < 4; k++) if (a.types[k] !== 0xff) { units++; str += a.strength[k]!; if (a.types[k] === 0x1c) heroes++; }
       }
-      if (!enemy) continue;
       const t = terrainAt(s, w, px, py);
       if (t === 10 || t === 3 || t === 2) continue;
       let cost = flood[py * MAP_W + px]!;
@@ -754,7 +775,7 @@ function frontStep(s: GameState, w: World, p: number, f: number, ev: GameEvent[]
 export function aiStepAttackGroups(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   const b = s.ai[p]!;
   if (b.rolesPassCount === 0) return;
-  classifyCities(s, w, p);
+  aiClassifyCities(s, w, p);
   for (let ci = Math.min(s.cityCount, AI_CITIES) - 1; ci >= 0; ci--)
     if (realCity(s, w, ci) && aiCityOwner(s, ci) === p && b.role[ci] === 7) b.role[ci] = 8;
   for (let f = 0; f < b.frontCount; f++) {
