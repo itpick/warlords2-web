@@ -8,7 +8,7 @@ import { MAP_H, MAP_W } from '../data/scenario';
 import type { Army, GameState, HeroOffer } from './state';
 import { handle } from './registry';
 import { dice } from './rng';
-import { EMPTY, capitalOf, capitalXY, cityAt, newArmy, recalcArmyStrength } from './armies';
+import { EMPTY, capitalOf, capitalXY, cityAt, clearBlessed, newArmy, recalcArmyStrength } from './armies';
 import { addHistoryLine } from './history';
 import { typeStat } from './production';
 
@@ -194,6 +194,7 @@ export function addAlliesToStack(s: GameState, w: World, armyIdx: number, type: 
     dst.upkeep[ds] = 0;                                   // +0x22+k
     dst.xp[ds] = 0;                                       // +0x26+k
     dst.medals[ds] = 0;
+    clearBlessed(dst, ds);
     if (ds === 0) { dst.sprite = w.units[type]?.id ?? type; dst.mp = mv; }   // FUN_10053838: cur = moves
     recalcArmyStrength(dst);
     const o = y * MAP_W + x;

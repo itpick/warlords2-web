@@ -3,7 +3,7 @@ import type { World } from '../data/world';
 import { roadTile, MAP_H, MAP_W } from '../data/scenario';
 import { terrainAt } from './terrain';
 import type { GameState } from './state';
-import { EMPTY, NEUTRAL, cityAt, newArmy, recalcArmyStrength, removeArmy } from './armies';
+import { EMPTY, NEUTRAL, cityAt, clearBlessed, newArmy, recalcArmyStrength, removeArmy } from './armies';
 import { fogUpdatePlayer } from './fog';
 import { ITEM_ST_CARRIED, ITEM_ST_GROUND, aiTurnOneHero } from './heroes';
 import { TERRAIN_COST, unitFlies } from './move';
@@ -283,6 +283,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
             if (k < 0) continue;
             a.types[k] = t; a.baseMove[k] = citySlotStat(s, w, i, t, 3); a.strength[k] = str();
             a.upkeep[k] = slotUpkeep(s, w, i, t); a.xp[k] = 0; a.medals[k] = 0;
+            clearBlessed(a, k);
             recalcArmyStrength(a);
             made = true;
             break;

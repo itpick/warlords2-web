@@ -21,6 +21,12 @@ export function newArmy(): Army {
   };
 }
 
+/** Slot k's temple blessings go with its unit (Army.blessed: four bits per slot). */
+export function clearBlessed(a: Army, k: number): void {
+  if (a.blessed) a.blessed &= ~(0xf << (k * 4));
+  if (a.blessed === 0) delete a.blessed;
+}
+
 /** The number of filled unit slots. */
 export function unitCount(a: Army): number {
   return a.types.filter(t => t !== EMPTY).length;

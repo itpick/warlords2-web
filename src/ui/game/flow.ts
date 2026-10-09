@@ -21,6 +21,9 @@ import { MedalWindow } from './medalwin';
 import { NoticeWindow } from './notice';
 import { PillageWindow } from './pillagewin';
 import { VictoryWindow } from './victorywin';
+import { TempleWindow } from './templewin';
+import { formatLine } from './dialogs';
+import { stackHasHero, templeUnder } from '../../engine/search';
 import { AskWindow } from './askwin';
 import type { GameController, UiRequest } from './controller';
 import { CMD, commandEnabled, ownTurn } from './menus';
@@ -338,7 +341,38 @@ export class GameFlow {
       case CMD.moveGroup: case CMD.cancelPath: case CMD.nextGroup: case CMD.deselect:
         this.ctl.command(cmd);
         return;
+      case CMD.search: this.spawn(this.search()); return;
       default: this.beep();
+    }
+  }
+
+  /** Heroes > Search… and the "?" slot (PPC FUN_1005447c) for the selected stack. At a temple a
+   *  stack with a hero first gets View 4110 (FUN_1004bd0c: the temple music, Bless or Quest); a
+   *  stack without one is blessed at once (FUN_10052900); then View 1020 with DAT 334 ("We have
+   *  already blessed thee!"), 335 ("Thou hast been blessed!") or 336 ("%d armies have been
+   *  blessed!"). The ruin search (FUN_100539e8) is not built for the human: it beeps. */
+  private async search(): Promise<void> {
+    const c = this.ctl, armies = c.selectedArmies();
+    const si = templeUnder(c.state, c.w, armies);
+    if (si < 0) { this.placeholder('ruinSearch'); this.beep(); return; }
+    this.running++;
+    try {
+      if (stackHasHero(c.state, armies)) {
+        c.phase = 'dialog';
+        c.onChange();
+        selectMusic(MUSIC.temple);
+        const tw = new TempleWindow(this.a, c.state.cities[si]?.name ?? '');
+        if (await this.modal(tw, tw.done) !== 'bless') return;
+      }
+      for (const e of c.send({ type: 'search', armies }))
+        if (e.type === 'blessed')
+          await this.notice([formatLine(this.a.dat[e.count === 0 ? 334 : e.count === 1 ? 335 : 336] ?? '', undefined, e.count)]);
+    } finally {
+      this.running--;
+      if (this.running === 0) {
+        c.phase = c.state.over ? 'over' : 'play';
+        c.onChange();
+      }
     }
   }
 

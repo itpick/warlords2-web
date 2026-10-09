@@ -8,15 +8,16 @@
 // Commands enabled in M2 (the others wait for their milestone): End Turn 1900, Next Group 1405,
 // Move All Armies 1403 on the own turn; Move Group 1402 and Cancel Path 1404 for a selected stack
 // with a pending path (PPC FUN_1003d734's 'move' / 'dele' rules); Deselect Group 1408 with a
-// selection.
+// selection; Heroes > Search… 1603 by the original's DoSetupMenus rule (engine searchEnabled).
 import { HELP_MENU_ID } from '../menubar';
 import { hasDestination, pathStepsRemain } from '../../engine/stack';
+import { searchEnabled } from '../../engine/search';
 import type { GameController } from './controller';
 
 export const CMD = {
   open: 20, save: 30, saveAs: 32, revert: 34,
   moveGroup: 1402, moveAll: 1403, cancelPath: 1404, nextGroup: 1405, leaveGroup: 1406, deselect: 1408,
-  endTurn: 1900, saveAndEndTurn: 1907,
+  search: 1603, endTurn: 1900, saveAndEndTurn: 1907,
 } as const;
 
 const FILE = 2, EDIT = 3, ORDERS = 4, REPORTS = 5, HEROES = 6, VIEW = 7, HISTORY = 8, GAME = 9;
@@ -66,6 +67,7 @@ export function commandEnabled(ctl: GameController, cmd: number): boolean {
     case CMD.moveGroup: return !!lead && pathStepsRemain(lead);
     case CMD.cancelPath: return !!lead && hasDestination(lead);
     case CMD.deselect: return ctl.selection !== null;
+    case CMD.search: return searchEnabled(ctl.state, ctl.w, ctl.selectedArmies());
     default: return false;
   }
 }
