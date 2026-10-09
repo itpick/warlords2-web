@@ -71,16 +71,10 @@ test('computer sides move their armies on their turns (fast speed, 5 rounds)', a
 
 test('at the original pacing a computer stack is shown with the halo while it moves, the view on it', async ({ page }) => {
   test.setTimeout(300000);
-  await toPlay(page, '?speed=fast&scale=1');
-  for (let round = 0; round < 3; round++) {                      // a few rounds so the computers have armies
-    await page.evaluate(() => (window as any).__wl.command(1900));
-    await settleTurn(page);
-  }
+  await page.goto('/?scale=1');
   await page.evaluate(() => localStorage.setItem('wl.speed', 'original'));
-  await page.reload();
-  // the reload is a fresh app: replay to the same point is not needed; any game shows the turns
   await toPlay(page, '?scale=1');
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < 2; round++) {                      // two rounds so the computers have armies
     await page.evaluate(() => (window as any).__wl.command(1900));
     await settleTurn(page);
   }
