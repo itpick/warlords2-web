@@ -1,8 +1,8 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { apply } from '../../src/engine/commands';
 import { decodeSave, encodeSave } from '../../src/engine/save';
 import { Files, type PickOpen } from '../../src/ui/files';
-import { MemorySaveStore } from '../../src/ui/saves';
+import { MemorySaveStore, formatSavedAt, newestFirst } from '../../src/ui/saves';
 import { GameFlow } from '../../src/ui/game/flow';
 import { commandEnabled } from '../../src/ui/game/menus';
 import { AskWindow } from '../../src/ui/game/askwin';
@@ -58,6 +58,54 @@ function makeFiles(opts: {
   });
   return { g, flow, files, store, getName: () => name, setName: (n: string | null) => { name = n; g.ctl.saveName = n; } };
 }
+
+describe('save times', () => {
+  test('entries carry the write time, newest first; a rewrite moves the slot to the top', async () => {
+    let t = 1000;
+    const store = new MemorySaveStore(() => t);
+    await store.write('old', 'a'); t = 2000;
+    await store.write('new', 'b');
+    expect(await store.entries()).toEqual([{ name: 'new', savedAt: 2000 }, { name: 'old', savedAt: 1000 }]);
+    t = 3000;
+    await store.write('old', 'c');
+    expect((await store.entries()).map(e => e.name)).toEqual(['old', 'new']);
+  });
+
+  test('saves with no recorded time sort after timed ones, by name', () => {
+    const list = [{ name: 'b' }, { name: 'x', savedAt: 5 }, { name: 'a' }, { name: 'y', savedAt: 9 }];
+    expect([...list].sort(newestFirst).map(e => e.name)).toEqual(['y', 'x', 'a', 'b']);
+  });
+
+  test('Load Game draws each save time on its row; a slot without one draws none', () => {
+    const { w, s } = occupied();
+    const g = gameScreen(w, s, 'map_t1_full.png');
+    const t = new Date(2026, 9, 9, 15, 42).getTime();
+    const lw = new LoadWindow(['alpha', 'legacy'], 'Load Game', [t, undefined]);
+    g.wm.add(lw);
+    const drawn = vi.spyOn(g.port, 'drawString');
+    g.draw();
+    const texts = drawn.mock.calls.map(c => String(c[0]));
+    expect(texts).toContain(formatSavedAt(t));
+    expect(texts).toContain('alpha');
+    expect(texts).toContain('legacy');
+    expect(texts.filter(x => x === formatSavedAt(t))).toHaveLength(1);
+  });
+
+  test('Open lists the newest save first', async () => {
+    let now = 1;
+    const store = new MemorySaveStore(() => now);
+    await store.write('first', 'x'); now = 2;
+    await store.write('second', 'y');
+    expect((await store.entries())[0]!.name).toBe('second');
+  });
+});
+
+describe('the Save As name field owns the keyboard', () => {
+  test('a name-asking window takes text (F types, not full screen); a Yes/No question does not', () => {
+    expect(new AskWindow(['Save Game', 'Type the name'], 'untitled').takesText()).toBe(true);
+    expect(new AskWindow(['Revert', 'Revert to the last']).takesText()).toBe(false);
+  });
+});
 
 describe('MemorySaveStore', () => {
   test('starts empty; write then list and read', async () => {
