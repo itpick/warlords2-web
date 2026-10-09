@@ -14,6 +14,8 @@ import { applyBattle, awardMedal, battleRounds, battleValues, gatherBattle, show
 import {
   PMODE_FLYING, TERRAIN_COST, armyHasFlightItem, moveStackTo, moversMinMP, pathBuildStack, roadAt, unitFlies, unitNaval,
 } from './move';
+import { questActive, questCheck, questNoteBattle } from './quests';
+import { aiQuestAfterBattle } from './aiHeroes';
 
 /** The owner of the army standing on the tile, else the city's, else 15 (no one). */
 function tileOwner(s: GameState, to: Point): number {
@@ -202,6 +204,7 @@ function fight(
   }
   if (b.city >= 0 && m.owner >= 0 && m.owner < 8) s.cities[b.city]!.attackedBy |= 1 << m.owner;
   const won = battleRounds(s, w, b);                       // an empty defender list wins and rolls nothing
+  questNoteBattle(s, b, m.owner);                          // main.c QuestNoteBattle: before the dead leave
   // applyBattle / capture remove dead records and slide the later ones down, so the battle
   // unit's rec is stale afterwards. The name has to be read while the stack is still there.
   const heroName = survivingHeroName(s, b);
@@ -247,6 +250,11 @@ function fight(
     attSide: m.owner, defSprites: sprites(s, b.def, 0, b.kills), attSprites: sprites(s, b.att, 1, b.kills),
     kills: b.kills, lines, loot,
   });
+  // the end of the battle (FUN_1002fd74 for a human, FUN_10030490 for a computer, where the stack
+  // already stands on the tile): the mover's quest (FUN_1004e384(0)), then the computer's
+  // FUN_10012a8c with the battle tile
+  if (m.owner === s.current && questActive(s, m.owner)) questCheck(s, w, m.owner, 0, 0, ev);
+  if (!human) aiQuestAfterBattle(s, w, m.owner, to.x, to.y, ev);
   return won;
 }
 

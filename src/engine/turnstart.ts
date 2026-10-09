@@ -7,6 +7,7 @@ import { EMPTY, NEUTRAL, cityAt, newArmy, recalcArmyStrength, removeArmy } from 
 import { fogUpdatePlayer } from './fog';
 import { ITEM_ST_CARRIED, aiTurnOneHero } from './heroes';
 import { citySlotStat, slotUpkeep } from './production';
+import { questActive, questCheck } from './quests';
 
 /** gs+0xf0+p*2, the +2-strength flag for new units: nothing writes it after the SCN copy, so it is
  *  the SCN's little-endian short at SCN+0xEF+p*2 (gs = SCN + 1 byte); 0 in every shipped scenario. */
@@ -308,6 +309,8 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     if (o) o.flags &= ~0x240;
   }
   pl.nextRef = { x: pl.capital.x, y: pl.capital.y };
+  // the side's quest at its turn start (PPC FUN_100651cc: FUN_1004e384(-1) after FUN_100558f8)
+  if (questActive(s, p)) questCheck(s, w, p, -1, 0, []);
   // TODO(M3): the human's hero level-ups come here (main.c, after the reset; PPC_0002.c:21649)
 
   // --- 4. Fog

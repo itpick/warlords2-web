@@ -42,7 +42,7 @@ function dist(x1: number, y1: number, x2: number, y2: number): number {
 }
 
 // main.c IsSpecialItemTV (FUN_1003956c): movement, flying, command > 1, standard
-function isSpecialItem(type: number, value: number): boolean {
+export function isSpecialItem(type: number, value: number): boolean {
   return type === ITEM_TYPE_MOVEMENT || type === ITEM_TYPE_FLYING || (type === ITEM_TYPE_COMMAND && value > 1) || type === ITEM_TYPE_FLAT_PLUS;
 }
 

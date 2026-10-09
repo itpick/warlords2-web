@@ -22,6 +22,7 @@ import {
 import { aiNeighbours, aiNeutralNeighbours } from './aiNb';
 import { aiMoveStack, aiCityOwner } from './aiMove';
 import { aiWinEstimate } from './aiBattle';
+import { questActive, questGenerateAI } from './quests';
 
 export const AIO_RELEASED = 0x20, AIO_STUCK = 0x40, AIO_CONTINUE = 0x80, AIO_EXPED = 0x100, AIO_DONE = 0x200;
 
@@ -235,6 +236,10 @@ export function aiSearchSite(s: GameState, w: World, p: number, heroRec: number,
       syncAIOrders(s);
     }
   }
+  // FUN_10013a10: after FUN_1005447c, a temple with Quests on (gs+0x11e) and no quest held: the
+  // hero takes one (FUN_1004b11c(1))
+  if (isTemple(s, si) && s.options.quests && !questActive(s, p) && s.armies[heroRec] && aiRecHasHero(s.armies[heroRec]!))
+    questGenerateAI(s, w, p, heroRec);
   const h = s.armies[heroRec];
   if (!h || !aiRecHasHero(h)) return 0;
   const o = s.aiOrders[heroRec]!;

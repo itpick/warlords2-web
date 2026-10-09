@@ -20,6 +20,8 @@ import { aiWinEstimate } from './aiBattle';
 import { aiGarrisonCity } from './aiExpand';
 import { aiBlessedAt, aiFreeRoam, aiSearchSite } from './aiRoam';
 import { heroTrack } from './aiRecords';
+import { QUEST_OCCUPY, QUEST_RAZE, questActive, questCheck, questHeroAttacked, questRec } from './quests';
+import { aiRaze } from './aiFront';
 
 type HeroInfo = {
   rec: number[]; city: number[]; ruin: number[]; flightItem: number[];
@@ -62,30 +64,78 @@ function heroSearchHere(s: GameState, w: World, p: number, rec: number, ev: Game
   aiSearchSite(s, w, p, rec, si, ev);
 }
 
-/** QUEST HOOK (PPC FUN_100159c8, the temple branch at 0x10015a9c: gs+0x11e (Quests) on and the
- *  side's quest record gs+0x1142 + p*0xC empty): the hero may take a quest, so a temple within
- *  min(range, 11) is its quest temple (h.temple, AIHeroChoose's choice 1). Quests are not
- *  modelled, so no side may take one: false. Wire to `s.options.quests && !<p holds a quest>`. */
+/** PPC FUN_100159c8's temple branch (0x10015a9c): with Quests on (gs+0x11e) and the side's quest
+ *  record (gs+0x1142 + p*0xC) empty, the hero may take a quest, so a temple within min(range, 11)
+ *  is its quest temple (h.temple, AIHeroChoose's choice 1). */
 export function aiQuestTempleOpen(s: GameState, p: number): boolean {
-  void s; void p;
-  return false;
+  return s.options.quests && !questActive(s, p);
 }
 
-/** QUEST HOOK (PPC FUN_100164e4 at 0x1001662c: gs+0x11e on, the quest record gs+0x1142 + p*0xC
- *  live and its hero (+0x1146) this record): FUN_10015324(idx, heroes), main.c AIHeroQuest, takes
- *  the quest stack to the quest; non-zero ends this hero's step (no ruin, no picks). Quests are
- *  not modelled: false. */
+/** PPC FUN_100164e4 at 0x1001662c: with Quests on, the quest record live and its hero (+0x1146)
+ *  this record, FUN_10015324 (main.c AIHeroQuest) takes the quest stack to the quest; true ends
+ *  this hero's step (no ruin, no picks). */
 export function aiHeroQuestHook(s: GameState, w: World, p: number, idx: number, heroRec: number, ev: GameEvent[]): boolean {
-  void s; void w; void p; void idx; void heroRec; void ev;
-  return false;
+  void idx;
+  const q = questRec(s, p);
+  if (!s.options.quests || !q.active || q.hero !== heroRec) return false;
+  return aiHeroQuest(s, w, p, heroRec, ev);
 }
 
-/** QUEST HOOK (PPC FUN_100164e4's head: gs+0x11e on, the record live and its type (+0x1144) 4
- *  occupy or 5 raze): the AI block's questCity (+0x46) = the quest's city (+0x1148), else -1.
- *  Quests are not modelled: -1. */
+/** PPC FUN_100164e4's head: with Quests on and the record live with type 4 (occupy) or 5 (raze),
+ *  the AI block's questCity (+0x46) is the quest's city (+0x1148), else -1. */
 export function aiQuestCityHook(s: GameState, p: number): number {
-  void s; void p;
-  return -1;
+  const q = questRec(s, p);
+  return s.options.quests && q.active && (q.type === QUEST_OCCUPY || q.type === QUEST_RAZE) ? q.target : -1;
+}
+
+/** PPC FUN_10015324 (main.c AIHeroQuest): an occupy / raze quest's hero takes the units on its
+ *  tile with MP >= 8 (FUN_1001ed3c(x, y, list, 8)) to the quest city, unless the city is marked
+ *  (cflags bit 0); it needs one such unit, two once the city is a side's and the turn (at least
+ *  1) is past 7; a stack not already ordered there (type 1, target the city) needs a win
+ *  estimate of 75 (FUN_1001eff8). Then FUN_1001e160(list, 1, city, 0) and FUN_10018180 to the
+ *  lead's destination. */
+export function aiHeroQuest(s: GameState, w: World, p: number, rec: number, ev: GameEvent[]): boolean {
+  const q = questRec(s, p);
+  if (q.type !== QUEST_OCCUPY && q.type !== QUEST_RAZE) return false;
+  const target = q.target, b = s.ai[p]!;
+  if (target < 0 || target >= Math.min(s.cityCount, AI_CITIES) || (b.cflags[target]! & 1)) return false;
+  const turn = s.turn < 2 ? 1 : s.turn;
+  const need = aiCityOwner(s, target) !== 0x0f && turn > 7 ? 2 : 1;
+  const a = s.armies[rec]!;
+  const st = aiStackAtAny(s, p, a.x, a.y, 8);
+  if (st.units < need) return false;
+  const o = s.aiOrders[rec]!, c = s.cities[target]!;
+  if (!(o.type === 1 && o.target === target) && aiWinEstimate(s, w, p, st.recs, c.x, c.y) < 75) return false;
+  aiSetOrders(s, p, st.recs, 1, target, 0);
+  const lead = aiStackLead(s, p, st.recs);
+  const lo = s.aiOrders[lead]!;
+  aiMoveStack(s, w, st.recs, lo.destX, lo.destY, ev);
+  return true;
+}
+
+/** PPC FUN_10012a8c (main.c AIQuestAfterBattle), at the end of every computer battle
+ *  (FUN_10030490, after the mover's FUN_1004e384(0)): with Quests on, a live quest whose hero
+ *  attacked in the battle, an occupy / raze quest and the battle tile in the quest city (razed or
+ *  not, FUN_1002be50): the AI block's questCity is done with (-1; +0x4a, a counter nothing reads,
+ *  is not kept); a raze quest razes the city (FUN_1001bbf0(c, 1): no three-neighbours test, still
+ *  a sack at 900 or more / razing off), then the raze check (code 2); an occupy quest gets the
+ *  occupy check (code 4). */
+export function aiQuestAfterBattle(s: GameState, w: World, p: number, x: number, y: number, ev: GameEvent[]): void {
+  if (!s.options.quests || p < 0 || p > 7) return;
+  const q = questRec(s, p);
+  if (!q.active || !questHeroAttacked(s, p)) return;
+  if (q.type !== QUEST_OCCUPY && q.type !== QUEST_RAZE) return;
+  let c = -1;
+  for (let k = 0; k < s.cityCount; k++) {
+    const ct = s.cities[k]!;
+    if (x >= ct.x && x <= ct.x + 1 && y >= ct.y && y <= ct.y + 1) { c = k; break; }
+  }
+  if (c < 0 || c !== q.target) return;
+  s.ai[p]!.questCity = -1;
+  if (q.type === QUEST_RAZE) {
+    aiRaze(s, w, p, c, aiStackAtAny(s, p, x, y, 0).recs, true, ev);
+    if (questActive(s, p)) questCheck(s, w, p, 2, 0, ev);
+  } else if (questActive(s, p)) questCheck(s, w, p, 4, 0, ev);
 }
 
 /** PPC FUN_100159c8 (main.c AIHeroPickSites): over the sites in order, those FUN_10015030 accepts

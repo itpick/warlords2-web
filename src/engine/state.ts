@@ -1,3 +1,4 @@
+import type { QuestRec } from './quests';
 // The game state: everything a game changes, as one plain value that apply() clones
 // (src/engine/commands.ts). The read-only data it runs on is the World (src/data/world.ts).
 // Field offsets are the C remake's (main.c) and the original's game state (gs+...).
@@ -211,6 +212,9 @@ export interface GameState extends RngState {
    *  eighth of them; from then on FUN_10032a24 offers no hero to anyone. Cleared only by a new
    *  game (FUN_1003c368). Absent in older saves (= 0). */
   dominance?: boolean;
+  /** gs+0x1142 + p*0xC, the quest records (src/engine/quests.ts); absent until a side first
+   *  takes a quest (older saves load without it). */
+  quests?: QuestRec[];
   /** The game has stopped: 'noHuman' when the last human side fell (the original lets the
    *  computer sides play on: milestone 4). */
   over: 'noHuman' | null;

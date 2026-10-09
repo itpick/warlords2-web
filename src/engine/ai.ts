@@ -373,7 +373,7 @@ export function aiMayAllyHuman(s: GameState, me: number, p: number): boolean {
  *  estimate or move. No dice. */
 export function aiHeroCensus(s: GameState, p: number): void {
   const b = s.ai[p]!;
-  b.questCity = -1;
+  b.questCity = aiQuestCityHook(s, p);
   b.heroCount = 0;
   for (let i = s.armies.length - 1; i >= 0 && b.heroCount < 6; i--) {
     const a = s.armies[i]!;
@@ -2199,3 +2199,4 @@ import { aiExpedition, aiStepExpeditions, aiStepRelease } from './aiRoam';
 import { aiPickFeeders, aiStepAttackGroups, aiStepOpenFront, aiStepRaids, aiStepVectoring } from './aiFront';
 import { aiStepExecute, aiStepRedispatch } from './aiExec';
 import { aiStepExpand, aiStepGarrisons } from './aiExpand';
+import { aiQuestCityHook } from './aiHeroes';

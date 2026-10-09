@@ -1,6 +1,6 @@
 // The dominance flag gs+0x15e (PPC FUN_1003d094 sets it at a round end; FUN_10032a24 then offers
 // no hero to anyone) and the quest hooks of the computer's hero step (PPC FUN_100164e4 /
-// FUN_100159c8), which stay closed while quests are not modelled.
+// FUN_100159c8) with no quest held (tests/unit/quests.test.ts has the quests).
 import { describe, expect, it } from 'vitest';
 import { turn1 } from '../util/game';
 import { roundEndDominance } from '../../src/engine/turn';
@@ -49,11 +49,13 @@ describe('dominance (gs+0x15e)', () => {
   });
 });
 
-describe('the hero step\'s quest hooks (quests not modelled)', () => {
-  it('stay closed', () => {
+describe('the hero step\'s quest hooks with no quest held', () => {
+  it('a temple may give one (Quests on), there is no quest city and no quest march', () => {
     const { s, w } = turn1();
     const t = structuredClone(s);
     t.options.quests = true;
+    expect(aiQuestTempleOpen(t, 1)).toBe(true);
+    t.options.quests = false;
     expect(aiQuestTempleOpen(t, 1)).toBe(false);
     expect(aiQuestCityHook(t, 1)).toBe(-1);
     expect(aiHeroQuestHook(t, w, 1, 0, 0, [])).toBe(false);
