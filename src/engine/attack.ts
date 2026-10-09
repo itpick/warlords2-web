@@ -100,12 +100,20 @@ function capture(s: GameState, w: World, ci: number, capturer: number): number {
   c.production = -1;
   c.progress = -1;
   for (const a of s.armies) if (a.x === ax && a.y === ay) a.fortify = 0;
-  // in-transit units of the old owner ordered to this city (x === -1, order type 1, this city id)
-  for (let i = s.armies.length - 1; i >= 0; i--) {
-    const a = s.armies[i]!;
-    if (a.x === -1 && a.owner === prev && ((a.status >> 12) & 0xf) === 1 && (a.status & 0x7f) === ci) removeArmy(s, w, i);
-  }
-  // vectoring (ext+0x3E) is a no-op: it is not modelled. No history line.
+  // PPC FUN_1002e7d4 (PPC_0001.c:23458-23468): the old owner's units in transit (x == -1) whose
+  // order word is type 1 with this city as the target are destroyed; a unit in vectoring transit
+  // carries its destination there (main.c: stage 'e' / 'f' with this destination, the computer's
+  // order type 1)
+  if (prev >= 0 && prev < 8)
+    for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+      const a = s.armies[i]!;
+      if (a.owner !== prev || a.x !== -1 || !a.transit || a.transit.dst !== ci) continue;
+      if ((s.aiOrders[i]?.type ?? 0) !== 1) continue;
+      removeArmy(s, w, i);
+    }
+  // 68k CODE_133: the vectors aimed at the captured city clear (production stays); no history line
+  if (prev >= 0 && prev < 8) for (const o of s.cities) if (o.vector === ci) o.vector = -1;
+  c.vector = -1;
   return loot;
 }
 

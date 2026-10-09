@@ -13,7 +13,7 @@ import { aiDist, ARMY_EMBARKED_BIT } from './move';
 import { filledSlots, pillageValue, razeCity, sackValue } from './victory';
 import { BLOCK, aiNeighbours } from './aiNb';
 import {
-  AI_CITIES, aiCityGoodSlot, aiChooseProduction, aiDisbandStack, aiRecHasHero, aiRecMine, aiSetOrders,
+  AI_CITIES, aiCityGoodSlot, aiCityProducing, aiChooseProduction, aiDisbandStack, aiRecHasHero, aiRecMine, aiSetOrders,
   aiStackAt, aiStackAtAny, aiStackLead, aiStackMinMP, aiTypeFlag, realCity,
 } from './ai';
 import { aiMoveStack, aiCityOwner, aiAtWar } from './aiMove';
@@ -101,9 +101,15 @@ export function aiRaze(s: GameState, w: World, p: number, ci: number, recs: numb
   return -1;
 }
 
-/** main.c AIVectorOff / AIVectorTo: the city's vector word (ext+0x3E). Vectoring is not modelled
- *  in this replica (the human's neither): nothing to write. */
-function vectorOff(_s: GameState, _ci: number): void { /* not modelled */ }
+/** main.c AIVectorOff: the city's vector word (ext+0x3E) clears. */
+function vectorOff(s: GameState, ci: number): void { s.cities[ci]!.vector = -1; }
+
+/** main.c AIVectorTo (FUN_1001e564(city, dst)): a producing city sends its units to dst; one that
+ *  is not producing has its vector cleared. Cities from index 100 up are never vectored. */
+function vectorTo(s: GameState, w: World, ci: number, dst: number): void {
+  if (!aiCityProducing(s, w, ci)) { vectorOff(s, ci); return; }
+  if (ci < 100) s.cities[ci]!.vector = dst;
+}
 
 /** main.c AIFrontReset (FUN_1000de24 + FUN_1001ae14): the front is given up; its staging city
  *  and feeders go back to role 8. */
@@ -812,13 +818,15 @@ export function aiStepRaids(s: GameState, w: World, p: number, ev: GameEvent[]):
 }
 
 /** main.c AIStepVectoring (PPC FUN_1000d6a0, step 18): each active front's staging city is role 7
- *  (its feeders would vector their production there: not modelled). */
+ *  and its feeders (role 6) vector their production there. */
 export function aiStepVectoring(s: GameState, w: World, p: number): void {
   const b = s.ai[p]!;
   for (let f = b.frontCount - 1; f >= 0; f--) {
     const fr = b.fronts[f]!;
     if (!fr.active || fr.staging === -1 || !realCity(s, w, fr.staging) || aiCityOwner(s, fr.staging) !== p) continue;
     b.role[fr.staging] = 7;
+    for (let k = 3; k >= 0; k--)
+      if (fr.feeders[k] !== -1 && b.role[fr.feeders[k]!] === 6) vectorTo(s, w, fr.feeders[k]!, fr.staging);
   }
 }
 

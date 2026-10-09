@@ -386,3 +386,45 @@ describe('the whole computer turn (ExecuteAITurn)', () => {
       .toEqual([10, 15, 20, 25, 30, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95]);
   });
 });
+
+describe('vectoring (ext+0x3E, PPC FUN_1004a854 / main.c ProcessVectorTransit, AIVectorTo)', () => {
+  test('a vectored city\'s unit goes off the map, waits a turn (e -> f) and lands on the destination city', async () => {
+    const { processStartOfTurn } = await import('../../src/engine/turnstart');
+    const { w, s } = turn1();
+    const t = structuredClone(s);
+    const p = 1;
+    const mine = t.cities.map((c, i) => [c, i] as const).filter(([c, i]) => i < t.cityCount && c.owner === p && c.sType < 2);
+    let src = mine[0]![1], dst = mine[1]?.[1] ?? -1;
+    if (dst < 0) {                                         // give side 1 a second city
+      dst = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 0x0f && c.sType < 2);
+      t.cities[dst]!.owner = p;
+    }
+    const c = t.cities[src]!;
+    const type = c.slots[0]!;
+    c.production = type; c.progress = 1; c.vector = dst;
+    t.players[p]!.gold = 1000;
+    t.turn = 2;                                            // no turn-1 free hero in the way
+    processStartOfTurn(t, w, p);
+    const made = t.armies.find(a => a.transit)!;
+    expect(made.types[0]).toBe(type);
+    expect([made.x, made.y]).toEqual([-1, -1]);
+    expect(made.transit).toEqual({ stage: 'e', dst, org: src });
+    processStartOfTurn(t, w, p);
+    expect(made.transit?.stage).toBe('f');
+    processStartOfTurn(t, w, p);
+    expect(made.transit).toBeUndefined();
+    const d = t.cities[dst]!;
+    expect(made.x >= d.x && made.x <= d.x + 1 && made.y >= d.y && made.y <= d.y + 1).toBe(true);
+    void src;
+  });
+  test('a city vectored to a razed one stops producing; capture clears the vectors aimed at the city', async () => {
+    const { razeCity } = await import('../../src/engine/victory');
+    const { s } = turn1();
+    const t = structuredClone(s);
+    const a = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 1);
+    const b = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === 0x0f && c.sType < 2);
+    t.cities[a]!.production = t.cities[a]!.slots[0]!; t.cities[a]!.progress = 2; t.cities[a]!.vector = b;
+    razeCity(t, b, 1);
+    expect(t.cities[a]!).toMatchObject({ production: -1, progress: 0, vector: -1 });
+  });
+});

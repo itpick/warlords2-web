@@ -34,6 +34,9 @@ export interface Army {
   /** +0x11: the group tag (main.c StackCommitGroups writes 1..8, 0 = no group); records on a tile
    *  with the same nonzero tag are selected together (PPC FUN_10055c64). */
   group: number;
+  /** A vectored unit on its way (main.c: off the map at -1/-1, stage 'e' then 'f' in +0x30, the
+   *  destination in +0x31, the origin city in +0x27; ProcessVectorTransit lands it). */
+  transit?: { stage: 'e' | 'f'; dst: number; org: number };
   /** The original's unit status bit 1 CLEARED (Orders > Defend, PPC FUN_1005641c); Next Group
    *  (FUN_100559ac) passes over such records. New units have the bit set (false here). */
   defending: boolean;
@@ -54,6 +57,9 @@ export interface City {
   attackedBy: number;                // ext+0x50 (the original's city+0x30): bit p = side p attacked it (FUN_1002d93c)
   origin: number;                    // city+0x0A: the side it was last taken from, 0x0F when it was not
   production: number;                // ext+0x02 unit type, -1 idle
+  /** ext+0x3E: the city its production is vectored to (-1 / unset none; main.c AIVectorTo,
+   *  PPC FUN_1004a854 sends the new unit into transit). */
+  vector?: number;
   progress: number;                  // ext+0x58 turns left
   flags: number;                     // ext+0x5A: 0x08 port, 0x10 tower, 0x20 temple
   /** site-only fields (+0x0C kind, +0x0E ally rank, +0x10 item, +0x1A guardian, +0x1C hard,

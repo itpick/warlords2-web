@@ -479,12 +479,11 @@ export function aiCityGoodSlot(s: GameState, w: World, p: number, ci: number): b
   return true;
 }
 
-/** main.c AISetProduction (FUN_1001e674) without the vector word. Refuses when
- *  gold is below the slot cost plus 30 and the turn is past 5 (a turn below 2
- *  counts as 1). Otherwise production becomes t and progress the slot's full
- *  turn count, so the city is not yet producing. Gold stays. No vector field:
- *  AIVectorTo would clear ext+0x3e here, and step 18 is still out. No dice.
- *  Not called from aiTurn. */
+/** main.c AISetProduction (FUN_1001e674). Refuses when gold is below the slot
+ *  cost plus 30 and the turn is past 5 (a turn below 2 counts as 1). Otherwise
+ *  production becomes t and progress the slot's full turn count, so the city is
+ *  not yet producing; the vector word clears (AIVectorOff: every caller passes
+ *  vecCity -1; step 18 vectors the feeders afterwards). Gold stays. No dice. */
 export function aiSetProduction(s: GameState, w: World, p: number, ci: number, t: number): boolean {
   const c = s.cities[ci];
   if (!c) return false;
@@ -493,6 +492,7 @@ export function aiSetProduction(s: GameState, w: World, p: number, ci: number, t
   if (s.players[p]!.gold < cost + 30 && turn > 5) return false;
   c.production = t;
   c.progress = citySlotStat(s, w, ci, t, 1);
+  c.vector = -1;                     // AIVectorOff: every caller passes vecCity -1 (vec false)
   return true;
 }
 
@@ -520,6 +520,7 @@ export function aiStepProduction(s: GameState, w: World, p: number): void {
   const b = s.ai[p]!;
   for (let ci = s.cityCount - 1; ci >= 0; ci--) {
     if (!realCity(s, w, ci) || s.cities[ci]!.owner !== p) continue;
+    s.cities[ci]!.vector = -1;       // AIVectorOff, every own city first
     if (aiCityProducing(s, w, ci)) continue;
     if (s.players[p]!.gold < 40 && b.incomeAt < b.upkeepAt) return;
     const role = b.role[ci] ?? 0;
@@ -574,6 +575,7 @@ export function aiBuyFlyerSlot(s: GameState, w: World, p: number, ci: number): v
     const b = s.ai[p]!;
     b.cflags[ci] = (b.cflags[ci] ?? 0) | 2;
     c.progress = 0;
+    c.vector = -1;                   // AIVectorOff
     return;
   }
 }
@@ -754,6 +756,7 @@ export function aiStepBuyProduction(s: GameState, w: World, p: number): void {
   sortCitySlotsByPrice(c, w);
   b.boughtCount++;
   c.progress = 0;
+  c.vector = -1;                     // AIVectorOff
   b.role[ci] = 5;
 }
 
@@ -2114,7 +2117,7 @@ export function aiStepHeroCitiesFull(s: GameState, w: World, p: number, ev: Game
 export function aiStepProductionFull(s: GameState, w: World, p: number): void {
   const b = s.ai[p]!;
   for (let ci = Math.min(s.cityCount, AI_CITIES) - 1; ci >= 0; ci--)
-    if (realCity(s, w, ci) && s.cities[ci]!.owner === p && b.role[ci] === 6) b.role[ci] = 8;
+    if (realCity(s, w, ci) && s.cities[ci]!.owner === p && b.role[ci] === 6) { b.role[ci] = 8; s.cities[ci]!.vector = -1; }
   for (let f = 3; f >= 0; f--) if (b.fronts[f]!.active) aiPickFeeders(s, w, p, f);
   if (s.options.hiddenMap) aiRolesNoNeutral(s, w, p);
   aiStepProduction(s, w, p);
