@@ -14,7 +14,7 @@ import { aiMoveStack, aiCityOwner } from './aiMove';
 import { aiWinEstimate } from './aiBattle';
 import { aiSnapUnit, aiSeparateUnits, aiSplitSlots, type AIUnitRef, type AIUnitSnap, refIndex } from './aiRecords';
 import { EMPTY } from './armies';
-import { moveStackTo, pathBuildStack } from './move';
+import { MAP_H, MAP_W } from '../data/scenario';
 import { AIO_CONTINUE, AIO_STUCK, aiFreeNeutralNeighbour, aiFreeRoam } from './aiRoam';
 
 
@@ -25,7 +25,8 @@ const QDX = [1, 0, 0, 1], QDY = [0, 0, 1, 1];
 /** The garrison's placement (FUN_10010b30's tail): the original moves each unit to its quadrant
  *  tile and resets its orders as the garrison does (type / target kept; destination, front, stuck
  *  and group cleared; home the city). The replica's records are the original's units (one unit
- *  each, as production makes them), so a record moves whole; a record holding units bound for
+ *  each, as production makes them), so a record is placed whole (x / y set: PPC FUN_10010b30
+ *  writes the unit's coordinates, no MP, the army bit of the tile); a record holding units bound for
  *  different tiles is split (aiSplitSlots) so that each tile gets its own record. (main.c's
  *  AIRegroup repacks the units four to a record instead, which merges a computer's hero into its
  *  garrison's record: a remake artifact.) */
@@ -58,11 +59,20 @@ function placeUnits(s: GameState, w: World, p: number, ci: number, placed: { arm
     for (const m of moves) {
       const r = s.armies[m.rec];
       if (!r) continue;
-      if (r.x !== m.x || r.y !== m.y) moveStackTo(s, w, pathBuildStack(s, w, [m.rec]), m.x, m.y);
+      r.x = m.x; r.y = m.y;                         // placed, not walked: no MP, no fortify change
       const o = s.aiOrders[m.rec];
       if (o) { o.destX = -1; o.destY = -1; o.front = 0; o.home = ci & 0xff; o.flags &= ~AIO_STUCK; o.group = 0; }
       r.group = 0;
     }
+  }
+  // the army bit (map +0x100000) of the city's four tiles: cleared, then set where a unit stands
+  const c = s.cities[ci]!;
+  for (let k = 0; k < 4; k++) {
+    const x = c.x + (k & 1), y = c.y + (k >> 1);
+    if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue;
+    const o = y * MAP_W + x;
+    const occupied = s.armies.slice(0, 100).some(a => a.x === x && a.y === y && a.types[0] !== EMPTY);
+    s.tileFlags[o] = occupied ? s.tileFlags[o]! | 0x10 : s.tileFlags[o]! & ~0x10;
   }
 }
 
@@ -182,7 +192,7 @@ function expandStack(s: GameState, w: World, p: number, ci: number, stackSize: n
     aiMoveStack(s, w, st, o.destX, o.destY, ev);
     if (st.length === 0) return;
     if (aiCityOwner(s, best) !== p) return;
-    if (b.role[best] === 0) b.role[best] = 1;
+    // (main.c sets role 1 here too; the PPC leaves it to FUN_10017ddc's capture, which did it)
     if (b.passive) return;
     if (aiNearestEnemy(s, p, s.cities[best]!.x, s.cities[best]!.y) < 10) return;
     city = best;
