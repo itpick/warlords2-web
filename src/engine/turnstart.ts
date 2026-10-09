@@ -232,11 +232,16 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
 
   // --- 3d. PPC FUN_100558f8: status word 0x0240 cleared (+0x2C bit 0x02, +0x2D bit 0x40); the
   // Next Group reference goes back to the capital
-  for (const a of s.armies.slice(0, 100)) {
+  for (const [i, a] of s.armies.slice(0, 100).entries()) {
     if (a.owner !== p || a.types[0] === EMPTY) continue;
     a.status &= ~0x02;
     a.fortify &= ~0x40;
     a.visited = false;                                      // 0x200, Next Group (main.c NextGroupTurnSync)
+    // the same status word carries the computer's done (0x200) and stuck (0x40) bits (PPC
+    // FUN_10013484 sets them on unit+0xC): they clear here too, every turn (main.c keeps its
+    // AIO_STUCK in a separate order word that never clears)
+    const o = s.aiOrders[i];
+    if (o) o.flags &= ~0x240;
   }
   pl.nextRef = { x: pl.capital.x, y: pl.capital.y };
   // TODO(M3): the human's hero level-ups come here (main.c, after the reset; PPC_0002.c:21649)
