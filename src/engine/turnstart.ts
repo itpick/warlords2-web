@@ -5,7 +5,8 @@ import { terrainAt } from './terrain';
 import type { GameState } from './state';
 import { EMPTY, NEUTRAL, cityAt, newArmy, recalcArmyStrength, removeArmy } from './armies';
 import { fogUpdatePlayer } from './fog';
-import { ITEM_ST_CARRIED, aiTurnOneHero } from './heroes';
+import { ITEM_ST_CARRIED, ITEM_ST_GROUND, aiTurnOneHero } from './heroes';
+import { TERRAIN_COST, unitFlies } from './move';
 import { citySlotStat, slotUpkeep } from './production';
 import { questActive, questCheck } from './quests';
 
@@ -69,16 +70,67 @@ function transitArrivalTile(s: GameState, p: number, dst: number): { x: number; 
   return { x, y };
 }
 
-/** main.c ProcessVectorTransit (PPC FUN_1004a854's first pass): the side's units in transit
- *  move on a stage: 'e' (made last turn) becomes 'f'; 'f' lands on the destination city, or,
- *  when it cannot, heads back to its own city ('e' again), or is disbanded when that was its
- *  own city. (The Standard's -2 transit is not modelled.) */
+/** The vector word of a city vectored to its side's Standard (PPC: the vector tile -2/-2,
+ *  FUN_1001e564 for a city index of 100 or more; main.c ext+0x3E = -2). */
+export const VECTOR_STANDARD = -2;
+
+/** PPC FUN_10034074 (main.c StandardPlanted): side p's Standard (game item p) lies on the ground
+ *  on a tile whose RD byte has the planted bit 0x40 (Heroes > Plant Flag, FUN_10033e7c); its tile,
+ *  else null. */
+export function standardPlanted(s: GameState, p: number): { x: number; y: number } | null {
+  if (p < 0 || p > 7) return null;
+  const it = s.items[p];
+  if (!it || it.status !== ITEM_ST_GROUND) return null;
+  if (it.x < 0 || it.y < 0 || it.x >= MAP_W || it.y >= MAP_H) return null;
+  if (!(s.roadFlags[it.y * MAP_W + it.x]! & 0x40)) return null;
+  return { x: it.x, y: it.y };
+}
+
+/** PPC FUN_1004a4f4 for a tile that is not a city's: a unit of `type` may land there when no
+ *  other side's city holds it and it flies or the terrain's cost is not 0 (main.c
+ *  TransitTileOpen; the cost read as FUN_10044110's terrain table). */
+function transitTileOpen(s: GameState, w: World, p: number, type: number, x: number, y: number): boolean {
+  const ci = cityAt(s, x, y);
+  if (ci >= 0 && s.cities[ci]!.owner !== p) return false;
+  if (unitFlies(w, type)) return true;
+  const t = terrainAt(s, w, x, y);
+  return (TERRAIN_COST[t] ?? 0) >= 1;
+}
+
+/** main.c ProcessVectorTransit (PPC FUN_1004a854's first pass): FUN_10034130 first, a side
+ *  whose Standard is not planted has every own city vectored to it stop vectoring; then the
+ *  side's units in transit move on a stage: 'e' (made last turn) becomes 'f'; 'f' lands on the
+ *  destination city, or, when it cannot, heads back to its own city ('e' again), or is disbanded
+ *  when that was its own city. A unit bound for the Standard (off the map at -2/-1) lands on the
+ *  planted Standard's tile when it holds at most 7 units (FUN_1002122c) and FUN_1004a4f4 accepts
+ *  it, else it becomes a transit back to its own city (x -1, 'e'; never disbanded there). */
 export function processVectorTransit(s: GameState, w: World, p: number): void {
+  const std = standardPlanted(s, p);
+  if (!std) {
+    for (let ci = 0; ci < Math.min(s.cityCount, 139); ci++) {
+      const c = s.cities[ci]!;
+      if (c.owner === p && c.vector === VECTOR_STANDARD) c.vector = -1;
+    }
+  }
   for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
     const a = s.armies[i]!;
     const tr = a.transit;
-    if (a.owner !== p || !tr || a.x !== -1 || a.y !== -1) continue;
+    if (a.owner !== p || !tr || (a.x !== -1 && a.x !== -2) || a.y !== -1) continue;
     if (tr.stage === 'e') { tr.stage = 'f'; continue; }
+    if (a.x === -2) {
+      let units = 0;
+      if (std) for (const o of s.armies.slice(0, 100)) if (o.x === std.x && o.y === std.y) units += o.types.filter(u => u !== EMPTY).length;
+      if (std && units <= 7 && transitTileOpen(s, w, p, a.types[0]!, std.x, std.y)) {
+        a.x = std.x; a.y = std.y;
+        delete a.transit;
+        const o = std.y * MAP_W + std.x;
+        s.tileFlags[o] = (s.tileFlags[o]! & 0xe0) | 0x10 | (p & 0x0f);
+      } else {
+        a.x = -1;
+        tr.dst = tr.org; tr.stage = 'e';
+      }
+      continue;
+    }
     const at = transitArrivalTile(s, p, tr.dst);
     if (at) {
       a.x = at.x; a.y = at.y;
@@ -163,11 +215,11 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
       // PPC FUN_1004a854: a vectored city's unit goes into transit (FUN_1004a5f0 with a
       // destination) whether or not the city has room; the destination is checked when it lands
       const vt = city.vector ?? -1;
-      if (vt >= 0 && vt < s.cityCount) {
+      if ((vt >= 0 && vt < s.cityCount) || vt === VECTOR_STANDARD) {
         let made = false;
         if (s.armies.length < 100) {
           const a = newArmy();
-          a.x = -1; a.y = -1;                               // off the map
+          a.x = vt === VECTOR_STANDARD ? -2 : -1; a.y = -1;  // off the map (FUN_1004a5f0: -2 for the Standard, p + 100)
           a.name = (w.units[t]?.name ?? '').slice(0, 15);
           a.owner = p; a.originOwner = p;
           a.types[0] = t;

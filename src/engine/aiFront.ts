@@ -106,10 +106,11 @@ export function aiRaze(s: GameState, w: World, p: number, ci: number, recs: numb
 function vectorOff(s: GameState, ci: number): void { s.cities[ci]!.vector = -1; }
 
 /** main.c AIVectorTo (FUN_1001e564(city, dst)): a producing city sends its units to dst; one that
- *  is not producing has its vector cleared. Cities from index 100 up are never vectored. */
+ *  is not producing has its vector cleared. A city index of 100 or more is vectored to the
+ *  Standard (-2/-2; unreachable: the table holds at most 99 cities). */
 function vectorTo(s: GameState, w: World, ci: number, dst: number): void {
   if (!aiCityProducing(s, w, ci)) { vectorOff(s, ci); return; }
-  if (ci < 100) s.cities[ci]!.vector = dst;
+  s.cities[ci]!.vector = ci < 100 ? dst : -2;
 }
 
 /** main.c AIFrontReset (PPC FUN_1001ae14): the front is given up; its staging city and feeders go
