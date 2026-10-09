@@ -7,16 +7,16 @@ import type { World } from '../data/world';
 import { MAP_H, MAP_W, T } from '../data/scenario';
 import type { GameState } from './state';
 import type { GameEvent } from './commands';
-import { EMPTY, recalcArmyStrength } from './armies';
+import { EMPTY, recalcArmyStrength, removeArmy } from './armies';
 import { dice } from './rng';
 import { terrainAt } from './terrain';
 import { fogBit, fogRevealUnit } from './fog';
 import { ARMY_EMBARKED_BIT, PMODE_FLYING, PABIL_HILLS, aiDist, cityIsCoastal, pathBuildStack } from './move';
 import { heroItemBonus } from './battle';
-import { ITEM_ST_CARRIED, ITEM_ST_GROUND, ITEM_ST_NONE, ITEM_ST_RUIN, addAlliesToStack } from './heroes';
+import { ITEM_ST_CARRIED, ITEM_ST_RUIN, addAlliesToStack } from './heroes';
 import { SITE_ALLIES, SITE_EMPTY, SITE_GOLD, SITE_ITEM, SITE_SAGE } from './init';
 import {
-  AI_CITIES, aiCityAttackable, aiExploredNear, aiRecHasFlyer, aiRecHasHero, aiRecMaxMoves, aiRecMine,
+  AI_CITIES, aiCityAttackable, aiDisbandUnit, aiExploredNear, aiRecHasFlyer, aiRecHasHero, aiRecMaxMoves, aiRecMine,
   aiSetOrders, aiSiteAt, aiStackAt, aiStackLead, aiTypeFlag, realCity, syncAIOrders,
 } from './ai';
 import { aiNeighbours, aiNeutralNeighbours } from './aiNb';
@@ -59,16 +59,11 @@ function siteGuardianFight(s: GameState, w: World, rec: number, si: number): boo
   const v = (((3 * units + (heroStr + items - gStr) * 5 + 90) << 16) >> 16);
   if (!(v < dice(s, 1, 100, 0))) { c.site.guardian = 0; return true; }
   if (slot >= 0) {
-    for (const id of a.items) {
-      const it = id > 0 ? s.items[id - 1] : undefined;
-      if (!it) continue;
-      it.carrier = -1;
-      if (terrainAt(s, w, a.x, a.y) === T.WATER) { it.status = ITEM_ST_NONE; it.x = -1; it.y = -1; }
-      else { it.status = ITEM_ST_GROUND; it.x = a.x; it.y = a.y; }
-    }
-    a.items = [0, 0, 0, 0];
-    a.types[slot] = EMPTY; a.strength[slot] = 0;
-    recalcArmyStrength(a);
+    // the hero is slain: its items drop at the ruin (FUN_1000fc38's drop), its slot empties and the
+    // record's units close up; the original's hero is a unit of its own and leaves the unit list,
+    // so a record left empty goes
+    aiDisbandUnit(s, w, rec, slot);
+    if (a.types.every(t => t === EMPTY)) removeArmy(s, w, rec);
   }
   return false;
 }
