@@ -63,6 +63,7 @@ describe('a computer hero takes a quest at a temple (PPC FUN_10013a10 -> FUN_100
     expect(q.hero).toBe(f.hero);
     expect([QUEST_SLAUGHTER, QUEST_OCCUPY, QUEST_RAZE, QUEST_STEAL_GOLD]).toContain(q.type);
     expect(aiQuestTempleOpen(f.t, 1)).toBe(false);          // one quest at a time
+    expect(f.t.historyLines![1]!.e.some(l => l.kind === 3 && l.text === 'Quester')).toBe(true);   // FUN_10038c60(me, 3)
   });
 
   test('with Quests off nothing is taken', () => {
@@ -116,6 +117,7 @@ describe('the quest hero\'s march (FUN_10015324) and the check after the battle 
     const more = f.t.armies.filter(a => a.owner === 1).length > 7;
     expect(f.t.players[1]!.gold > gold || items > 0 || known || more).toBe(true);
     expect(f.t.ai[1]!.questCity).toBe(-1);
+    expect(f.t.historyLines![1]!.e.some(l => l.kind === 2 && l.text === 'Quester')).toBe(true);   // FUN_1004e0f4's line
   });
 
   test('raze: the city taken by the quest stack is razed (FUN_1001bbf0(c, 1)) and the quest is done (code 2)', () => {

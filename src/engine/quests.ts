@@ -21,6 +21,7 @@ import { terrainAt } from './terrain';
 import { aiDist } from './move';
 import { ITEM_ST_CARRIED, ITEM_ST_NONE, addAlliesToStack } from './heroes';
 import { isSpecialItem } from './init';
+import { addHistoryLine } from './history';
 
 export const QUEST_SLAY_HERO = 0, QUEST_FIND_ITEM = 1, QUEST_KILL_TYPE = 2, QUEST_SLAUGHTER = 3,
   QUEST_OCCUPY = 4, QUEST_RAZE = 5, QUEST_STEAL_GOLD = 6;
@@ -196,8 +197,8 @@ function rewardRoll(s: GameState, w: World, me: number): { kind: number; arg: nu
   return { kind: 2, arg: dice(s, 2, 1000, 1000) };
 }
 
-/** FUN_1004e0f4: the reward, then +10 XP for the quest hero (the history line "%s completes
- *  quest", DAT 448, is not kept: the replica has no history yet). */
+/** FUN_1004e0f4: the reward, the history line (kind 2, the hero's name: "%s completes quest",
+ *  FUN_10038c60), then +10 XP for the quest hero. */
 function rewardApply(s: GameState, w: World, me: number, kind: number, arg: number): void {
   const hr = questRec(s, me).hero, h = s.armies[hr]!;
   switch (kind) {
@@ -222,6 +223,7 @@ function rewardApply(s: GameState, w: World, me: number, kind: number, arg: numb
       break;
     }
   }
+  addHistoryLine(s, me, 2, 0, 0, s.armies[hr]?.name ?? '');
   const k = heroSlot(s, hr);                                // AddHeroXP(+10), cap 60
   if (k >= 0) s.armies[hr]!.xp[k] = Math.min(60, s.armies[hr]!.xp[k]! + 10);
 }
@@ -304,10 +306,11 @@ export function questCheck(s: GameState, w: World, me: number, code: number, gol
  *  with razing on (gs+0x114), else occupy; try 2 slaughter; try 3 steal gold (always succeeds).
  *  A failed type is tried again; the record's active / hero / type are written on every try.
  *  (The human's types, T[1d11] over {0,1,2,3,4,5,6,4,4,5,6}, belong to the Quest button of View
- *  4110, which is not built; the history line "%s receives a quest", DAT 449, is not kept.) */
+ *  4110, which is not built.) The history line comes first (kind 3, the hero's name, FUN_10038c60). */
 export function questGenerateAI(s: GameState, w: World, me: number, heroRec: number): void {
   if (me < 0 || me > 7 || heroSlot(s, heroRec) < 0) return;
   const q = questRecW(s, me);
+  addHistoryLine(s, me, 3, 0, 0, s.armies[heroRec]!.name);
   const hx = s.armies[heroRec]!.x, hy = s.armies[heroRec]!.y;
   const nCity = s.cityCount, razing = s.options.razing !== 'never';
   for (let tries = 1; tries < 1000; tries++) {
