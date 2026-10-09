@@ -4,6 +4,7 @@ import type { QuestRec } from './quests';
 // Field offsets are the C remake's (main.c) and the original's game state (gs+...).
 import type { RngState } from './rng';
 import type { Options } from './setup';
+import type { HistoryRound, HistorySide } from './history';
 
 export type Point = { x: number; y: number };
 
@@ -188,6 +189,10 @@ export interface GameState extends RngState {
    *  local table), rolled from the game stream when the scenario loads, before Begin Game
    *  (newGame). Kept so the overview replays and survives save/load. */
   hillPool: number[];
+  /** gs+0x1422: each side's history lines of the round (PPC FUN_10038c60; history.ts). */
+  historyLines: HistorySide[];
+  /** The rounds' history records (PPC FUN_10038890; history.ts). */
+  history: HistoryRound[];
   /** Eight AI blocks (main.c sAIBlocks). Uninited until that side's first computer turn. */
   ai: AIBlock[];
   /** Parallel to armies (main.c sAIOrd). Shifted by removeArmy. */

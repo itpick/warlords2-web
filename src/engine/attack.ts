@@ -9,6 +9,7 @@ import type { GameState, Point } from './state';
 import { EMPTY, NEUTRAL, cityAt, removeArmy } from './armies';
 import { handle } from './registry';
 import { dice } from './rng';
+import { addHistoryLine } from './history';
 import { terrainAt, tileAt } from './terrain';
 import { applyBattle, awardMedal, battleRounds, battleValues, gatherBattle, shownType, type Battle, type BattleUnit } from './battle';
 import {
@@ -160,6 +161,7 @@ export function breakTreaty(s: GameState, me: number, them: number): void {
   const war = (b: number) => (b & 0xf0) | (2 << 2) | 2;
   s.diplomacy[me * 8 + them] = war(s.diplomacy[me * 8 + them]!);
   s.diplomacy[them * 8 + me] = war(s.diplomacy[them * 8 + me]!);
+  addHistoryLine(s, me, 8, me, them, '');                 // FUN_100300e8 -> FUN_10038c60
 }
 
 /** main.c AIBattleMemory (PPC FUN_1000dc4c), after every battle: the defending side's AI block

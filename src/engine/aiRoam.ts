@@ -9,6 +9,7 @@ import type { GameState } from './state';
 import type { GameEvent } from './commands';
 import { EMPTY, recalcArmyStrength, removeArmy } from './armies';
 import { dice } from './rng';
+import { addHistoryLine } from './history';
 import { terrainAt } from './terrain';
 import { fogBit, fogRevealUnit } from './fog';
 import { ARMY_EMBARKED_BIT, PMODE_FLYING, PABIL_HILLS, aiDist, cityIsCoastal, pathBuildStack, roadAt } from './move';
@@ -119,16 +120,19 @@ function searchSiteReward(s: GameState, w: World, rec: number, si: number): void
         it.status = ITEM_ST_CARRIED; it.carrier = rec;
         if (!a.items.includes(id)) { const k = a.items.indexOf(0); if (k >= 0) a.items[k] = id; }
       }
+      addHistoryLine(s, owner, 6, c.site.item ?? 0xff, 0, a.name);     // FUN_100539e8: the item's index
       break;
     }
     case SITE_GOLD: {
       const g = c.site.hard ? dice(s, 3, 1000, 1000) : dice(s, 3, 500, 500);
       if (owner >= 0 && owner < 8) s.players[owner]!.gold = (((s.players[owner]!.gold + g) << 16) >> 16);
+      addHistoryLine(s, owner, 6, 0x66, 0, a.name);                     // FUN_100539e8: gold
       break;
     }
     case SITE_ALLIES: {
       const n = dice(s, 1, 2, 0) + (c.site.hard ? 2 : 0);
       addAlliesToStack(s, w, rec, rankedAllyType(w, c.site.allyRank ?? 0xff), n);
+      addHistoryLine(s, owner, 6, 100, 0, a.name);                      // FUN_100539e8: allies
       break;
     }
     default: break;
@@ -224,11 +228,16 @@ export function aiSearchSite(s: GameState, w: World, p: number, heroRec: number,
     const k = a.types.indexOf(0x1c);
     if (k >= 0) a.xp[k] = Math.min(60, a.xp[k]! + 3);
     if (kind === SITE_SAGE) {
+      addHistoryLine(s, p, 6, 0x65, 0, a.name);                         // FUN_1005447c: a sage
       aiComputerSage(s, w, p, sx, sy);
       siteMarkExplored(s, si);
     } else {
       const before = a.types.filter(t => t !== EMPTY).length;
-      if (site.site.guardian && !siteGuardianFight(s, w, heroRec, si)) return 0;
+      const heroName = a.name;
+      if (site.site.guardian && !siteGuardianFight(s, w, heroRec, si)) {
+        addHistoryLine(s, p, 1, -2, 0, heroName);                       // FUN_100539e8: slain by the guardian
+        return 0;
+      }
       searchSiteReward(s, w, heroRec, si);
       syncAIOrders(s);
       const added = a.types.filter(t => t !== EMPTY).length - before;

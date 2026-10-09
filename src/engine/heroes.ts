@@ -8,7 +8,8 @@ import { MAP_H, MAP_W } from '../data/scenario';
 import type { Army, GameState, HeroOffer } from './state';
 import { handle } from './registry';
 import { dice } from './rng';
-import { EMPTY, capitalOf, capitalXY, newArmy, recalcArmyStrength } from './armies';
+import { EMPTY, capitalOf, capitalXY, cityAt, newArmy, recalcArmyStrength } from './armies';
+import { addHistoryLine } from './history';
 import { typeStat } from './production';
 
 export const ITEM_ST_NONE = 0, ITEM_ST_GROUND = 1, ITEM_ST_RUIN = 2, ITEM_ST_CARRIED = 3;
@@ -53,6 +54,7 @@ export function createHero(s: GameState, w: World, p: number, name: string, fema
   a.heroLevel = 1;                               // +0x31
   s.armies.push(a);
   s.players[p]!.heroGender = female ? 1 : 0;     // gs+0x594
+  addHistoryLine(s, p, 0, cityAt(s, x, y), 0, a.name);   // FUN_10033280 -> FUN_10038c60: the hero's city
   return s.armies.length - 1;
 }
 
@@ -66,7 +68,7 @@ export function aiGiveInitialHero(s: GameState, w: World, p: number): void {
   const i = createHero(s, w, p, name, female, x, y);
   s.armies[i]!.originOwner = p;                  // +0x2F (AIGiveInitialHero writes it; ShowHeroHire does not)
   giveStartingStandard(s, p, i);
-  // (the hero instance record gs+0x1422, with TickCount() & 0xFF at +3, is not modelled in M2)
+  // (gs+0x1422 is the side's history lines, FUN_10038c60: createHero writes the kind-0 line)
 }
 
 /** main.c ShowHeroHire's offer half (PPC FUN_10032a24): whether side p is offered a hero now, and

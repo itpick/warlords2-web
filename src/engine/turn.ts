@@ -6,6 +6,7 @@ import type { GameEvent } from './commands';
 import type { GameState } from './state';
 import { handle } from './registry';
 import { dice } from './rng';
+import { addHistoryLine, historySnapshot } from './history';
 import { EMPTY, NEUTRAL, newArmy, recalcArmyStrength, removeArmy } from './armies';
 import { processStartOfTurn, techFlag } from './turnstart';
 import { citySlotStat, slotUpkeep } from './production';
@@ -77,6 +78,7 @@ export function eliminateDeadPlayers(s: GameState, w: World, ev: GameEvent[]): v
     }
     pl.alive = false;                                      // gs+0x138 (and gs+0x148)
     // gs+0xD0 stays: PPC FUN_1003cb84 does not write the human flag
+    addHistoryLine(s, p, 4, p, 0, pl.name);                // FUN_10038c60, before the line's die
     ev.push({ type: 'sideEliminated', player: p, line: 206 + dice(s, 1, 5, -1) });   // FUN_1005f678(0xc, -1)
   }
 }
@@ -113,7 +115,7 @@ export function roundEndDominance(s: GameState): void {
 /** The round boundary of AdvanceToNextPlayer (PPC FUN_1003d4dc): turn + 1, the turn order reset
  *  (FUN_1003c838: 0..7, with Random Turns 20 swaps of two Dice(1,8,-1) picks), elimination
  *  (FUN_1003cb84), the end-game flags (FUN_1003d094, milestone 3), neutral production
- *  (FUN_1002ce38) and the history snapshot (FUN_10038890, milestone 5). */
+ *  (FUN_1002ce38) and the history snapshot (FUN_10038890). */
 function roundBoundary(s: GameState, w: World, ev: GameEvent[]): void {
   s.turn++;                                                // gs+0x136
   s.order = [0, 1, 2, 3, 4, 5, 6, 7];                      // gs+0x164
@@ -127,7 +129,7 @@ function roundBoundary(s: GameState, w: World, ev: GameEvent[]): void {
   roundEndDominance(s);
   // TODO(M3): RoundEndGameFlags (FUN_1003d094's rest: the victory and the Offer of Peace flags)
   processNeutralCities(s, w);
-  // TODO(M5): RecordTurnSnapshot (FUN_10038890, turns <= 201)
+  historySnapshot(s, w);                                   // FUN_10038890 (turns <= 201)
 }
 
 /** The human's turn start after AdvanceToNextPlayer's loop (main.c, after "Process start-of-turn:
