@@ -295,6 +295,8 @@ export function applyBattle(s: GameState, w: World, b: Battle, movers: number[])
     // a.items is already 0, so removeArmy does not drop the same items again on the old tile
     removeArmy(s, w, i);
     movers = movers.filter(m => m !== i).map(m => m > i ? m - 1 : m);
+    // the battle's units follow the slide too (the medal and the shown sprites read them after)
+    for (const u of [...b.att, ...b.def]) { if (u.rec === i) u.rec = -1; else if (u.rec > i) u.rec--; }
   }
   return movers;
 }

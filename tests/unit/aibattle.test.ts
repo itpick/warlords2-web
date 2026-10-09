@@ -135,3 +135,19 @@ test('the human\'s battle feeds the defending computer\'s memory too', () => {
   expect(r.events.some(e => e.type === 'battle')).toBe(true);
   expect(r.state.ai[1]!.battleMem[2]![0]).toBe(1);
 });
+
+test('the battle units follow the records the dead leave (the medal reads the survivor, not its neighbour)', async () => {
+  const { applyBattle, gatherBattle } = await import('../../src/engine/battle');
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  const def = addRecord(t, w, 2, 10, 10, [2]);
+  const att = addRecord(t, w, 1, 11, 10, [4]);
+  const b = gatherBattle(t, w, att, { x: 10, y: 10 });
+  expect(b.att[0]!.rec).toBe(att);
+  b.def.forEach(u => { u.hp = -1; });
+  const movers = applyBattle(t, w, b, [att]);
+  expect(movers).toEqual([att - 1]);
+  expect(b.att[0]!.rec).toBe(att - 1);
+  expect(t.armies[b.att[0]!.rec]!.owner).toBe(1);
+  expect(b.def[0]!.rec).toBe(-1);
+});
