@@ -76,18 +76,21 @@ export function aiWinEstimate(s: GameState, w: World, p: number, recs: number[],
  *  (PathBuildStack of the lead record), its flag grid, the penalty of a search from its tile to
  *  itself (FUN_10042ee4 with dist 0: 30 for ground, 20 on water / shore, 0 otherwise) and the
  *  flood from its tile within the Chebyshev radius. Empty stack: an unlabelled grid. */
-export function aiFloodForStack(s: GameState, w: World, p: number, recs: number[], radius: number): Int16Array {
+export function aiFloodForStack(s: GameState, w: World, p: number, recs: number[], radius: number, from?: { x: number; y: number }): Int16Array {
   const lead = aiStackLead(s, p, recs);
   if (lead < 0) return new Int16Array(MAP_W * MAP_H).fill(-1);
   const m = pathBuildStack(s, w, [lead]);
   const g = buildFlagGrid(s, w, m);
   const a = s.armies[lead]!;
+  // `from`: a flood from another tile with the stack's mode (FUN_1001f5e8 floods from the razed
+  // city's corner, FUN_100448e4(15, cityX, cityY, mode, flags))
+  const src = from ?? { x: a.x, y: a.y };
   let penalty = 0;
   if (m.mode === PMODE_GROUND) {
-    const t = terrainAt(s, w, a.x, a.y);
+    const t = terrainAt(s, w, src.x, src.y);
     penalty = t === T.WATER || t === T.SHORE ? 20 : 30;
   }
-  return aiFlood(s, w, g, m.mode, m.flags, m.owner, false, { x: a.x, y: a.y }, radius, penalty);
+  return aiFlood(s, w, g, m.mode, m.flags, m.owner, false, { x: src.x, y: src.y }, radius, penalty);
 }
 
 /** main.c AICityReachCost (FUN_10020d88) on a stack flood: the cheapest labelled tile of the ring

@@ -9,9 +9,10 @@ import type { GameState } from './state';
 import type { GameEvent } from './commands';
 import { EMPTY, recalcArmyStrength, removeArmy } from './armies';
 import { dice } from './rng';
+import { addHistoryLine } from './history';
 import { terrainAt } from './terrain';
 import { fogBit, fogRevealUnit } from './fog';
-import { ARMY_EMBARKED_BIT, PMODE_FLYING, PABIL_HILLS, aiDist, cityIsCoastal, pathBuildStack } from './move';
+import { ARMY_EMBARKED_BIT, PMODE_FLYING, PABIL_HILLS, aiDist, cityIsCoastal, pathBuildStack, roadAt } from './move';
 import { heroItemBonus } from './battle';
 import { ITEM_ST_CARRIED, ITEM_ST_RUIN, addAlliesToStack } from './heroes';
 import { SITE_ALLIES, SITE_EMPTY, SITE_GOLD, SITE_ITEM, SITE_SAGE } from './init';
@@ -22,6 +23,7 @@ import {
 import { aiNeighbours, aiNeutralNeighbours } from './aiNb';
 import { aiMoveStack, aiCityOwner } from './aiMove';
 import { aiWinEstimate } from './aiBattle';
+import { questActive, questGenerateAI } from './quests';
 
 export const AIO_RELEASED = 0x20, AIO_STUCK = 0x40, AIO_CONTINUE = 0x80, AIO_EXPED = 0x100, AIO_DONE = 0x200;
 
@@ -32,6 +34,23 @@ export function aiSiteSearched(s: GameState, si: number): boolean {
   if (isTemple(s, si)) return false;
   const c = s.cities[si]!;
   return c.site.searchable === 0 || c.site.kind === SITE_EMPTY;
+}
+
+/** The map's searched bit of a site tile (byte 1 0x40, the PPC's bit 22: FUN_10016bc0,
+ *  FUN_10013a10, FUN_10013d0c and FUN_1001241c read it, not the site record). */
+export function aiTileSearched(s: GameState, x: number, y: number): boolean {
+  if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return false;
+  return (s.tileFlags[y * MAP_W + x]! & 0x40) !== 0;
+}
+
+/** PPC FUN_10016bc0(x, y): the site on a ruin tile (terrain 11) a roamer may visit: a temple, or
+ *  a site whose tile is not searched; -1 otherwise. */
+function roamSiteAt(s: GameState, w: World, x: number, y: number): number {
+  if (terrainAt(s, w, x, y) !== T.RUIN) return -1;
+  const si = aiSiteAt(s, x, y);
+  if (si < 0) return -1;
+  if (!isTemple(s, si) && aiTileSearched(s, x, y)) return -1;
+  return si;
 }
 
 /** main.c SiteMarkExplored: the ruin is empty for everyone; the map's searched bit (byte 1 0x40,
@@ -101,16 +120,19 @@ function searchSiteReward(s: GameState, w: World, rec: number, si: number): void
         it.status = ITEM_ST_CARRIED; it.carrier = rec;
         if (!a.items.includes(id)) { const k = a.items.indexOf(0); if (k >= 0) a.items[k] = id; }
       }
+      addHistoryLine(s, owner, 6, c.site.item ?? 0xff, 0, a.name);     // FUN_100539e8: the item's index
       break;
     }
     case SITE_GOLD: {
       const g = c.site.hard ? dice(s, 3, 1000, 1000) : dice(s, 3, 500, 500);
       if (owner >= 0 && owner < 8) s.players[owner]!.gold = (((s.players[owner]!.gold + g) << 16) >> 16);
+      addHistoryLine(s, owner, 6, 0x66, 0, a.name);                     // FUN_100539e8: gold
       break;
     }
     case SITE_ALLIES: {
       const n = dice(s, 1, 2, 0) + (c.site.hard ? 2 : 0);
       addAlliesToStack(s, w, rec, rankedAllyType(w, c.site.allyRank ?? 0xff), n);
+      addHistoryLine(s, owner, 6, 100, 0, a.name);                      // FUN_100539e8: allies
       break;
     }
     default: break;
@@ -126,7 +148,7 @@ function aiSageReveal(s: GameState, w: World, p: number, hx: number, hy: number)
   for (let si = 0; si < Math.min(s.cities.length, AI_CITIES); si++) {
     if (!isSite(s, si)) continue;
     const c = s.cities[si]!;
-    if (!c.site.hard || ((c.site.known ?? 0) & (1 << p)) || aiSiteSearched(s, si)) continue;
+    if (!c.site.hard || ((c.site.known ?? 0) & (1 << p)) || aiTileSearched(s, c.x, c.y)) continue;
     let d = aiDist(c.x, c.y, hx, hy);
     if (d >= 35) continue;
     if (best === -1 && c.site.kind === SITE_ITEM) {
@@ -200,17 +222,22 @@ export function aiSearchSite(s: GameState, w: World, p: number, heroRec: number,
   const kind = site.site.kind ?? 0, sx = site.x, sy = site.y;
   if (a.x !== sx || a.y !== sy || a.mp === 0) return 0;
   if (terrainAt(s, w, sx, sy) !== T.RUIN) return 2;
-  if (!isTemple(s, si) && aiSiteSearched(s, si)) return 2;
+  if (!isTemple(s, si) && aiTileSearched(s, sx, sy)) return 2;          // FUN_10013a10: the tile's bit
   if (isTemple(s, si)) aiTempleBless(s, p, heroRec);   // TryTempleBlessing
   else if (aiRecHasHero(a)) {
     const k = a.types.indexOf(0x1c);
     if (k >= 0) a.xp[k] = Math.min(60, a.xp[k]! + 3);
     if (kind === SITE_SAGE) {
+      addHistoryLine(s, p, 6, 0x65, 0, a.name);                         // FUN_1005447c: a sage
       aiComputerSage(s, w, p, sx, sy);
       siteMarkExplored(s, si);
     } else {
       const before = a.types.filter(t => t !== EMPTY).length;
-      if (site.site.guardian && !siteGuardianFight(s, w, heroRec, si)) return 0;
+      const heroName = a.name;
+      if (site.site.guardian && !siteGuardianFight(s, w, heroRec, si)) {
+        addHistoryLine(s, p, 1, -2, 0, heroName);                       // FUN_100539e8: slain by the guardian
+        return 0;
+      }
       searchSiteReward(s, w, heroRec, si);
       syncAIOrders(s);
       const added = a.types.filter(t => t !== EMPTY).length - before;
@@ -218,6 +245,10 @@ export function aiSearchSite(s: GameState, w: World, p: number, heroRec: number,
       syncAIOrders(s);
     }
   }
+  // FUN_10013a10: after FUN_1005447c, a temple with Quests on (gs+0x11e) and no quest held: the
+  // hero takes one (FUN_1004b11c(1))
+  if (isTemple(s, si) && s.options.quests && !questActive(s, p) && s.armies[heroRec] && aiRecHasHero(s.armies[heroRec]!))
+    questGenerateAI(s, w, p, heroRec);
   const h = s.armies[heroRec];
   if (!h || !aiRecHasHero(h)) return 0;
   const o = s.aiOrders[heroRec]!;
@@ -338,7 +369,7 @@ function roamFlyerCity(s: GameState, w: World, p: number, rec: number): { x: num
 /** main.c AIRoamTarget (PPC FUN_10019174): within 5 of the unit, an attackable city nearby
  *  (kind 1, FUN_10018f00) or a ruin (kind 2, FUN_10019080), and the best unexplored frontier
  *  tile (hidden map only; a random 1d10 each). */
-function roamTarget(s: GameState, w: World, p: number, rec: number): { t: { x: number; y: number } | null; kind: number; e: { x: number; y: number } } {
+export function roamTarget(s: GameState, w: World, p: number, rec: number): { t: { x: number; y: number } | null; kind: number; e: { x: number; y: number } } {
   const a = s.armies[rec]!;
   const x = a.x, y = a.y;
   let embarked = (a.status & ARMY_EMBARKED_BIT) !== 0;
@@ -353,13 +384,16 @@ function roamTarget(s: GameState, w: World, p: number, rec: number): { t: { x: n
     for (let py = y - 5; py < y + 5; py++) {
       if (px < 0 || py < 0 || px >= MAP_W || py >= MAP_H) continue;
       const tt = terrainAt(s, w, px, py);
-      if (tt === T.CITY && cityOwnerAt(s, px, py) !== p) {
+      // FUN_10019174: the tile's owner nibble (map byte 1), not the city record
+      if (tt === T.CITY && (s.tileFlags[py * MAP_W + px]! & 0x0f) !== p) {
         const d = m.mode === PMODE_FLYING ? 2 : aiDist(x, y, px, py);
         if (d < 4 && (!(a.status & ARMY_EMBARKED_BIT) || cityIsCoastal(s, w, px, py)) && aiExploredNear(s, p, px, py)) { kind = 1; e = { x: px, y: py }; }
       }
       if (tt === T.RUIN && kind === 0 && !(a.status & ARMY_EMBARKED_BIT) && aiExploredNear(s, p, px, py)) { kind = 2; e = { x: px, y: py }; }
       if (tt === T.CITY) continue;
-      if (!(m.mode === PMODE_FLYING || (m.flags & PABIL_HILLS) || tt !== 5)) continue;
+      // a hills tile is open to a flyer, a hill walker, or along a road (FUN_10019174)
+      const road = roadAt(w, px, py);
+      if (!(m.mode === PMODE_FLYING || road || (m.flags & PABIL_HILLS) || tt !== 5)) continue;
       if (hidden && fogBit(s.fogExplored, p, px, py)) continue;
       if (!hidden) continue;
       if (!(m.mode === PMODE_FLYING || tt !== 6)) continue;
@@ -370,7 +404,7 @@ function roamTarget(s: GameState, w: World, p: number, rec: number): { t: { x: n
       if (unexp < 2) continue;
       let bonus = 0;
       if (embarked) { if (tt === 2 || tt === 3) bonus = 200; }
-      else if (tt !== 2 && tt !== 3) { if (tt !== 5) bonus = 100; }
+      else if (tt !== 2 && tt !== 3) { if (tt !== 5) bonus = 100; if (road) bonus += 200; }   // FUN_10019174: +200 on a road
       const dU = aiDist(px, py, x, y), dH = aiDist(px, py, hx, hy);
       let sc = dice(s, 1, 10, 0) + dU * 2 + dH + unexp * 10 + bonus;
       if (embarked && bonus !== 0) sc += (dH > 50 ? 50 : dH) * 10;
@@ -378,16 +412,6 @@ function roamTarget(s: GameState, w: World, p: number, rec: number): { t: { x: n
     }
   }
   return { t, kind, e };
-}
-
-function cityOwnerAt(s: GameState, x: number, y: number): number {
-  const n = Math.min(s.cities.length, 139);
-  for (let ci = 0; ci < n; ci++) {
-    const c = s.cities[ci]!;
-    if (c.sType >= 2 || x - c.x < 0 || x - c.x > 1 || y - c.y < 0 || y - c.y > 1) continue;
-    return c.owner;
-  }
-  return -2;
 }
 
 /** main.c AIRoamAttack (PPC FUN_10019718): a roamer next to an attackable city (within 3 of the
@@ -428,18 +452,18 @@ function roamAttack(s: GameState, w: World, p: number, rec: number, ex: number, 
 }
 
 /** main.c AIRoamRuin (PPC FUN_10019a40): a roamer visits the ruin / temple at (ex,ey). */
-function roamRuin(s: GameState, w: World, p: number, rec: number, ex: number, ey: number, ev: GameEvent[]): boolean {
-  const si = aiSiteAt(s, ex, ey);
-  if (si < 0 || terrainAt(s, w, ex, ey) !== T.RUIN || aiSiteSearched(s, si)) return false;
+export function roamRuin(s: GameState, w: World, p: number, rec: number, ex: number, ey: number, ev: GameEvent[]): boolean {
+  const si = roamSiteAt(s, w, ex, ey);                    // FUN_10016bc0
+  if (si < 0) return false;
   const kind = s.cities[si]!.site.kind ?? 0;
   const a = s.armies[rec]!;
   if (a.status & ARMY_EMBARKED_BIT) return false;
   if (isTemple(s, si) && aiBlessedAt(s, rec, si)) return false;
   if (!aiRecHasHero(a) && !isTemple(s, si)) return false;
-  for (let i = 0; i < Math.min(s.armies.length, 100); i++) {
-    const o = s.armies[i]!;
-    if (o.x === ex && o.y === ey && o.types[0] !== EMPTY && o.owner !== p) return false;
-  }
+  // the tile's owner nibble (map byte 1): another side's mark, even left by an army that has
+  // gone, keeps the roamer away; 0x0F or our own lets it go (FUN_10019a40)
+  const nib = s.tileFlags[ey * MAP_W + ex]! & 0x0f;
+  if (nib !== 0x0f && nib !== p) return false;
   const st = [rec];
   aiSetOrders(s, p, st, 4, 0, 0);
   s.aiOrders[rec]!.destX = ex; s.aiOrders[rec]!.destY = ey;
@@ -458,7 +482,12 @@ function roamRuin(s: GameState, w: World, p: number, rec: number, ex: number, ey
         if (s.aiOrders[v]!.type === 0 && r2.x === ex && r2.y === ey && recHasAllyType(w, r2)) s.aiOrders[v]!.flags |= AIO_RELEASED;
       }
     if (rec >= s.armies.length) return true;
-  } else s.aiOrders[rec]!.flags |= AIO_STUCK;
+  } else {
+    // short of a temple, an embarked roamer is marked blessed there all the same (FUN_10019a40
+    // ORs FUN_10015980's bit into the status word when 0x1000 is set)
+    if (isTemple(s, si) && (s.armies[rec]!.status & ARMY_EMBARKED_BIT)) s.aiOrders[rec]!.flags |= templeBit(s, si);
+    s.aiOrders[rec]!.flags |= AIO_STUCK;
+  }
   const o = s.aiOrders[rec]!;
   o.flags |= AIO_RELEASED;
   o.type = 0; o.target = 0;
@@ -569,7 +598,7 @@ export function aiExpedition(s: GameState, w: World, p: number, recs: number[], 
       if (j !== hero && aiRecMine(s, p, j) && aiRecHasHero(s.armies[j]!) && s.aiOrders[j]!.type === 3 && s.aiOrders[j]!.target === si) other = true;
     const c = s.cities[si]!;
     if (other || !aiExploredNear(s, p, c.x, c.y)) continue;
-    if (terrainAt(s, w, c.x, c.y) !== T.RUIN || isTemple(s, si) || aiSiteSearched(s, si)) continue;
+    if (terrainAt(s, w, c.x, c.y) !== T.RUIN || isTemple(s, si) || aiTileSearched(s, c.x, c.y)) continue;
     const d = aiDist(hx, hy, c.x, c.y);
     if (d <= 14) { if (bestRuinScore < 215 - d) { bestRuin = si; bestRuinScore = 215 - d; } }
     else if (d < 40 && bestRuinScore < 90 - d) { bestRuin = si; bestRuinScore = 90 - d; }

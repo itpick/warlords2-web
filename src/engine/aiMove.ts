@@ -19,7 +19,7 @@ import {
   aiStackHasHero, aiStackLead, aiStackMinMP, realCity,
 } from './ai';
 import { aiFloodForStack, aiReach, aiWinEstimate } from './aiBattle';
-import { aiSearchSite } from './aiRoam';
+import { AIO_STUCK, aiSearchSite } from './aiRoam';
 import { aiRaze, aiSack } from './aiFront';
 import { sackValue } from './victory';
 
@@ -174,7 +174,8 @@ export function aiAfterBattle(s: GameState, w: World, p: number, recs: number[],
  *  with the task read at the start being 3 (ruin), the stack's hero searches the site there
  *  (FUN_10013a10) and the stack's type and front clear. A stack with no MP does not move (0,
  *  FUN_10017cb4's spend result). Returns 0 bad destination / no move, 1 no path, else the last
- *  result (2 spent, 3, 4, 5; 0 when the move just went on). The stack is shown again at the end
+ *  result (2 spent, 3, 4, 5; 0 when the move just went on; a 2 marks the movers stuck,
+ *  FUN_100562e0). The stack is shown again at the end
  *  when it lives. */
 export function aiMoveStack(
   s: GameState, w: World, recs: number[], dx: number, dy: number, ev: GameEvent[],
@@ -211,6 +212,11 @@ export function aiMoveStack(
         if (shown) ev.push({ type: 'aiStep', player: p, armies: [...m.movers], at: { ...at } });
       });
       r = ex.result;
+      // the result switch (jump table at 0x100184c0, case 2 at 0x100182bc): a spent, boarded or
+      // landed stack gets FUN_100562e0, the status word's 0x40 on every path mover - the bit the
+      // computer's steps read as stuck (FUN_1005619c and the expansion pass it over this turn;
+      // main.c names the call but does not make it)
+      if (r === 2) for (const k of m.movers) { const o = s.aiOrders[k]; if (o) o.flags |= AIO_STUCK; }
       const blk = ex.block;
       if (r === 3 && blk) {
         // FUN_100180d0: the battle; while units survive FUN_10041de8 rebuilds the stack

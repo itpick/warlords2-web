@@ -120,7 +120,8 @@ export function copyAIAllyFlag(s: GameState, p: number): void {
   s.aiAllyFlag[p] = s.ai[p]!.allyHumans;
 }
 
-/** main.c AIOrigEnsure. Once per game, not per side. No dice. Not AISetupZones. */
+/** main.c AIOrigEnsure: for a save from before the zones (aiSetupZones, PPC FUN_1001db60, sets
+ *  aiOrigValid at Begin Game), the owners once, on the first computer turn. No dice. */
 export function ensureAIOrig(s: GameState, w: World): void {
   if (s.aiOrigValid) return;
   const out = blankAIOrig();
@@ -373,7 +374,7 @@ export function aiMayAllyHuman(s: GameState, me: number, p: number): boolean {
  *  estimate or move. No dice. */
 export function aiHeroCensus(s: GameState, p: number): void {
   const b = s.ai[p]!;
-  b.questCity = -1;
+  b.questCity = aiQuestCityHook(s, p);
   b.heroCount = 0;
   for (let i = s.armies.length - 1; i >= 0 && b.heroCount < 6; i--) {
     const a = s.armies[i]!;
@@ -1273,8 +1274,12 @@ export function aiGarrisonSort(
 
 /** main.c AIGarrison (FUN_10010b30), the collect only. Walks records from
  *  the last index down and stops before index 100. A record outside the
- *  city's 2x2, a lead slot of 0xFF, or another owner is skipped. A
- *  stranger is not disbanded. unitCount is an unsigned byte, added before
+ *  city's 2x2 or a lead slot of 0xFF is skipped. A record of another
+ *  owner in the 2x2 is disbanded (PPC FUN_10010b30 calls FUN_1000fc38(unit,
+ *  1) for it: a hero drops its items) and its units still count in
+ *  unitCount; it is not listed (main.c's reading: the PPC goes on to list
+ *  the emptied unit, whose type byte is then 0xFF) and `disbanded` is set,
+ *  so the emptied record is compacted with the rest. unitCount is an unsigned byte, added before
  *  any overflow disband. A type-1 order aimed at this city loses type and
  *  target and nothing else. The first 32 slots are the list. A later slot
  *  is disbanded and the index is retried, so a unit that slides down is
@@ -1314,7 +1319,12 @@ export function aiGarrisonList(
     if (!a) continue;
     if (a.x < cx || a.x > cx + 1 || a.y < cy || a.y > cy + 1) continue;
     if ((a.types[0] ?? 0xff) === 0xff) continue;
-    if (a.owner !== p) continue;
+    if (a.owner !== p) {
+      b.unitCount[ci] = ((b.unitCount[ci] ?? 0) + aiRecUnits(a)) & 0xff;
+      for (let k = 3; k >= 0; k--) aiDisbandUnit(s, w, i, k);
+      disbanded = true;
+      continue;
+    }
     const units = aiRecUnits(a);
     b.unitCount[ci] = ((b.unitCount[ci] ?? 0) + units) & 0xff;
     const o = s.aiOrders[i];
@@ -2199,3 +2209,4 @@ import { aiExpedition, aiStepExpeditions, aiStepRelease } from './aiRoam';
 import { aiPickFeeders, aiStepAttackGroups, aiStepOpenFront, aiStepRaids, aiStepVectoring } from './aiFront';
 import { aiStepExecute, aiStepRedispatch } from './aiExec';
 import { aiStepExpand, aiStepGarrisons } from './aiExpand';
+import { aiQuestCityHook } from './aiHeroes';

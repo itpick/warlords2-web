@@ -128,3 +128,25 @@ test('a pinned seed 0 starts the game on seed 1', async () => {
   expect(app.seed).toBe(1);
   expect(app.game!.ctl.state.rng).not.toBe(0);
 });
+
+test('Game > Turn Music Off / On, right under Sound Volumes…, switches the music at the picker (and the item says what it will do)', async () => {
+  const { musicEnabled, setMusicEnabled } = await import('../../src/audio/music');
+  const { CMD_MUSIC } = await import('../../src/ui/app');
+  setMusicEnabled(true);
+  const app = boot();
+  await tick();
+  const items = app.menuBar.menu(9).items;
+  const at = items.findIndex(it => it.command === 1908);
+  expect(items[at + 1]).toMatchObject({ command: CMD_MUSIC, text: 'Turn Music Off' });
+  expect(app.commandEnabled(CMD_MUSIC)).toBe(true);
+  // choose it with the mouse: press on the Game title, release on the item
+  const r = app.menuBar.titleRect(9);
+  app.mouseDown(ev(r.left + 5, 8));
+  app.mouseMove(ev(r.left + 20, 20 + (at + 1) * 16 + 8));
+  app.mouseUp(ev(r.left + 20, 20 + (at + 1) * 16 + 8));
+  expect(musicEnabled()).toBe(false);
+  expect(items[at + 1]!.text).toBe('Turn Music On');
+  app.command(CMD_MUSIC);
+  expect(musicEnabled()).toBe(true);
+  expect(items[at + 1]!.text).toBe('Turn Music Off');
+});

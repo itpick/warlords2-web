@@ -104,3 +104,23 @@ test('at the original pacing a computer stack is shown with the halo while it mo
     expect(s.shown!.y * 40).toBeLessThan(s.view.y + 710);
   }
 });
+
+test('a computer stack boards a boat out of a port and is drawn as the boat (fast speed, seed 2)', async ({ page }) => {
+  test.setTimeout(400000);
+  await toPlay(page, '?speed=fast&scale=1&seed=2');
+  mkdirSync(OUT, { recursive: true });
+  type R = Rec & { embarked: boolean };
+  let boat: R | undefined, turn = 0;
+  for (let round = 0; round < 20 && !boat; round++) {
+    await page.evaluate(() => (window as any).__wl.command(1900));
+    await settleTurn(page);
+    const armies = await page.evaluate(() => (window as any).__wl.armies) as R[];
+    boat = armies.find(a => a.owner >= 1 && a.owner < 8 && a.units > 0 && a.embarked);
+    turn = await page.evaluate(() => (window as any).__wl.turn);
+  }
+  expect(boat, 'a computer record embarked within 20 rounds').toBeDefined();
+  await page.evaluate(([x, y]) => (window as any).__wl.tileCentre(x, y), [boat!.x, boat!.y]);
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: `${OUT}/ai-boat.png` });
+  console.log(`turn ${turn}: side ${boat!.owner}'s record embarked at ${boat!.x},${boat!.y} (screenshot ${OUT}/ai-boat.png)`);
+});

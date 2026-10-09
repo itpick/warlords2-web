@@ -9,6 +9,7 @@ import type { Army, GameState } from './state';
 import { EMPTY, newArmy, recalcArmyStrength, removeArmy } from './armies';
 import { ITEM_ST_CARRIED } from './heroes';
 import { clearAIOrder, syncAIOrders } from './ai';
+import { questTrackBegin, questTrackEnd, questTrackMoved } from './quests';
 
 /** One unit: a record and a slot (main.c AIUnit), the record held by identity. */
 export type AIUnitRef = { army: Army | null; slot: number };
@@ -72,6 +73,7 @@ export function aiFillRecord(s: GameState, w: World, p: number, rec: number, uni
         if (slot < 4) a.items[slot++] = id;
       }
       if (heroTrack.army === u.fromRec) heroTrack.army = a;
+      questTrackMoved(u.fromRec, a);                     // main.c QuestRecMoved
     }
   } else {
     a.name = w.units[a.types[0]!]?.name ?? '';
@@ -88,6 +90,7 @@ export function aiFillRecord(s: GameState, w: World, p: number, rec: number, uni
  *  group; home is the city. False when the record table ran out. */
 export function aiRegroup(s: GameState, w: World, p: number, units: AIUnitSnap[], homeCity: number): boolean {
   if (units.length === 0) return true;
+  questTrackBegin(s);
   const involved: Army[] = [];
   for (const u of units) if (!involved.includes(u.fromRec)) involved.push(u.fromRec);
   const saved = new Map<Army, ReturnType<typeof clearAIOrder>>();
@@ -147,6 +150,7 @@ export function aiRegroup(s: GameState, w: World, p: number, units: AIUnitSnap[]
     const a = s.armies[r]!;
     if (a.owner === p && a.types[0] === EMPTY) removeArmy(s, w, r);
   }
+  questTrackEnd(s);
   return ok;
 }
 
@@ -164,6 +168,7 @@ export function aiSplitSlots(s: GameState, w: World, p: number, rec: number, slo
   }
   if (sel.length === 0 || rest.length === 0) return -1;
   if (s.armies.length >= 100) return -1;
+  questTrackBegin(s);
   s.armies.push(newArmy());
   const nr = s.armies.length - 1;
   syncAIOrders(s);
@@ -176,6 +181,7 @@ export function aiSplitSlots(s: GameState, w: World, p: number, rec: number, slo
   Object.assign(a, restArmy);
   s.armies[tmpIdx] = a;
   if (heroTrack.army === restArmy) heroTrack.army = a;
+  questTrackMoved(restArmy, a);
   aiFillRecord(s, w, p, nr, sel, x, y);
   // the original moves single units, which keep their own origin and embarked status (main.c's
   // AIFillRecord zeroes the record: a split stack on water would lose its boat)
@@ -183,6 +189,7 @@ export function aiSplitSlots(s: GameState, w: World, p: number, rec: number, slo
   a.status = status; s.armies[nr]!.status = status;
   s.aiOrders[rec] = { ...keep };
   s.aiOrders[nr] = { ...keep };
+  questTrackEnd(s);
   return nr;
 }
 

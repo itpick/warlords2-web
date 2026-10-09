@@ -335,8 +335,8 @@ describe('free roam and site search (FUN_1001a348, FUN_10013a10)', () => {
     const r = addRecord(t, w, 1, c.x + 2, c.y, [4], [6]);
     t.armies[r]!.mp = 16;
     syncAIOrders(t);
+    const a = t.armies[r]!;                         // by identity: a battle on the way may shift the records
     aiFreeRoam(t, w, 1, r, -1, []);
-    const a = t.armies[r]!;
     expect(a.x !== c.x + 2 || a.y !== c.y).toBe(true);
   });
   test('a hero on an unsearched ruin searches it: +3 XP, the ruin is explored for everyone', () => {
@@ -416,6 +416,52 @@ describe('vectoring (ext+0x3E, PPC FUN_1004a854 / main.c ProcessVectorTransit, A
     const d = t.cities[dst]!;
     expect(made.x >= d.x && made.x <= d.x + 1 && made.y >= d.y && made.y <= d.y + 1).toBe(true);
     void src;
+  });
+  test('the Standard (-2): a unit vectored to the planted Standard lands on its tile (FUN_1004a5f0 x -2, FUN_1004a854, FUN_10034074)', async () => {
+    const { processStartOfTurn, VECTOR_STANDARD } = await import('../../src/engine/turnstart');
+    const { ITEM_ST_GROUND } = await import('../../src/engine/heroes');
+    const { w, s } = turn1();
+    const t = structuredClone(s);
+    const p = 1;
+    const src = t.cities.findIndex((c, i) => i < t.cityCount && c.owner === p && c.sType < 2);
+    const c = t.cities[src]!;
+    // a plains tile near the city for the planted Standard (item p, RD bit 0x40)
+    let fx = -1, fy = -1;
+    for (let r = 2; r < 8 && fx < 0; r++)
+      for (let dy = -r; dy <= r && fx < 0; dy++)
+        for (let dx = -r; dx <= r && fx < 0; dx++)
+          if (terrainAt(t, w, c.x + dx, c.y + dy) === 7 && !t.armies.some(a => a.x === c.x + dx && a.y === c.y + dy)) { fx = c.x + dx; fy = c.y + dy; }
+    expect(fx).toBeGreaterThanOrEqual(0);
+    const plant = (st: GameState) => {
+      Object.assign(st.items[p]!, { status: ITEM_ST_GROUND, carrier: -1, x: fx, y: fy });
+      st.roadFlags[fy * MAP_W + fx] = st.roadFlags[fy * MAP_W + fx]! | 0x40;
+    };
+    plant(t);
+    const type = c.slots[0]!;
+    c.production = type; c.progress = 1; c.vector = VECTOR_STANDARD;
+    t.players[p]!.gold = 1000;
+    t.turn = 2;
+    const back = structuredClone(t);
+    processStartOfTurn(t, w, p);
+    const made = t.armies.find(a => a.transit)!;
+    expect([made.x, made.y]).toEqual([-2, -1]);
+    expect(made.transit).toEqual({ stage: 'e', dst: VECTOR_STANDARD, org: src });
+    processStartOfTurn(t, w, p);
+    expect(made.transit?.stage).toBe('f');
+    expect(t.cities[src]!.vector).toBe(VECTOR_STANDARD);       // planted: the vector stays
+    processStartOfTurn(t, w, p);
+    expect(made.transit).toBeUndefined();
+    expect([made.x, made.y]).toEqual([fx, fy]);
+    // not planted when it is due: FUN_10034130 stops the side's vectors to the Standard and the
+    // unit turns into a transit back to its own city (not disbanded)
+    processStartOfTurn(back, w, p);
+    const m2 = back.armies.find(a => a.transit)!;
+    processStartOfTurn(back, w, p);
+    back.roadFlags[fy * MAP_W + fx] = back.roadFlags[fy * MAP_W + fx]! & ~0x40;
+    processStartOfTurn(back, w, p);
+    expect(back.cities[src]!.vector).toBe(-1);
+    expect([m2.x, m2.y]).toEqual([-1, -1]);
+    expect(m2.transit).toEqual({ stage: 'e', dst: src, org: src });
   });
   test('a city vectored to a razed one stops producing; capture clears the vectors aimed at the city', async () => {
     const { razeCity } = await import('../../src/engine/victory');

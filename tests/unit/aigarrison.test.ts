@@ -3,6 +3,7 @@ import {
   aiGarrison, aiIdealGarrison, syncAIOrders,
 } from '../../src/engine/ai';
 import { turn1 } from '../util/game';
+import { ITEM_ST_CARRIED, ITEM_ST_GROUND } from '../../src/engine/heroes';
 import type { GameState } from '../../src/engine/state';
 import type { World } from '../../src/data/world';
 
@@ -100,5 +101,28 @@ describe('aiGarrison (FUN_10010b30): the list, the sort, the surplus, the thin a
     expect(() => aiGarrison(s, w, 1, -1)).not.toThrow();
     expect(() => aiGarrison(s, w, 1, s.cityCount)).not.toThrow();
     expect(s.ai[1]!.role).toEqual(before);
+  });
+});
+
+describe('aiGarrison (FUN_10010b30): another side\'s unit inside the city', () => {
+  test('is disbanded (FUN_1000fc38): a hero drops its item on its tile, the record goes, its unit counted', () => {
+    const { w, s } = turn1();
+    const f = rewriteFixture(w, s, 4, [2]);
+    const c = f.t.cities[f.ci]!;
+    const hero = structuredClone(f.t.armies[f.at]!);
+    hero.owner = 0; hero.originOwner = 0; hero.x = c.x; hero.y = c.y + 1;
+    hero.types = [0x1c, 0xff, 0xff, 0xff];
+    hero.items = [1, 0, 0, 0];
+    f.t.armies.push(hero);
+    syncAIOrders(f.t);
+    const it = f.t.items[0]!;
+    Object.assign(it, { status: ITEM_ST_CARRIED, carrier: f.t.armies.length - 1, x: -1, y: -1 });
+    const own = f.t.armies.filter(a => a.owner === 1 && a.x >= c.x && a.x <= c.x + 1 && a.y >= c.y && a.y <= c.y + 1 && a.types[0] !== 0xff).length;
+    aiGarrison(f.t, w, 1, f.ci);
+    const inside = f.t.armies.filter(a => a.x >= c.x && a.x <= c.x + 1 && a.y >= c.y && a.y <= c.y + 1 && a.types[0] !== 0xff);
+    expect(inside.every(a => a.owner === 1)).toBe(true);
+    expect(f.t.armies.some(a => a.owner === 0 && a.types[0] === 0x1c && a.x === c.x && a.y === c.y + 1)).toBe(false);
+    expect([it.status, it.carrier, it.x, it.y]).toEqual([ITEM_ST_GROUND, -1, c.x, c.y + 1]);
+    expect(f.t.ai[1]!.unitCount[f.ci]).toBe(own + 1);
   });
 });

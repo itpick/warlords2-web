@@ -2,8 +2,9 @@
 // PathDirFromDelta to RunStoredPath; memory note movement-path-core): the stack's mode from all
 // its units, the per-tile flag grid, the destination-rooted search, the forward trace, the
 // original's 20-slot path cache and the executor's stop rules.
-// M2 defers boats: a step that would board or land stops the move before it (boatsDeferred), and
-// a naval stack does not move (boatsDeferred). An attack is fought by attack.ts (directAttack);
+// The human's boats are deferred: a step that would board or land stops the move before it
+// (boatsDeferred), and a naval stack does not move (boatsDeferred). The computer's moves board and
+// land (PPC FUN_100171d4 / FUN_10017c28). An attack is fought by attack.ts (directAttack);
 // a path never attacks.
 import type { World } from '../data/world';
 import { MAP_W, MAP_H, T } from '../data/scenario';
@@ -556,10 +557,55 @@ export function moveStackTo(s: GameState, w: World, m: PathMode, nx: number, ny:
   fogRevealUnit(s, w, m.owner, nx, ny, m.mode === PMODE_FLYING);
 }
 
-/** What one ExecutePathSteps run did. result: 0 on its way / arrived, 2 spent (FUN_10017cb4), 3
- *  stopped by an army, 5 stopped by a city; boat = the tile a boarding / landing step would
- *  have entered (M2: the move stops before it). */
-type ExecResult = { steps: Point[]; result: number; block: Point | null; boat: Point | null; budget: number };
+/** What one ExecutePathSteps run did. result: 0 on its way / arrived, 2 spent or boarded /
+ *  landed (FUN_10017cb4), 3 stopped by an army, 5 stopped by a city; boat = the tile a boarding /
+ *  landing step would have entered (the human's move stops before it, boats being deferred for
+ *  the human); boarded: 1 the stack boarded, 2 it landed (the AI's moves, PPC FUN_100171d4). */
+type ExecResult = { steps: Point[]; result: number; block: Point | null; boat: Point | null; budget: number; boarded: number };
+
+/** PPC FUN_100171d4's tail and FUN_10017c28 (main.c PathBoardOrLand): after a ground stack's
+ *  move, on the lead's tile. Not embarked (path flag 8 clear) on Water / Shore (terrain 2 / 3):
+ *  every record with a unit that neither flies nor is a hero boards (status 0x10, the unit's
+ *  0x1000), a hero record too unless the stack has fliers and no such unit (it rides with the
+ *  fliers; such a stack is normally a flying one); embarked on any land but Bridge / Water /
+ *  Shore: every record lands. FUN_10017c28 then zeroes the MP of the records that boarded (the
+ *  embarked ones) or of every record (landed). Returns 1 boarded, 2 landed, 0 neither; the flag
+ *  turns the move's result into 2 (FUN_10017cb4), so the stack stops there this turn. */
+function boardOrLand(s: GameState, w: World, m: PathMode, x: number, y: number): number {
+  if (m.mode !== PMODE_GROUND) return 0;
+  const t = terr(s, w, x, y);
+  if (m.flags & PABIL_EMBARKED) {
+    if (t === T.BRIDGE || t === T.WATER || t === T.SHORE) return 0;
+    for (const i of m.movers) { const a = s.armies[i]!; a.status &= ~ARMY_EMBARKED_BIT; a.mp = 0; }
+    m.flags &= ~PABIL_EMBARKED;
+    return 2;
+  }
+  if (t !== T.WATER && t !== T.SHORE) return 0;
+  let anyFlier = false, groundNonHero = false;
+  for (const i of m.movers)
+    for (const u of s.armies[i]!.types) {
+      if (u === EMPTY) continue;
+      if (unitFlies(w, u)) anyFlier = true;
+      else if (u !== HERO) groundNonHero = true;
+    }
+  const heroStays = anyFlier && !groundNonHero;
+  let any = false;
+  for (const i of m.movers) {
+    const a = s.armies[i]!;
+    let boards = false;
+    for (const u of a.types) {
+      if (u === EMPTY || unitFlies(w, u)) continue;
+      if (u !== HERO || !heroStays) boards = true;
+    }
+    if (!boards) continue;
+    a.status |= ARMY_EMBARKED_BIT;
+    a.mp = 0;                                             // FUN_10017c28: the embarked units' MP
+    any = true;
+  }
+  if (!any) return 0;
+  m.flags |= PABIL_EMBARKED;
+  return 1;
+}
 
 /** main.c ExecutePathSteps (PPC FUN_10017844 / FUN_10044728 / FUN_100171d4): runs `dirs` for the
  *  movers. Budget = the steps whose cumulative cost fits the stack's MP; a foreign city tile
@@ -584,15 +630,17 @@ export function wavefrontPath(s: GameState, w: World, m: PathMode, src: Point, d
 export function executeAIPathSteps(
   s: GameState, w: World, m: PathMode, dirs: number[], target: Point,
   onStep?: (at: Point) => void,
-): { steps: Point[]; result: number; budget: number; block: Point | null } {
-  const r = executePathSteps(s, w, m, dirs, onStep);
+): { steps: Point[]; result: number; budget: number; block: Point | null; boarded: number } {
+  const r = executePathSteps(s, w, m, dirs, onStep, true);
   const lead = s.armies[m.movers[0]!]!;
-  if (lead.x === target.x && lead.y === target.y) return { steps: r.steps, result: 4, budget: r.budget, block: null };
-  return { steps: r.steps, result: r.result, budget: r.budget, block: r.block };
+  if (lead.x === target.x && lead.y === target.y) return { steps: r.steps, result: 4, budget: r.budget, block: null, boarded: r.boarded };
+  return { steps: r.steps, result: r.result, budget: r.budget, block: r.block, boarded: r.boarded };
 }
 
-function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], onStep?: (at: Point) => void): ExecResult {
-  const out: ExecResult = { steps: [], result: 0, block: null, boat: null, budget: 0 };
+/** `boats`: the stack boards / lands on its path as the original's FUN_100171d4 does (the
+ *  computer's moves); without it the move stops before that step (the human's, boats deferred). */
+function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], onStep?: (at: Point) => void, boats = false): ExecResult {
+  const out: ExecResult = { steps: [], result: 0, block: null, boat: null, budget: 0, boarded: 0 };
   if (dirs.length === 0 || m.movers.length === 0) return out;
   const lead = s.armies[m.movers[0]!]!;
   const g = buildFlagGrid(s, w, m);
@@ -613,9 +661,11 @@ function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], o
     if (cum <= mp) budget++;
     pathN++;
   }
-  // M2: boarding / landing (PathBoardOrLand) is deferred: the move stops before that step
+  // The human's boarding / landing (PathBoardOrLand) is deferred: the move stops before that
+  // step. The computer's move takes it: the step costs its tile, every later one 0x80, so the
+  // budget ends on it (FUN_10044728) and the stack boards or lands there (FUN_100171d4).
   let boatCut = false;
-  if (transStep >= 0 && transStep < budget) { budget = transStep; boatCut = true; }
+  if (!boats && transStep >= 0 && transStep < budget) { budget = transStep; boatCut = true; }
   out.budget = budget;
 
   // --- stop rules (FUN_10017844)
@@ -649,6 +699,7 @@ function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], o
       const a = s.armies[i]!;
       a.mp = Math.max(0, a.mp - cumBuf[committed - 1]!);
     }
+    if (boats) out.boarded = boardOrLand(s, w, m, x, y);
   }
 
   // --- the result (FUN_10017844's tail, FUN_10017cb4)
@@ -657,6 +708,7 @@ function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], o
     (committed !== 0 && result !== 5 && result !== 3 && committed < pathN &&
       cumBuf[committed] !== 0xff && left < cumBuf[committed]!))
     result = 2;
+  if (out.boarded) result = 2;                       // FUN_10017cb4: boarded or landed
   out.result = result;
   if (result !== 3 && result !== 5) out.block = null;
   if (committed === 0) return out;
