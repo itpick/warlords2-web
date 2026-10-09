@@ -1,13 +1,15 @@
 // The background music: the original's QuickTime Music Architecture tunes ('Tune' + 'Head'
 // 1000-1025, converted by tools/music.py into assets/music/<id>-<name>.json) played on the
-// effects' AudioContext through a small Web Audio synthesizer.
+// effects' AudioContext.
 //
-// APPROXIMATION: the original hands each part's General MIDI instrument to QuickTime's
-// software synthesizer, which plays sampled instruments from the QuickTime Musical
-// Instruments file. Those samples are not ours to ship and no sound font is fetched at run
-// time, so each GM instrument family gets an oscillator timbre (wave, detune, filter, ADSR)
-// and the drum kit a noise/oscillator percussion set. The notes, timing, velocities, part
-// volumes and pans are the original's; the instrument colours are only a likeness.
+// The original hands each part's General MIDI instrument to QuickTime's software
+// synthesizer, which plays sampled instruments from the QuickTime Musical Instruments
+// extension (Roland's GM/GS sample set). The parts play on those instruments, extracted from
+// the extension (tools/qtinstruments.py), or else on the free GeneralUser GS SoundFont
+// (tools/soundfont.py); see ./soundfont. The notes, timing, velocities and part volumes are
+// the original's. If no bank can be fetched or decoded, a small oscillator synthesizer
+// (timbreFor / drumFor below: a wave, filter and ADSR per GM family, noise percussion)
+// stands in, as the music did before the banks.
 //
 // Track choice: main.c LoadAndPlayMusic / PPC FUN_10092484 SelectMusic. The original rolls
 // the game's Random() (Dice) to pick among a state's tunes. The web engine is kept in lockstep
@@ -15,6 +17,7 @@
 // must not touch the engine RNG (src/engine/rng.ts) here: the pick uses Math.random (or a
 // test's injected source) and the game's rolls stay identical with music on or off.
 import { assetBase, audioContext, muted, onMuteChange, onReady } from './index';
+import { loadBank, presetKey, regionsFor, sampleVoice, velocityGain, type Bank, type SampleVoice } from './soundfont';
 
 /** PPC FUN_10092484's state ids (main.c MUSIC_STATE_*). */
 export const MUSIC = {
@@ -84,11 +87,12 @@ export function musicFile(id: number): string {
 export type SongPart = { part: number; gm: number; drum: boolean; instrument: string; polyphony: number };
 /** [start s, part, pitch (MIDI), velocity 1-127, duration s] */
 export type SongNote = [number, number, number, number, number];
-/** [time s, part, controller, value]: 7 volume (0-127), 10 pan (0-127, 64 centre). */
+/** [time s, part, controller, value]: 7 volume (0-127), 10 pan (0-127, 64 centre),
+ *  1 modulation (0-127: vibrato). QTMA's controller numbers match MIDI's for these. */
 export type SongControl = [number, number, number, number];
 export type Song = { id: number; name: string; duration: number; parts: SongPart[]; notes: SongNote[]; controls: SongControl[] };
 
-// --- the synthesizer (the approximation of QuickTime's instruments) ---
+// --- the fallback synthesizer (when the SoundFont bank is unavailable) ---
 
 type Timbre = {
   waves: OscillatorType[];   // one oscillator per entry (detuned against each other)
@@ -152,10 +156,15 @@ const midiHz = (p: number): number => 440 * Math.pow(2, (p - 69) / 12);
 
 /** PPC FUN_10092a58 / main.c: TuneSetVolume(musicVolume * 0x1800) with the original's
  *  default music volume 5 of 10 (sSoundMusic = 5). SYNTH_TRIM is the oscillator mix's
- *  level against QuickTime's samples (measured, not heard: a dense passage peaks
- *  near -12 dBFS offline, under the effects' 0.7); a compressor guards the sum against clipping. */
+ *  level (measured, not heard: a dense passage peaks near -12 dBFS offline, under the
+ *  effects' 0.7); SAMPLE_TRIM the SoundFont voices' (measured on the first minute of all 26
+ *  tunes rendered offline: the loudest, RINT21, peaks near 0.7 after the compressor, which
+ *  guards the sum; the soft ones, RINT0 / RINT9 at velocities ~20, stay near the old level). */
 const MUSIC_VOLUME = 5, SYNTH_TRIM = 0.9;
+export const SAMPLE_TRIM = 2.4;
 export const MUSIC_GAIN = (MUSIC_VOLUME * 0x1800) / 0x10000 * SYNTH_TRIM;
+/** CC1 (modulation) at 127: vibrato depth in cents (the SF2 default modulator), at VIB_HZ. */
+const VIB_CENTS = 50, VIB_HZ = 5.5;
 /** Notes are scheduled this far ahead of the context clock, on a timer of TICK_MS. */
 export const LOOKAHEAD_S = 1.0;
 const TICK_MS = 250;
@@ -171,13 +180,21 @@ function storage(): Storage | null {
 
 let musicOn = (() => { try { return storage()?.getItem(MUSIC_KEY) !== '0'; } catch { return true; } })();
 
+type PartOut = {
+  gain: GainNode; pan: StereoPannerNode | null; drum: boolean; gm: number;
+  preset: string;                 // the bank's "bank:program" (soundfont.presetKey)
+  vib: GainNode | null;           // CC1 vibrato depth (cents) feeding the voices' detune
+  voices: SampleVoice[];          // sounding sample voices (exclusive classes cut each other)
+};
+
 type Playback = {
   song: Song; state: MusicState; loop: boolean;
   t0: number;          // context time of the current pass's start
   next: number;        // next note index
   nextCtl: number;     // next control index
   out: GainNode;       // this playback's gain (faded on stop)
-  parts: Map<number, { gain: GainNode; pan: StereoPannerNode | null; drum: boolean; gm: number }>;
+  parts: Map<number, PartOut>;
+  bank: Bank | null;   // the sample bank (null: the fallback oscillator voices)
   sources: Set<AudioScheduledSourceNode>;
   scheduled: number;   // notes scheduled so far (tests and the debug hook read it)
   done: boolean;       // a play-once tune has ended (TuneGetStatus: nothing queued)
@@ -186,6 +203,8 @@ type Playback = {
 let master: GainNode | null = null;
 let masterCtx: AudioContext | null = null;
 let noise: AudioBuffer | null = null;
+let bankFor: BaseAudioContext | null = null;
+let bankP: Promise<Bank | null> | null = null;
 let current: Playback | null = null;
 /** The state last asked for (gCurrentMusicState): kept while muted / before the gesture, so
  *  RestoreMusic (FUN_10092aa4) can start it later. */
@@ -197,6 +216,12 @@ let starting: MusicState | -1 = -1;
 let timer: ReturnType<typeof setInterval> | null = null;
 let rand: () => number = Math.random;
 const songs = new Map<number, Promise<Song | null>>();
+
+/** The SoundFont bank for `ctx`, fetched and decoded once. */
+function getBank(ctx: BaseAudioContext): Promise<Bank | null> {
+  if (!bankP || bankFor !== ctx) { bankFor = ctx; bankP = loadBank(assetBase(), ctx); }
+  return bankP;
+}
 
 /** Tests: a deterministic pick source (never the engine RNG). */
 export function setMusicRandom(r: (() => number) | null): void { rand = r ?? Math.random; }
@@ -268,33 +293,35 @@ function start(w: { state: MusicState; noHuman: boolean }): void {
   const id = pickTrack(w.state, { noHuman: w.noHuman }, rand);
   const gen = ++generation;
   starting = w.state;
-  void loadSong(id).then(song => {
+  const ctx = audioContext();
+  void Promise.all([loadSong(id), ctx ? getBank(ctx) : Promise.resolve(null)]).then(([song, bank]) => {
     if (gen !== generation) return;
     starting = -1;
-    if (!song || !audible()) return;
-    const ctx = audioContext()!;
-    begin(ctx, song, w.state);
+    if (!song || !audible() || audioContext() !== ctx) return;
+    begin(ctx!, song, w.state, bank);
   });
 }
 
-function begin(ctx: AudioContext, song: Song, state: MusicState): void {
+function begin(ctx: AudioContext, song: Song, state: MusicState, bank: Bank | null, loop = loops(state)): void {
   const out = ctx.createGain();
   out.gain.value = 1;
   out.connect(masterGain(ctx));
   const parts: Playback['parts'] = new Map();
   for (const p of song.parts) {
     const gain = ctx.createGain();
-    gain.gain.value = 100 / 127;   // QTMA's default part volume until a controller 7
+    gain.gain.value = velocityGain(100);   // QTMA's default part volume until a controller 7
     let pan: StereoPannerNode | null = null;
     if (typeof ctx.createStereoPanner === 'function') {
       pan = ctx.createStereoPanner();
       gain.connect(pan).connect(out);
     } else gain.connect(out);
-    parts.set(p.part, { gain, pan, drum: p.drum, gm: p.gm });
+    const preset = presetKey(p.gm, p.drum);
+    parts.set(p.part, { gain, pan, drum: p.drum, gm: p.gm, preset: bank?.meta.presets[preset] ? preset : '', vib: null, voices: [] });
   }
+  if (bank) out.gain.value = SAMPLE_TRIM / SYNTH_TRIM;
   current = {
-    song, state, loop: loops(state), t0: ctx.currentTime + 0.05, next: 0, nextCtl: 0,
-    out, parts, sources: new Set(), scheduled: 0, done: false,
+    song, state, loop, t0: ctx.currentTime + 0.05, next: 0, nextCtl: 0,
+    out, parts, bank, sources: new Set(), scheduled: 0, done: false,
   };
   tick();
   if (timer === null && typeof setInterval === 'function') timer = setInterval(() => tick(), TICK_MS);
@@ -331,9 +358,25 @@ function control(pb: Playback, [t, part, ctl, value]: SongControl, now: number):
   const p = pb.parts.get(part);
   if (!p) return;
   const at = Math.max(now, pb.t0 + t);
-  if (ctl === 7) p.gain.gain.setValueAtTime(Math.max(0, Math.min(127, value)) / 127, at);
+  if (ctl === 7) p.gain.gain.setValueAtTime(velocityGain(Math.max(0, Math.min(127, value))), at);
   else if (ctl === 10 && p.pan) p.pan.pan.setValueAtTime(Math.max(-1, Math.min(1, (value - 64) / 64)), at);
-  // others (0 bank select, 1 modulation) have no counterpart in the oscillator voices
+  else if (ctl === 1 && pb.bank) vibrato(pb, p, at).gain.setValueAtTime(Math.max(0, Math.min(127, value)) / 127 * VIB_CENTS, at);
+  // 0 (bank select, always 0 here) has no counterpart
+}
+
+/** The part's vibrato: one LFO per part, its depth (cents) set by CC1, into every voice's detune. */
+function vibrato(pb: Playback, p: PartOut, at: number): GainNode {
+  if (!p.vib) {
+    const ctx = audioContext()!;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = VIB_HZ;
+    p.vib = ctx.createGain();
+    p.vib.gain.value = 0;
+    lfo.connect(p.vib);
+    lfo.start(at);
+    track(pb, lfo);
+  }
+  return p.vib;
 }
 
 function note(ctx: AudioContext, pb: Playback, [t, part, pitch, vel, dur]: SongNote, now: number): void {
@@ -342,9 +385,39 @@ function note(ctx: AudioContext, pb: Playback, [t, part, pitch, vel, dur]: SongN
   const at = Math.max(now, pb.t0 + t);
   if (at > pb.t0 + t + 0.1) return;   // fell behind (a background tab): drop, do not pile up
   pb.scheduled++;
+  if (pb.bank && p.preset) {
+    sampled(ctx, pb, p, at, pitch, vel, dur);
+    return;
+  }
   const amp = Math.pow(vel / 127, 1.5) * 0.3;
   if (p.drum) drum(ctx, pb, p.gain, at, pitch, amp);
   else voice(ctx, pb, p.gain, at, pitch, amp, dur, timbreFor(p.gm));
+}
+
+/** A note on the SoundFont bank: every region its key and velocity land in (layers and
+ *  stereo pairs), at the velocity's gain; a new note of an exclusive class (the hi-hats)
+ *  cuts the part's sounding notes of that class. */
+function sampled(ctx: AudioContext, pb: Playback, p: PartOut, at: number, pitch: number, vel: number, dur: number): void {
+  const regs = regionsFor(pb.bank!.meta, p.preset, Math.round(pitch), vel);
+  p.voices = p.voices.filter(v => v.end > at);
+  for (const r of regs) {
+    if (!r.excl) continue;
+    for (const v of p.voices) {
+      if (v.excl !== r.excl) continue;
+      try {
+        v.env.gain.cancelScheduledValues(at);
+        v.env.gain.setTargetAtTime(0, at, 0.01);
+        v.src.stop(at + 0.06);
+      } catch { /* already stopped */ }
+      v.end = at;
+    }
+  }
+  const amp = velocityGain(vel);
+  for (const r of regs) {
+    const v = sampleVoice(ctx, pb.bank!, r, pitch, at, dur, amp, p.gain, p.vib);
+    track(pb, v.src);
+    p.voices.push(v);
+  }
 }
 
 function track(pb: Playback, s: AudioScheduledSourceNode): void {
@@ -470,8 +543,9 @@ function restore(): void {
   if (!(current && current.state === wanted.state && !current.done)) start(wanted);
 }
 
-/** What plays now (the debug hook and the tests read it). */
-export function musicStatus(): { state: number; track: number | null; name: string | null; playing: boolean; scheduled: number; active: number } {
+/** What plays now (the debug hook and the tests read it). `voices` is 'sf' on the SoundFont
+ *  bank, 'synth' on the fallback oscillators. */
+export function musicStatus(): { state: number; track: number | null; name: string | null; playing: boolean; scheduled: number; active: number; voices: 'sf' | 'synth' | null } {
   const pb = current;
   return {
     state: wantedState,
@@ -480,7 +554,20 @@ export function musicStatus(): { state: number; track: number | null; name: stri
     playing: !!pb && !pb.done,
     scheduled: pb?.scheduled ?? 0,
     active: pb?.sources.size ?? 0,
+    voices: pb ? (pb.bank ? 'sf' : 'synth') : null,
   };
+}
+
+/** Tests and offline renders: play `song` itself (not a state's pick) on the current context,
+ *  on the bank when it loads (or the fallback voices), once or looping. Resolves when its
+ *  first notes are scheduled. */
+export async function playSong(song: Song, loop = false): Promise<void> {
+  stopPlayback();
+  const ctx = audioContext();
+  if (!ctx) return;
+  const bank = await getBank(ctx);
+  wantedState = -1;
+  begin(ctx, song, MUSIC.title, bank, loop);
 }
 
 /** Tests: forget everything (the module's state, the song cache and the timer). */
@@ -492,6 +579,7 @@ export function resetMusic(): void {
   starting = -1;
   generation++;
   master = null; masterCtx = null; noise = null;
+  bankFor = null; bankP = null;
   songs.clear();
   rand = Math.random;
   musicOn = (() => { try { return storage()?.getItem(MUSIC_KEY) !== '0'; } catch { return true; } })();

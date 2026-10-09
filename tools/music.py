@@ -26,6 +26,15 @@ with rate 0x10000 = 1.0 and the header sets no other scale). Output per tune:
   {"id", "name", "duration" (s), "parts": [{"part", "gm", "drum", "instrument", "polyphony"}],
    "notes": [[start s, part, pitch, velocity, dur s], ...]   (sorted by start),
    "controls": [[time s, part, controller, value], ...]}     (volume 7, pan 10, ... 8.8 -> float)
+
+The instruments: QuickTime's synthesizer plays these parts on the QuickTime Musical
+Instruments. Two banks are written to music/sf, each cut to the presets and key ranges the
+converted notes reach: qt.json + qt.wav, those instruments themselves (tools/qtinstruments.py,
+from the extension in the emulator's System Folder: $INFINITE_MAC's disk manifest and the
+chunks), and gm.json + gm.mp3 (+ LICENSE.txt), the free GeneralUser GS SoundFont
+(tools/soundfont.py), which the player falls back to. --no-bank skips both (the tune JSONs
+need only the original's resources; the banks also need the pinned SoundFont, fetched once
+into $WL2_SF_CACHE or ~/.cache/wl2-soundfont, ffmpeg, numpy, scipy and machfs).
 """
 import argparse, json, os, struct, sys
 from dotenv import load_dotenv
@@ -36,6 +45,7 @@ from tools.mac.rsrc import read_fork
 TIMESCALE = 600              # TunePlayer default units per second
 FIRST_DRUMKIT = 16385        # kFirstDrumkit: instrumentNumber >= this is a GM drum kit
 TUNE_IDS = range(1000, 1026)  # RINT0..RINT23, 1024 RSTARTUP, 1025 RANIM
+QT_GAIN = 0.4                # the QuickTime bank against GeneralUser GS: the same median RMS over the 26 tunes (offline renders)
 
 
 def _words(data: bytes) -> list:
@@ -158,19 +168,61 @@ def file_name(rid: int, name: str) -> str:
     return f'{rid}-{name.lower()}.json'
 
 
+def wanted_notes(songs) -> dict:
+    """{(bank, program): {(key, velocity)}}: what the converted tunes play on each preset
+    (soundfont.presetKey: a kit is bank 128, program instrumentNumber - 16385)."""
+    out = {}
+    for song in songs:
+        parts = {p['part']: p for p in song['parts']}
+        for _t, part, pitch, vel, _d in song['notes']:
+            p = parts.get(part)
+            if p is None:
+                continue
+            key = (128, max(0, p['gm'] - FIRST_DRUMKIT)) if p['drum'] else (0, p['gm'] - 1)
+            out.setdefault(key, set()).add((int(round(pitch)), vel))
+    return out
+
+
+def write_bank(songs, out_dir: str) -> None:
+    from tools import soundfont
+    cache = os.environ.get('WL2_SF_CACHE') or os.path.join(os.path.expanduser('~'), '.cache', 'wl2-soundfont')
+    path = soundfont.fetch_sf2(cache)
+    sf = soundfont.read_sf2(open(path, 'rb').read())
+    meta, stream = soundfont.build_bank(sf, wanted_notes(songs))
+    d = os.path.join(out_dir, 'music', 'sf')
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, 'gm.json'), 'w') as f:
+        json.dump(meta, f, separators=(',', ':'), sort_keys=True)
+    soundfont.encode_mp3(stream, os.path.join(d, 'gm.mp3'))
+    with open(os.path.join(cache, 'GeneralUser-GS-LICENSE.txt'), 'rb') as src, open(os.path.join(d, 'LICENSE.txt'), 'wb') as dst:
+        dst.write(src.read())
+    # the QuickTime Musical Instruments (tools/qtinstruments.py), from the emulator's disk
+    from tools import qtinstruments
+    qt = qtinstruments.read_bank(qtinstruments.extract_qtmi(cache))
+    meta, pcm = qtinstruments.build_bank(qt, wanted_notes(songs))
+    meta['audio'] = 'qt.wav'
+    meta['gain'] = QT_GAIN
+    with open(os.path.join(d, 'qt.json'), 'w') as f:
+        json.dump(meta, f, separators=(',', ':'), sort_keys=True)
+    qtinstruments.write_wav(pcm, os.path.join(d, 'qt.wav'))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default=os.path.join(ROOT, 'assets'))
+    ap.add_argument('--no-bank', action='store_true', help='only the tune JSONs (no SoundFont bank)')
     args = ap.parse_args()
     load_dotenv(os.path.join(ROOT, '.env'))
     app = read_fork(os.path.join(os.environ['WL2_DECOMPILE'], 'Warlords II', 'Warlords II.app'))
     os.makedirs(os.path.join(args.out, 'music'), exist_ok=True)
     listed = {}
+    songs = []
     for rid in TUNE_IDS:
         if ('Tune', rid) not in app or ('Head', rid) not in app:
             continue
         name, tune = app[('Tune', rid)]
         song = convert(tune, app[('Head', rid)][1], rid, name)
+        songs.append(song)
         fn = file_name(rid, name)
         with open(os.path.join(args.out, 'music', fn), 'w') as f:
             json.dump(song, f, separators=(',', ':'))
@@ -181,6 +233,8 @@ def main():
     manifest['music'] = listed
     with open(mpath, 'w') as f:
         json.dump(manifest, f, ensure_ascii=False)
+    if not args.no_bank:
+        write_bank(songs, args.out)
 
 
 if __name__ == '__main__':
