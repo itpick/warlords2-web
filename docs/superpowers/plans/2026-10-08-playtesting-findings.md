@@ -40,3 +40,16 @@ original does (the PPC / the C remake as reference).
    does the same. Port the original's group tagging (the engine already carries
    Army.group and the tag helpers from the M2 work; the Grp button exists in the
    info panel's art).
+
+## Cursor behaviour (checked, faithful — no change)
+
+- Hovering an own army in the FIELD with a selection shows the legs (Move 6):
+  the original's MapCursorType does the same (`!shift` → 6 by terrain). The
+  Select ring (5) appears over an own army with NO selection, over the selected
+  stack itself, and on shift-click over an own army.
+- Hovering a city 2x2 where the garrison record stands on a different tile shows
+  the castle (3): the PPC's army scan matches the exact tile only
+  (FUN_1003b4a4). A widening to the whole 2x2 was tried and reverted: it breaks
+  the PPC's click dispatch (shift-click an own city = nothing; plain click =
+  the city window). The castle is the original's feedback there — the click
+  opens the city.
