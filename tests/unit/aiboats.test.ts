@@ -50,6 +50,8 @@ describe('the computer boards and lands on its path (PPC FUN_100171d4 / FUN_1001
       expect(a.mp).toBe(0);
     }
     expect(pathBuildStack(t, w, recs)).toMatchObject({ mode: PMODE_GROUND, flags: PABIL_EMBARKED });
+    // FUN_10018180's case 2 (0x100182bc): FUN_100562e0 marks the movers 0x40, stuck for the turn
+    for (const i of recs) expect(t.aiOrders[i]!.flags & 0x40).toBe(0x40);
   });
 
   test('embarked, the stack sails on with its 20 MP to the sea tile and stays embarked', () => {
