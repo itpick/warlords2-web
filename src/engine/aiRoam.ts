@@ -5,7 +5,6 @@
 // FUN_10013d0c / FUN_10014214).
 import type { World } from '../data/world';
 import { MAP_H, MAP_W, T } from '../data/scenario';
-import { S } from '../data/units';
 import type { GameState } from './state';
 import type { GameEvent } from './commands';
 import { EMPTY, recalcArmyStrength } from './armies';
@@ -589,4 +588,3 @@ export function aiStepExpeditions(s: GameState, w: World, p: number, ev: GameEve
   }
 }
 
-void S; void ITEM_ST_CARRIED;

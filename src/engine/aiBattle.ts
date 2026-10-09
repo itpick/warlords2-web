@@ -97,4 +97,3 @@ export function aiReach(s: GameState, flood: Int16Array, ci: number): { cost: nu
   return aiCityReachCost(flood, c.x, c.y, MAP_W, MAP_H);
 }
 
-void MAP_H;

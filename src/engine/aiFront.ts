@@ -4,7 +4,7 @@
 // FUN_1000f410, FUN_10012cc8 / FUN_10013040, FUN_1001b8e0 / FUN_1001ba60 / FUN_1001bbf0,
 // FUN_1000f708 / FUN_1000f7bc / FUN_1001fcc0).
 import type { World } from '../data/world';
-import { MAP_W, MAP_H } from '../data/scenario';
+import { MAP_H, MAP_W } from '../data/scenario';
 import type { GameState } from './state';
 import type { GameEvent } from './commands';
 import { dice } from './rng';
@@ -822,4 +822,3 @@ export function aiStepVectoring(s: GameState, w: World, p: number): void {
   }
 }
 
-void MAP_H;

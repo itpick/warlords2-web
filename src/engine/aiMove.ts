@@ -15,7 +15,7 @@ import { computerAttack } from './attack';
 import { terrainAt } from './terrain';
 import { dice } from './rng';
 import {
-  AI_CITIES, aiGroundPickup, aiRecHasHero, aiRecMine, aiRetarget, aiClearOrders, aiSiteAt, aiStackAtAny,
+  AI_CITIES, aiGroundPickup, aiRecHasHero, aiRetarget, aiClearOrders, aiSiteAt, aiStackAtAny,
   aiStackHasHero, aiStackLead, aiStackMinMP, realCity,
 } from './ai';
 import { aiFloodForStack, aiReach, aiWinEstimate } from './aiBattle';
@@ -274,4 +274,3 @@ export function aiRegather(s: GameState, p: number, at: Point): number[] {
   return aiStackAtAny(s, p, at.x, at.y, 0).recs;
 }
 
-void aiRecMine;
