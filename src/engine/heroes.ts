@@ -74,9 +74,11 @@ export function aiGiveInitialHero(s: GameState, w: World, p: number): void {
  *  the caps (all hero units < 40, p's < 5, or 6 with more than 39 cities), the cost Dice(1,400,300)
  *  with no hero or Dice(1,600,1000) with one, gold >= cost, Dice(1,30,0) <= 6, then the
  *  Dice(1,cities,0)th own city in city order; the name pick (FUN_1003302c) follows. Random()
- *  calls in that order; a failed test ends the rolls. (The gs+0x15e dominance gate is the
- *  caller's; the computer's strongest-city override FUN_1000db10 is milestone 4.) */
+ *  calls in that order; a failed test ends the rolls. No offer at all, the turn-1 one included,
+ *  once the dominance flag gs+0x15e is set (FUN_10032a24's first test). (The computer's
+ *  strongest-city override FUN_1000db10 is aiHeroOffer's.) */
 export function heroOfferCheck(s: GameState, w: World, p: number, initial: boolean): HeroOffer | null {
+  if (s.dominance) return null;
   if (s.turn <= 1) initial = true;
   let total = 0, mine = 0;
   for (const a of s.armies.slice(0, 100))
@@ -132,8 +134,10 @@ function alliesTileUnits(s: GameState, x: number, y: number): { units: number; o
 
 /** PPC FUN_10032a24 for a computer side, the turn-1 branch (FUN_100651cc step 1): the free hero at
  *  the capital (FUN_10033548); later turns the paid offer with the AI's city choice (FUN_1000db10,
- *  aiHeroOffer). No offer once dominance is set (gs+0x15e: milestone 5). */
+ *  aiHeroOffer). No offer once the dominance flag gs+0x15e is set (FUN_10032a24's first test,
+ *  before the turn-1 branch; set at a round end by FUN_1003d094, roundEndDominance). */
 export function aiTurnOneHero(s: GameState, w: World, p: number): void {
+  if (s.dominance) return;
   if (s.turn <= 1) aiGiveInitialHero(s, w, p);
   else aiHeroOffer(s, w, p);                 // the paid offer with FUN_1000db10's city
 }

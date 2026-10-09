@@ -81,6 +81,35 @@ export function eliminateDeadPlayers(s: GameState, w: World, ev: GameEvent[]): v
   }
 }
 
+/** PPC FUN_1003d094's dominance flag (gs+0x15e), the part of the round-end flags this replica
+ *  runs: with the game not won (gs+0x15c: the replica has no won flag yet, see the TODO below),
+ *  exactly one living human (gs+0xd0 == 0) and at least one living computer side (gs+0xd0 == 1),
+ *  and the flag still clear, the cities per side (FUN_1002bdc4: owner < 8 over the gs+0x1602
+ *  cities, razed ones included) give the human's count H and the strongest living computer
+ *  side's C; H > N/2 and H > C + N/8 (N = gs+0x1602, integer halves / eighths) set it. The
+ *  surrender view the human sees next (FUN_10065d24 -> FUN_10040da4, View 4500, gs+0x160) is not
+ *  modelled. */
+export function roundEndDominance(s: GameState): void {
+  if (s.dominance) return;
+  let humans = 0, computers = 0, human = -1;
+  for (let p = 7; p >= 0; p--) {
+    const pl = s.players[p]!;
+    if (!pl.alive) continue;
+    if (pl.human) { humans++; human = p; } else computers++;
+  }
+  if (humans !== 1 || computers < 1) return;
+  const n = Math.min(s.cityCount, s.cities.length);
+  const count = Array<number>(8).fill(0);
+  for (let ci = 0; ci < n; ci++) {
+    const o = s.cities[ci]!.owner;
+    if (o >= 0 && o < 8) count[o]!++;
+  }
+  let maxAI = 0;
+  for (let p = 0; p < 8; p++) if (s.players[p]!.alive && !s.players[p]!.human && maxAI < count[p]!) maxAI = count[p]!;
+  const h = count[human]!;
+  if (n >> 1 < h && maxAI + (n >> 3) < h) s.dominance = true;
+}
+
 /** The round boundary of AdvanceToNextPlayer (PPC FUN_1003d4dc): turn + 1, the turn order reset
  *  (FUN_1003c838: 0..7, with Random Turns 20 swaps of two Dice(1,8,-1) picks), elimination
  *  (FUN_1003cb84), the end-game flags (FUN_1003d094, milestone 3), neutral production
@@ -95,6 +124,7 @@ function roundBoundary(s: GameState, w: World, ev: GameEvent[]): void {
     }
   s.orderIndex = 0;                                        // gs+0x174 (gs+0x118 = 0)
   eliminateDeadPlayers(s, w, ev);
+  roundEndDominance(s);
   // TODO(M3): RoundEndGameFlags (FUN_1003d094's rest: the victory and the Offer of Peace flags)
   processNeutralCities(s, w);
   // TODO(M5): RecordTurnSnapshot (FUN_10038890, turns <= 201)
@@ -103,7 +133,7 @@ function roundBoundary(s: GameState, w: World, ev: GameEvent[]): void {
 /** The human's turn start after AdvanceToNextPlayer's loop (main.c, after "Process start-of-turn:
  *  income, production, hero hire"): the banner (the UI centres on the capital first: GetCapitalXY
  *  when the side still owns it, else its first record), the hero offer (ShowHeroHire(cur, false),
- *  PPC FUN_1000d1a4, unless the dominance flag gs+0x15e is set: never before milestone 3), and the
+ *  PPC FUN_1000d1a4; none once the dominance flag gs+0x15e is set, heroOfferCheck), and the
  *  fog (FogUpdatePlayer). The one place a human turn begins; newGame's first turn runs it too.
  *  (Autosave, music, the voice advisor, the TTURN2 tutorial and the quest check are UI or later
  *  milestones; LoadAndPlayMusic's Random() is sound, milestone 5, and is not modelled.) */
