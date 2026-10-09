@@ -103,12 +103,17 @@ ports of `main.c` (lines ~26700-31690) not yet re-read against the PPC.
    side's Next Group reference (`players[p].nextRef`, the capital at turn start), not `main.c`'s
    single `sAILastX/Y`. The temple blessing bits are the status word's 2 / 4 / 8 / 0x10 (PPC
    `FUN_10052900` / `FUN_10015980`), kept in the same order flags (main.c: ext+0x3500).
-4. **Not modelled:** quests (`QuestCheck`, `AIHeroQuest`, `AIQuestAfterBattle`, the quest city),
-   the Standard's vectoring (-2), boats on the AI's paths (the
-   executor still stops before boarding, as for the human), the hero instance records and
-   history lines, `AISetupZones` (`FUN_1001db60`), the dominance gate on the hero offer
-   (gs+0x15e), `FUN_1000c724` / `FUN_10064850` at step 0 (unread), and a stranger's unit inside an
-   AI city (`FUN_10010b30` disbands it).
+4. **Not modelled:** the Begin Game set-up of all eight AI blocks (PPC `FUN_1005a6ac` ->
+   `FUN_1000c67c`, sides 7..0 with their personality dice right after the helmet die): ported on
+   `backup/ai-todos-with-blocks` but left out, because its 24 early dice shift the hidden-site
+   rolls and `full_t1_t3 drag_test.minidrag_end` then shows a hidden site where the original's shot
+   has a ruin (0.19 % against a 0.067 % limit) - the user decides; the blocks still start at each
+   side's first computer turn (main.c). The human's boats (the human's move still stops before
+   boarding), the human's quest (no Quest button, View 4110 / 4200), the History windows, the
+   game-won flag gs+0x15c and the Offer of Peace (View 4500), the diplomacy convergence
+   `FUN_10027150` (`TODO(M4)` in turnstart: proposed War / Peace never becomes effective), the hero
+   name-slot tables (gs+0x224..0x5e4), Plant Flag (`FUN_10033e7c`: nothing plants the Standard yet,
+   so the -2 vector cannot be reached in play).
 5. **The battle on a path.** The attackers fight from their own tile and only a win advances them
    (the human's established `FUN_1002d3ac` reading); `main.c` moves the stack onto the tile first.
    The attack's cost is the human's max(2, terrain cost) (`main.c` reads a stale `sAttackCost`).
@@ -118,9 +123,25 @@ ports of `main.c` (lines ~26700-31690) not yet re-read against the PPC.
    human has explored. Fast speed (a dev mode) shows only a human defender's battle and waits for
    nothing. The `aiShow` snapshot carries armies and city owners only (a raze's tiles show at the
    next turn).
-7. **Not yet re-read against the PPC:** the hero step's callees, the fronts, the raids, the roam,
-   diplomacy and the redispatch follow `main.c` (each function cites the PPC address `main.c`
-   gives). The win estimate's sample count and the flood penalty follow `main.c`.
+7. **Re-read against the PPC (feat/ai-todos):** fronts, raids, pillage / sack / raze, feeders and
+   vectoring (`aiFront.ts`; fixed: slot stats per city, the raze's next city, the field attack's
+   tile stamp, the front opening), roaming and redispatch (`aiRoam.ts`, `aiExec.ts`; fixed: roads on
+   the frontier, the owner nibble, the tile's searched bit, an embarked roamer's temple bit),
+   diplomacy (`aiDiplo.ts`: matches) and the hero step's callees (`aiHeroes.ts`: the quest temple).
+   Still from `main.c`: the win estimate's sample count and the flood penalty; the flood's path
+   mode and the stack MP are taken from the lead record (the PPC reads globals the last
+   `FUN_10041de8` / `FUN_1001ed3c` left). The battle itself: both `FUN_1002d93c` and
+   `FUN_10030490` call `FUN_1002d3ac` before the rounds (divergence 5 is unchanged).
+8. **Ported on feat/ai-todos:** boats on the computer's paths (`FUN_100171d4`'s tail,
+   `FUN_10017c28`, result 2), the stuck mark on a result-2 move (`FUN_10018180` case 2 ->
+   `FUN_100562e0`), the computer's quests (`src/engine/quests.ts`: `FUN_1004b11c(1)`,
+   `FUN_1004e384`, `FUN_1004dc94` / `FUN_1004e0f4`, `FUN_10015324`, `FUN_10012a8c`), the dominance
+   gate on hero offers (`FUN_1003d094` / `FUN_10032a24`), `AISetupZones` (`FUN_1001db60` at Begin
+   Game), a stranger's unit in a computer's city disbanded (`FUN_10010b30`), the Standard's -2
+   vectoring (`FUN_1004a5f0`, `FUN_10034074`, `FUN_10034130`, `FUN_1001e564`), the history lines and
+   round records (`src/engine/history.ts`: `FUN_10038c60`, `FUN_10038890`), `FUN_10064850` (a
+   redraw only). The computer's steal-gold quest cannot complete: its pillage / sack
+   (`FUN_1001b8e0` / `FUN_1001ba60`) never call `FUN_1004e384(1)`, as in the PPC.
 
 ## Tests
 
@@ -136,8 +157,11 @@ ports of `main.c` (lines ~26700-31690) not yet re-read against the PPC.
   shown stack and tile, the battle window closing itself, fast speed.
 - `tests/e2e/aimove.spec.ts` — the browser: five fast End Turns move the computer armies and take
   cities; at the original pacing the shown stack is a computer's, in view.
-- The End Turn Random() count on turn 1 is now 313 (`END_TURN_T1_CALLS`, was 29 with the
-  prelude-only stub): a ratchet of this replica, not a count from the original.
+- `tests/unit/aiboats.test.ts`, `quests.test.ts`, `dominance.test.ts`, `history.test.ts`,
+  `aifront.test.ts`, `airoam.test.ts`; `tests/e2e/aimove.spec.ts` also finds a computer boat in a
+  fast seed-2 game.
+- The End Turn Random() count on turn 1 is now 323 (`END_TURN_T1_CALLS`: 313 before the zones'
+  dice; 29 with the prelude-only stub): a ratchet of this replica, not a count from the original.
 
 ## Open questions
 
