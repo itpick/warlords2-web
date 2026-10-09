@@ -6,6 +6,7 @@ import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
 import { App, fitScale, toGame, SCREEN_W, SCREEN_H } from './ui/app';
 import { IdbSaveStore } from './idbstore';
+import { MAP_CONTENT } from './ui/game/layout';
 import { setSpeed, speed, type Speed } from './ui/speed';
 import type { Mods, MouseEv } from './ui/events';
 
@@ -217,6 +218,27 @@ async function boot() {
         return a ? { x: a.x, y: a.y, mp: a.mp } : null;
       },
       get speed() { return speed(); },
+      /** The map's crsr id (1000 + MapCursorType; -1 the arrow) and the canvas's CSS cursor. */
+      get cursorId() { return app.game?.ctl.cursorId ?? null; },
+      get cssCursor() { return canvas.style.cursor; },
+      /** The selected stack's lead record and selected records (null with no selection). */
+      get selection() {
+        const ctl = app.game?.ctl;
+        return ctl?.selection ? { lead: ctl.selection.lead, armies: ctl.selectedArmies() } : null;
+      },
+      /** The current side's records on the map: index and tile. */
+      get own() {
+        const s = app.game?.ctl.state;
+        if (!s) return [];
+        return s.armies.flatMap((a, i) => (a.owner === s.current && a.x >= 0 && a.types[0] !== 0xff ? [{ i, x: a.x, y: a.y }] : []));
+      },
+      /** Centres the map on tile (x, y) and returns the tile centre in game coordinates. */
+      tileCentre(x: number, y: number) {
+        const ctl = app.game?.ctl;
+        if (!ctl) return null;
+        ctl.centerOn(x, y); frame();
+        return { x: MAP_CONTENT.left + x * 40 - ctl.view.x + 20, y: MAP_CONTENT.top + y * 40 - ctl.view.y + 20 };
+      },
       get selected() { return app.selectedScenarioName(); },
       selectScenario(name: string) { app.selectScenario(name); frame(); },
       command(cmd: number) { app.command(cmd); frame(); },
