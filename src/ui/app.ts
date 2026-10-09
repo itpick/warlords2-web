@@ -8,7 +8,7 @@
 import { makeGamePort } from '../gfx/gameport';
 import { Port } from '../gfx/port';
 import { rect } from '../gfx/bitmap';
-import type { Assets } from '../data/assets';
+import type { Assets, MenuDef, MenuItemDef } from '../data/assets';
 import { newSetup, type SetupState } from '../engine/setup';
 import { loadWorld } from '../data/world';
 import { newGame } from '../engine/init';
@@ -24,11 +24,33 @@ import { WindowManager } from './wm';
 import { NO_MODS, type KeyEv, type Mods, type MouseEv } from './events';
 import { Files, type PickOpen } from './files';
 import { MemorySaveStore, type SaveStore } from './saves';
-import { MUSIC, selectMusic } from '../audio/music';
+import { MUSIC, musicEnabled, selectMusic, setMusicEnabled } from '../audio/music';
 
 export const SCREEN_W = 1024, SCREEN_H = 768;
 /** main.c:35132: at the picker Edit..History (menus 3-8) are disabled; File, Game stay enabled. */
 const MENU_IDS_DISABLED_MODAL = [3, 4, 5, 6, 7, 8];
+/** The music switch's command. Not one of the original's: its music level is the Music slider
+ *  ('musi') of Game > Sound Volumes… (command 1908, View 2010, PPC FUN_10074f40), which the
+ *  replica does not build; the switch is its item, right under Sound Volumes… in the Game menu.
+ *  Its text says what choosing it does, as the original's own toggles do ("Hide Strategy Map
+ *  Window"). The choice persists (wl.music, src/audio/music.ts). */
+export const CMD_MUSIC = 1909;
+const GAME_MENU = 9, CMD_SOUND_VOLUMES = 1908;
+
+/** The app's menus with the music switch after Sound Volumes… (the assets' menus are not changed). */
+function withMusicItem(menus: MenuDef[]): MenuDef[] {
+  return menus.map(m => {
+    if (m.id !== GAME_MENU) return m;
+    const items = [...m.items];
+    const at = items.findIndex(it => it.command === CMD_SOUND_VOLUMES);
+    const item: MenuItemDef = {
+      get text() { return musicEnabled() ? 'Turn Music Off' : 'Turn Music On'; },
+      key: '', enabled: true, command: CMD_MUSIC, mark: 0, style: 0,
+    };
+    items.splice(at < 0 ? items.length : at + 1, 0, item);
+    return { ...m, items };
+  });
+}
 
 /** Largest uniform scale that keeps the 1024×768 screen inside the viewport.
  *  Fractional, so a window that is not a multiple of the screen does not letterbox down
@@ -93,7 +115,7 @@ export class App {
 
   constructor(private readonly a: Assets, private readonly opts: AppOptions = {}) {
     this.port = makeGamePort(a, SCREEN_W, SCREEN_H);
-    this.menuBar = new MenuBar(a.menus);
+    this.menuBar = new MenuBar(withMusicItem(a.menus));
     for (const id of MENU_IDS_DISABLED_MODAL) this.menuBar.setEnabled(id, false);
     this.wm.onInvalidate = () => this.onInvalidate();
     this.menus = new MenuTracker(this.menuBar, c => this.commandEnabled(c));
@@ -113,11 +135,15 @@ export class App {
     });
   }
 
-  /** Whether menu command `cmd` is enabled: during a game the phase rules (ui/game/menus.ts);
-   *  before one, none. */
-  commandEnabled(cmd: number): boolean { return this.game ? gameCommandEnabled(this.game.ctl, cmd) : false; }
+  /** Whether menu command `cmd` is enabled: the music switch always (its menu decides); during a
+   *  game the phase rules (ui/game/menus.ts); before one, none. */
+  commandEnabled(cmd: number): boolean {
+    if (cmd === CMD_MUSIC) return true;          // whenever the Game menu is enabled
+    return this.game ? gameCommandEnabled(this.game.ctl, cmd) : false;
+  }
   /** A chosen menu command (mouse or Command key): file commands go to Files, the rest to the flow. */
   command(cmd: number): void {
+    if (cmd === CMD_MUSIC) { setMusicEnabled(!musicEnabled()); this.onInvalidate(); return; }
     if (!this.game) return;
     if (cmd === 20 || cmd === 30 || cmd === 32 || cmd === 34 || cmd === 1907) {
       this.files.command(cmd);

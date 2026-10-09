@@ -93,3 +93,34 @@ test('title music after the first click, a turn tune after Begin Game', async ({
   expect(rms.peak).toBeLessThan(1);   // no clipping
   expect(errors).toEqual([]);
 });
+
+test('Game > Turn Music Off / On (under Sound Volumes…) stops and restarts the music, and the choice survives a reload', async ({ page }) => {
+  await page.goto('/?scale=1');
+  await page.evaluate(() => localStorage.removeItem('wl.music'));
+  await page.goto('/?scale=1');
+  await page.waitForFunction(() => (window as any).__wl?.screen === 'picker');
+  const box = (await page.locator('#screen').boundingBox())!;
+  const s = box.width / 1024;
+  const at = (x: number, y: number) => [box.x + x * s, box.y + y * s] as const;
+  await page.mouse.click(...at(5, 760));                                   // the first gesture: the title tune
+  await page.waitForFunction(() => (window as any).__wl.music.playing && (window as any).__wl.music.scheduled > 0);
+  // Game is the 8th title (pen x 394); Turn Music Off is its 11th row (after Sound Volumes…)
+  const choose = async () => {
+    await page.mouse.move(...at(400, 8)); await page.mouse.down();
+    await page.mouse.move(...at(420, 20 + 10 * 16 + 8), { steps: 4 });
+    await page.screenshot({ path: 'tests/out/game-menu-music.png' });
+    await page.mouse.up();
+  };
+  await choose();
+  expect((await music(page)).playing).toBe(false);
+  expect(await page.evaluate(() => localStorage.getItem('wl.music'))).toBe('0');
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__wl?.screen === 'picker');
+  await page.mouse.click(...at(5, 760));
+  await page.waitForFunction(() => (window as any).__wl.audio === 'running');
+  await page.waitForTimeout(300);
+  expect((await music(page)).playing).toBe(false);                         // still off after the reload
+  await choose();                                                          // Turn Music On
+  await page.waitForFunction(() => (window as any).__wl.music.playing && (window as any).__wl.music.scheduled > 0);
+  await page.evaluate(() => localStorage.removeItem('wl.music'));
+});
