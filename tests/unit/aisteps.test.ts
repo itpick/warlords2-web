@@ -335,8 +335,8 @@ describe('free roam and site search (FUN_1001a348, FUN_10013a10)', () => {
     const r = addRecord(t, w, 1, c.x + 2, c.y, [4], [6]);
     t.armies[r]!.mp = 16;
     syncAIOrders(t);
+    const a = t.armies[r]!;                         // by identity: a battle on the way may shift the records
     aiFreeRoam(t, w, 1, r, -1, []);
-    const a = t.armies[r]!;
     expect(a.x !== c.x + 2 || a.y !== c.y).toBe(true);
   });
   test('a hero on an unsearched ruin searches it: +3 XP, the ruin is explored for everyone', () => {
