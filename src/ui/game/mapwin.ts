@@ -231,14 +231,13 @@ export function drawTurnStrip(p: Port, ctl: GameController): void {
   p.origin = savedOrigin; p.clip = savedClip;
 }
 
-/** FUN_1002cfbc: PICT 10003 at its own 240×180, centred on the target tile. The original's
- *  picFrame is 128×120; the PNG is not cropped. Coordinates are map pixels (the map view's
- *  origin), so the caller has the port origin at the map content. */
+/** FUN_1002cfbc (main.c DrawBattleWarOnMap): the keyed 128×120 sub-rect of PICT 10003 — the
+ *  explosion with "WAR" — at (tile − 40, −40) in map-content pixels, transparent mode 36 on the
+ *  sheet's (0,0) key (the magenta). The sheet's other sprites (question mark, skull, gem) are
+ *  separate overlays, not part of this blit. */
 export function showWar(p: Port, tile: { x: number; y: number }, view: { x: number; y: number }): void {
-  const pic = p.pictures(10003);
-  const cx = tile.x * TILE - view.x + Math.trunc(TILE / 2);
-  const cy = tile.y * TILE - view.y + Math.trunc(TILE / 2);
-  p.drawPicture(10003, Math.trunc(cx - pic.width / 2), Math.trunc(cy - pic.height / 2));
+  const h = tile.x * TILE - view.x - 40, v = tile.y * TILE - view.y - 40;
+  drawKeyed(p, 10003, rect(0, 0, 128, 120), rect(h, v, h + 128, v + 120));
 }
 
 export class MapWindow implements Win {
