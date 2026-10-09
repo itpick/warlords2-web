@@ -110,7 +110,7 @@ export class WindowManager {
   }
   mouseUp(e: MouseEv): void {
     const w = this.capture;
-    this.capture = null; this.last = null;
+    this.capture = null; this.last = null; this.pointer = e;
     w?.mouseUp?.(e);
     this.onInvalidate();
   }
@@ -130,6 +130,15 @@ export class WindowManager {
     const m = p.mods;
     if (m.shift === mods.shift && m.option === mods.option && m.command === mods.command) return;
     this.mouseMove({ ...p, mods });
+  }
+  /** The idle pass (MacApp's DoSetCursor, PPC FUN_10083144 -> FUN_1003b4a4 on every idle): with
+   *  the button up, the window under the pointer gets a move at the same place, so the map
+   *  cursor follows a selection, a finished move or a turn change without pointer motion. */
+  idle(): void {
+    const p = this.pointer;
+    if (!p || this.capture) return;
+    const modal = this.topModal(), w = this.hit(p.x, p.y);
+    if (w && (!modal || w === modal)) w.mouseMove?.(p, false);
   }
   key(e: KeyEv): boolean {
     const w = this.active();

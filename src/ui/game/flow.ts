@@ -6,10 +6,11 @@
 // alive when the main loop runs again (sControlsLive).
 import type { Assets } from '../../data/assets';
 import type { GameEvent } from '../../engine/commands';
-import type { Point } from '../../engine/state';
+import type { GameState, Point } from '../../engine/state';
 import { buildStack } from '../../engine/stack';
 import { play as playSnd } from '../../audio';
 import { soundForBeep, soundForCityCaptured, soundForKill, soundForTurnBegin, soundForWarIntro } from '../../audio/events';
+import { MUSIC, selectMusic } from '../../audio/music';
 import { speed as currentSpeed, wait, type Speed } from '../speed';
 import type { Win, WindowManager } from '../wm';
 import { BannerWindow } from './banner';
@@ -105,6 +106,8 @@ export class GameFlow {
     for (const e of events) {
       switch (e.type) {
         case 'turnBegins': {
+          // the computer turns' pictures are done: the map is the state again
+          c.display = null; c.anim = null;
           // main.c: selection cleared, centred on the capital (P19: one place for these rules);
           // the buttons stay grey from the banner on until the main loop (banner_t1_full.png)
           c.beginHumanTurn(e.player);
@@ -112,6 +115,11 @@ export class GameFlow {
           c.shortcutsLive = false;
           c.phase = 'banner';
           c.onChange();
+          // a human turn's music, then the banner (AdvanceToNextPlayer main.c:33846 and
+          // BeginNewGame main.c:39419: LoadAndPlayMusic(MUSIC_STATE_TURN) before
+          // ShowTurnSplash; PPC FUN_10065d24 / FUN_10029ac0 SelectMusic(1)); a tune already
+          // playing for the state goes on (FUN_10092484's same-state check)
+          selectMusic(MUSIC.turn);
           // the turn banner's bong, as the splash appears (ShowTurnSplash, main.c:32190)
           playSnd(soundForTurnBegin());
           const b = new BannerWindow(this.a, c.state.players[e.player]?.name ?? '', e.turn);
@@ -121,6 +129,9 @@ export class GameFlow {
         case 'heroOffer': {
           c.phase = 'hero';
           c.onChange();
+          // RINT11 with the offer; it stays until the next state (ShowHeroHire main.c:24944,
+          // PPC FUN_10065d24 SelectMusic(4))
+          selectMusic(MUSIC.hero);
           const h = new HeroWindow(this.a, c, e.offer);
           const ans = await this.modal(h, h.done);
           await this.playEvents(c.send({ type: 'answerHero', hire: ans.hire, name: ans.name, female: ans.female }));
@@ -143,7 +154,22 @@ export class GameFlow {
           break;
         }
         case 'aiTurn':
-          await this.aiTurn(e.player);
+          this.aiStart(e.player);
+          break;
+        case 'aiProgress':
+          this.aiProgress(e.player, e.progress);
+          break;
+        case 'aiShow':
+          await this.aiShow(e);
+          break;
+        case 'aiStep':
+          await this.aiStep(e);
+          break;
+        case 'battle':
+          if (this.aiRun) await this.aiBattle(e);
+          break;
+        case 'aiTurnEnd':
+          await this.aiEnd(e.player);
           break;
         case 'sideEliminated':
           await this.notice([formatElim(this.a.dat[e.line] ?? '', this.ctl.state.players[e.player]?.name ?? '')]);
@@ -158,27 +184,134 @@ export class GameFlow {
     }
   }
 
+  /** The computer turn being played: its side, when its strip went up. */
+  private aiRun: { player: number; start: number } | null = null;
+
   /** main.c AdvanceToNextPlayer, a computer side: selection cleared, the buttons grey, the side's
-   *  strip at 5 then 100 (ExecuteAITurn between: the M2 stub has no steps), held until 105 ticks
-   *  after the start and 60 after the end; then the strip goes. */
-  private async aiTurn(player: number): Promise<void> {
+   *  strip at 5 (ExecuteAITurn follows: aiProgress, aiShow / aiStep, battles, then aiTurnEnd). */
+  private aiStart(player: number): void {
     const c = this.ctl;
+    // the computer turn's tune, played once (main.c:33785 LoadAndPlayMusic(MUSIC_STATE_AITURN),
+    // PPC FUN_100410ec SelectMusic(2)); the next side's turn keeps it while it lasts
+    const noHuman = !c.state.players.some(p => p.alive && p.human);
+    selectMusic(MUSIC.aiTurn, { noHuman });
     c.phase = 'ai';
     c.selection = null; c.preview = null;
     c.controlsLive = false;
     c.shortcutsLive = false;
-    const start = now();
+    this.aiRun = { player, start: now() };
     c.ai = { player, progress: 5 };
     this.onAiProgress(player, 5);
     c.onChange();
+  }
+
+  /** main.c AISetProgress: the strip's value, the info area redrawn. */
+  private aiProgress(player: number, progress: number): void {
+    const c = this.ctl;
+    c.ai = { player, progress };
+    this.onAiProgress(player, progress);
+    c.onChange();
+  }
+
+  /** The map as the engine stood at an aiShow: its armies and city owners over the final state. */
+  private aiFrame(e: Extract<GameEvent, { type: 'aiShow' }>): GameState {
+    const st = this.ctl.state;
+    return {
+      ...st,
+      armies: e.armies,
+      cities: st.cities.map((ct, i) => (e.owners[i] === undefined || e.owners[i] === ct.owner ? ct : { ...ct, owner: e.owners[i]! })),
+    };
+  }
+
+  /** main.c AIShowStack (PPC FUN_100651cc / FUN_10055c64): the computer's stack selected (the
+   *  halo), RevealTile keeps it in view, the map redrawn, 1 tick. Fast speed does not wait. */
+  private async aiShow(e: Extract<GameEvent, { type: 'aiShow' }>): Promise<void> {
+    const c = this.ctl;
+    const frame = this.aiFrame(e);
+    const lead = frame.armies[e.lead];
+    c.anim = null;
+    c.display = { map: frame, info: frame, selection: lead ? { lead: e.lead, slots: buildStack(frame, c.w, e.lead) } : null, stepping: true };
+    if (lead) c.reveal(lead.x, lead.y);
+    c.onChange();
+    await this.tick(1);
+  }
+
+  /** main.c AIAnimateStep: the shown stack one tile on, RevealTile, the map redrawn, 1 tick. */
+  private async aiStep(e: Extract<GameEvent, { type: 'aiStep' }>): Promise<void> {
+    const c = this.ctl;
+    c.anim = { armies: e.armies, at: e.at };
+    if (c.display?.selection) c.display = { ...c.display, selection: { ...c.display.selection } };
+    c.reveal(e.at.x, e.at.y);
+    c.onChange();
+    await this.tick(1);
+  }
+
+  /** main.c CheckAndResolveCombat for a computer attacker: shown when a human defends or the
+   *  computer's moves are shown (not with Hidden Map); "<side>, you are being attacked!" in the
+   *  info area for 15 ticks first, then the battle window with its kill steps, which closes on its
+   *  own 50 ticks after the result lines (ShowBattle's BattleWait(50), no click). Fast speed shows
+   *  only a human defender's battle, at its result. */
+  private async aiBattle(e: Extract<GameEvent, { type: 'battle' }>): Promise<void> {
+    const c = this.ctl;
+    const humanDef = e.defSide >= 0 && e.defSide < 8 && c.state.players[e.defSide]?.human === true;
+    const shown = !c.state.options.hiddenMap;
+    const fast = this.speedMode() === 'fast';
+    if (!(humanDef || (shown && !fast))) return;
+    const run = this.aiRun;
+    if (run && c.ai) {
+      const name = e.defSide >= 0 && e.defSide < 8 ? c.state.players[e.defSide]?.name ?? '' : '';
+      const msg = e.defSide >= 0 && e.defSide < 8 ? formatElim(this.a.dat[754] ?? '%s, you are being attacked!', name) : (this.a.dat[755] ?? '');
+      c.ai = { ...c.ai, msg };
+      c.onChange();
+      await this.tick(15);
+    }
+    c.phase = 'battle';
+    c.onChange();
+    const bw = new BattleWindow(this.a, e, { speed: this.speedMode() });
+    this.wm.add(bw);
+    if (!fast) {
+      let lastKill = -1;
+      while (bw.phase().kind !== 'result') {
+        await this.pause(TICK_MS);
+        bw.elapse(1);
+        const ph = bw.phase();
+        if (ph.kind === 'boom' && ph.kill !== lastKill) {
+          lastKill = ph.kill;
+          playSnd(soundForKill(e.kills[ph.kill]!.side));
+        }
+        c.onChange();
+      }
+      await this.tick(50);
+    }
+    bw.close();
+    this.wm.remove(bw);
+    if (c.ai) { const { msg: _m, ...rest } = c.ai; void _m; c.ai = rest; }
+    c.phase = 'ai';
+    c.onChange();
+  }
+
+  /** The end of a computer side's turn (FUN_1000d808: the halo off): the strip at 100, held until
+   *  105 ticks after its start and 60 after its end (PPC FUN_1000d808); then the strip goes. */
+  private async aiEnd(player: number): Promise<void> {
+    const c = this.ctl;
+    const start = this.aiRun?.start ?? now();
     c.ai = { player, progress: 100 };
     this.onAiProgress(player, 100);
+    c.anim = null;
+    if (c.display) c.display = { ...c.display, selection: null };
     c.onChange();
     const end = now();
     await wait(Math.max(AI_HOLD_FROM_END * TICK_MS, start + AI_HOLD_FROM_START * TICK_MS - end));
+    this.aiRun = null;
     c.ai = null;
     c.selection = null;   // FUN_1000d808: halo off
     c.onChange();
+  }
+
+  /** `n` ticks at the original's pacing (none in fast mode). */
+  private tick(n: number): Promise<void> {
+    if (this.speedMode() === 'fast') return Promise.resolve();
+    return this.pause(n * TICK_MS);
   }
 
   /** Game > End Turn (1900), the End Turn slot, Return / Enter: the selection goes, the engine's
@@ -189,7 +322,11 @@ export class GameFlow {
     c.selection = null; c.preview = null;
     c.controlsLive = false;
     c.shortcutsLive = false;
-    await this.play(c.send({ type: 'endTurn' }));
+    const before = c.state;
+    const events = c.send({ type: 'endTurn' });
+    // the computer turns play over the map as it stood (each aiShow brings its own picture)
+    if (events.some(e => e.type === 'aiTurn')) c.display = { map: before, info: before, selection: null };
+    await this.play(events);
   }
 
   /** A menu command (or a control-window command the controller does not own). */
@@ -333,8 +470,13 @@ export class GameFlow {
     if (medal && medal.type === 'medal') {
       c.phase = 'dialog';
       c.onChange();
+      // a human's medal plays RINT18, then the turn music again (AwardMedal main.c:17929 and
+      // 17957; PPC FUN_1002f194 SelectMusic(8) for a side with gs+0xd0 == 0)
+      const humanMedal = c.state.players[battle.attSide]?.human !== false;
+      if (humanMedal) selectMusic(MUSIC.medal);
       const mw = new MedalWindow(this.a, c.w, medal.award, battle.attSide);
       await this.modal(mw, mw.closed);
+      if (humanMedal) selectMusic(MUSIC.turn);
     }
     const d = c.state.decision;
     if (d && d.kind === 'victory') {
@@ -408,6 +550,7 @@ export class GameFlow {
       const offer = c.state.pending;
       c.phase = 'hero';
       c.onChange();
+      selectMusic(MUSIC.hero);   // the offer's RINT11, as when it first showed
       const h = new HeroWindow(this.a, c, offer);
       const ans = await this.modal(h, h.done);
       await this.play(c.send({ type: 'answerHero', hire: ans.hire, name: ans.name, female: ans.female }));

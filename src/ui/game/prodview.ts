@@ -15,3 +15,11 @@ export function drawProdView(p: Port, a: Assets, L: number, T: number, owner: nu
   drawKeyed(p, ABITS, rect(sx, 0, sx + 31, 30), rect(L, T, L + 31, T + 30));
   if (t >= 0 && t < nTypes) drawArmySprite(p, a, owner, t, L, T);
 }
+
+/** The selected build item: the ring from ABITS owner 1 (white outer, lavender inner — the golden
+ *  cityprod_t1_full.png's selected ring), then the sprite on it. */
+export function drawSelectedRing(p: Port, a: Assets, L: number, T: number, owner: number, t: number, nTypes: number): void {
+  p.foreIndex(0xff);
+  drawKeyed(p, ABITS, rect(32, 0, 32 + 31, 30), rect(L, T, L + 31, T + 30));
+  if (t >= 0 && t < nTypes) drawArmySprite(p, a, owner, t, L, T);
+}

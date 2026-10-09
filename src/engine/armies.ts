@@ -4,6 +4,7 @@ import { HERO } from '../data/units';
 import { MAP_H, MAP_W } from '../data/scenario';
 import type { Army, GameState } from './state';
 import { terrainAt } from './terrain';
+import { questRecRemoved } from './quests';
 
 export const EMPTY = 0xff;           // an empty unit slot (+0x16..0x19)
 export const NEUTRAL = 0x0f;         // the neutral owner byte of an army record (+0x15)
@@ -80,4 +81,5 @@ export function removeArmy(s: GameState, w: World, i: number): void {
   s.armies.splice(i, 1);
   if (i < s.aiOrders.length) s.aiOrders.splice(i, 1);     // main.c AIOrdOnRemove
   for (const it of s.items) if (it.status === 3 && it.carrier > i) it.carrier--;   // ITEM_ST_CARRIED
+  questRecRemoved(s, i);                                    // main.c QuestRecRemoved
 }

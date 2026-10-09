@@ -195,13 +195,27 @@ const stripSrc = (i: number): number => (i < STRIP_W - CAP_W ? 5 + i : 315 - STR
  *  'prog' control, PPC FUN_10080cf0, max 100), the part not yet done paled
  *  r=(r+0xDDDD)/2, g=(g+0xDDDD)/2, b=(b+0xFFFF)/2 (main.c; not yet seen in a shot). */
 function drawAiStrip(p: Port, ctl: GameController, r: Rect): void {
-  const { player, progress } = ctl.ai!;
+  const { player, progress, msg } = ctl.ai!;
+  if (msg) {
+    // main.c HandleUpdate: sInfoMsg instead of the name, dark (0x1111), centred, wrapped at the
+    // last space that fits the width less 20
+    const dk: C16 = [0x1111, 0x1111, 0x1111];
+    p.textFont('Illuria'); p.textSize(17); p.textFace(0);
+    let a = msg, b = '';
+    if (p.stringWidth(msg) > (r.right - r.left) - 20) {
+      let sp = -1;
+      for (let q = 1; q <= msg.length; q++) if (msg[q - 1] === ' ' && p.stringWidth(msg.slice(0, q)) <= (r.right - r.left) - 20) sp = q;
+      if (sp >= 0) { a = msg.slice(0, sp - 1); b = msg.slice(sp); }
+    }
+    drawSunkenTextColor(p, rect(r.left, r.top + 10, r.right, r.top + 29), a, 'Illuria', 17, 1, dk);
+    if (b) drawSunkenTextColor(p, rect(r.left, r.top + 30, r.right, r.top + 49), b, 'Illuria', 17, 1, dk);
+  }
   const name = (ctl.state.players[player]?.name ?? '').slice(0, 14);
   const col = flagColour(p, player) ?? [0xff, 0xff, 0xff];
   const c16: C16 = [col[0] * 257, col[1] * 257, col[2] * 257];
   // the name's view, measured on both AI shots ("Stone Giants", "Kingdoms"): main.c's
   // (0,10)-(W,29) offset by (-1,+2)
-  drawSunkenTextColor(p, rect(r.left - 1, r.top + 12, r.right - 1, r.top + 31), name, 'Illuria', 17, 1, c16);
+  if (!msg) drawSunkenTextColor(p, rect(r.left - 1, r.top + 12, r.right - 1, r.top + 31), name, 'Illuria', 17, 1, c16);
   const id = 30030 + player, b = p.pictures(id), key = sheetKeyRgb(id, b);
   const w = Math.trunc((STRIP_W * Math.max(0, Math.min(100, progress))) / 100);
   const half = (v: number, t: number) => Math.trunc((v * 257 + t) / 2) >> 8;

@@ -22,7 +22,7 @@ import type { Win } from '../wm';
 import { speed as currentSpeed, type Speed } from '../speed';
 import { drawOverview } from './overview';
 import { drawMarble } from './dialogs';
-import { drawProdView } from './prodview';
+import { drawProdView, drawSelectedRing } from './prodview';
 import { drawT3DIconButton } from './controlwin';
 import type { GameController } from './controller';
 
@@ -152,15 +152,11 @@ export class CityWindow implements Win {
     const turns = sel >= 0 ? (this.a.dat[761] ?? '%dt').replace('%d', String(citySlotStat(s, w, this.city, sel, 1))) : '-';
     drawSunkenText(p, rect(PL + 151, PT + 51, PL + 151 + 100, PT + 51 + 19), turns, 'Illuria', 17, -2);
     this.types.forEach((t, i) => drawProdView(p, this.a, ARM[i]!.left, ARM[i]!.top, player, t, w.units.length));
-    // the selected build item's marker (main.c 25726-25733's PaintOval in the buy-production dialog:
-    // lavender 0xBBBB/0xBBBB/0xFFFF over the ring's centre). The owner reads it as the white circle.
+    // the selected build item's ring is the WHITE one (ABITS owner-1 column), not the
+    // player's colour (the golden cityprod_t1_full.png: white outer, lavender inner)
     if (sel >= 0) {
       const k = this.types.indexOf(sel);
-      if (k >= 0) {
-        p.rgbForeColor(0xbbbb, 0xbbbb, 0xffff);
-        p.paintOval(rect(ARM[k]!.left + 4, ARM[k]!.top + 4, ARM[k]!.left + 27, ARM[k]!.top + 26));
-        drawProdView(p, this.a, ARM[k]!.left, ARM[k]!.top, player, sel, w.units.length);
-      }
+      if (k >= 0) drawSelectedRing(p, this.a, ARM[k]!.left, ARM[k]!.top, player, sel, w.units.length);
     }
     drawT3DIconButton(p, STOP, 3310, sel >= 0);
 

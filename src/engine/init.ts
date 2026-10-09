@@ -20,10 +20,11 @@ import { newPathCache } from './move';
 import { advanceToNextPlayer, beginHumanTurn } from './turn';
 import { blankAIAllyFlag, blankAIBlocks, blankAIOrig } from './ai';
 import { blankNbDist, blankNbIdx } from './aiNb';
+import { blankHistoryLines } from './history';
 import { ITEM_ST_NONE, ITEM_ST_RUIN } from './heroes';
 import { citySlotStat, slotUpkeep, typeStat } from './production';
 import { processStartOfTurn, techFlag } from './turnstart';
-import { scenarioTiles } from './terrain';
+import { scenarioTiles, terrainAt } from './terrain';
 
 // main.c SITE_* (site+0x0C kind)
 export const SITE_EMPTY = 0, SITE_TEMPLE = 1, SITE_ITEM = 2, SITE_SAGE = 3, SITE_GOLD = 4, SITE_ALLIES = 5;
@@ -42,7 +43,7 @@ function dist(x1: number, y1: number, x2: number, y2: number): number {
 }
 
 // main.c IsSpecialItemTV (FUN_1003956c): movement, flying, command > 1, standard
-function isSpecialItem(type: number, value: number): boolean {
+export function isSpecialItem(type: number, value: number): boolean {
   return type === ITEM_TYPE_MOVEMENT || type === ITEM_TYPE_FLYING || (type === ITEM_TYPE_COMMAND && value > 1) || type === ITEM_TYPE_FLAT_PLUS;
 }
 
@@ -81,6 +82,7 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
     diplomacy: new Uint8Array(64), pathCache: [], hillPool: [], over: null,
     ai: blankAIBlocks(), aiOrders: [], aiOrig: blankAIOrig(), aiOrigValid: false, aiAllyFlag: blankAIAllyFlag(),
     nbIdx: blankNbIdx(), nbDist: blankNbDist(), nbValid: false,
+    historyLines: blankHistoryLines(), history: [],
     tiles: scenarioTiles(w.scenario),
   };
   // main.c:8240 (68k CODE_117 FUN_00000ad2): every pair at Peace with Diplomacy on, else at War;
@@ -213,13 +215,12 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
   ruinsAndItems(s, w);
   if (s.options.quickStart) quickStart(s);
   finalizeCitySlots(s, w);
+  aiSetupZones(s, w);
   startingArmies(s, w, scnSlots);
   mapFlags(s, w);
 
   // --- Notoriety (PPC FUN_1003c368): Dice(1,8), +400 for a human side under "I am the Greatest"
-  // (main.c RollDie(8): X-1). TODO(AI): the original's AI setup FUN_1001db60 (inside FUN_10025f2c,
-  // before this) claims the neutral cities round-robin with a Dice(1,10,-1) per city; neither the
-  // remake nor the web ports it yet, so every later roll differs from the original's.
+  // (main.c RollDie(8): X-1).
   for (let p = 0; p < 8; p++) {
     const pl = s.players[p]!;
     pl.notoriety = dice(s, 1, 8, 0) + (s.greatest && pl.human ? 400 : 0);     // gs+0x1122
@@ -378,6 +379,66 @@ function assignCityOwner(s: GameState, ci: number, owner: number): void {
     }
   c.production = -1; c.progress = 0;                             // ext+0x02, ext+0x58
   // (vectoring is not modelled in M2: ext+0x3E and the vectors aimed at the city)
+}
+
+/** PPC FUN_1001db60 (Begin Game: FUN_1003c368 -> FUN_10025f2c, after FUN_1003c068 and before the
+ *  starting units FUN_1002cbbc; main.c AISetupZones): the computer sides' zones, city+0x2f (the
+ *  replica's aiOrig). Every slot starts 0x0F (FUN_1001d15c copied the scenario's owner byte, 0x0F
+ *  in every shipped scenario, when it loaded). Each living side's capital city (FUN_1002be50) is
+ *  its own; the computer sides, or with none but some human every living side but the best of one
+ *  Dice(1,100,0) each (sides 7..0, a strictly higher roll wins), then take the unclaimed cities
+ *  round-robin from the highest such side: each the unclaimed city still on a city tile nearest to
+ *  where it stands (FUN_1001da40: cities last to first, strict '<', FUN_1000a884), then
+ *  Dice(1,10,-1) < 5 back to its capital, else at the city taken. (The 'AI  ' 10000 resource the
+ *  function loads first is in every shipped scenario: no music, no roll; the neighbour table it
+ *  then builds is aiNb's, built at the first computer turn.) */
+export function aiSetupZones(s: GameState, w: World): void {
+  const orig = blankAIOrig();
+  const n = Math.min(s.cityCount, orig.length);
+  const from = s.players.map(pl => ({ ...pl.capital }));
+  const flag = [0, 0, 0, 0, 0, 0, 0, 0];
+  let nHuman = 0, nComp = 0;
+  for (let p = 7; p >= 0; p--) {
+    const pl = s.players[p]!;
+    if (!pl.alive) continue;
+    if (pl.human) nHuman++; else { flag[p] = 1; nComp++; }
+    for (let ci = 0; ci < n; ci++) {
+      const c = s.cities[ci]!;
+      if (c.sType >= 2 || from[p]!.x - c.x < 0 || from[p]!.x - c.x > 1 || from[p]!.y - c.y < 0 || from[p]!.y - c.y > 1) continue;
+      orig[ci] = p;
+      break;
+    }
+  }
+  if (nComp === 0 && nHuman !== 0) {
+    let bestP = -1, bestR = 0;
+    for (let p = 7; p >= 0; p--) {
+      if (!s.players[p]!.alive) continue;
+      flag[p] = 1;
+      const r = dice(s, 1, 100, 0);
+      if (bestP === -1 || bestR < r) { bestR = r; bestP = p; }
+    }
+    if (bestP !== -1) flag[bestP] = 0;
+  }
+  let p = 7;
+  while (p >= 0 && !flag[p]) p--;
+  if (p >= 0) {
+    for (let guard = 0; ; ) {
+      let best = -1, bestD = 1000;
+      for (let ci = n - 1; ci >= 0; ci--) {
+        const c = s.cities[ci]!;
+        if (c.sType >= 2 || orig[ci] !== 0x0f || terrainAt(s, w, c.x, c.y) !== T.CITY) continue;
+        const d = dist(from[p]!.x, from[p]!.y, c.x, c.y);
+        if (d < bestD) { best = ci; bestD = d; }
+      }
+      if (best < 0 || ++guard > 200) break;
+      orig[best] = p;
+      if (dice(s, 1, 10, -1) < 5) from[p] = { ...s.players[p]!.capital };
+      else from[p] = { x: s.cities[best]!.x, y: s.cities[best]!.y };
+      do { p = (p + 1) % 8; } while (!flag[p]);
+    }
+  }
+  s.aiOrig = orig;
+  s.aiOrigValid = true;
 }
 
 /** Quick Start (main.c GameInit; PPC FUN_1003c068): every neutral city is handed out round-robin,

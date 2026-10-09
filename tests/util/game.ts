@@ -8,6 +8,13 @@ import { newArmy } from '../../src/engine/armies';
 import { HERO } from '../../src/data/units';
 
 export const TEST_SEED = 1;
+/** Random() calls of the Sirians' first End Turn from turn1() (seed 1): the seven computer turns
+ *  (ExecuteAITurn: the Knights' personality dice, the free heroes' names, the hero step's choice
+ *  dice and win estimates, the garrisons' performance skips, ...) and the Sirians' turn-2 hero
+ *  cost roll. It was 29 while the computer turn ran only its prelude (7 names, 7 x 3 Knight bias
+ *  dice, the cost roll). A regression ratchet of this replica, not a count taken from the
+ *  original. */
+export const END_TURN_T1_CALLS = 323;
 export function erythea(): { w: World; setup: SetupState } {
   const a = testAssets();
   const idx = a.scenarios.findIndex(s => s.name === 'Erythea Campaign');
@@ -42,4 +49,16 @@ export function addRecord(s: GameState, w: World, owner: number, x: number, y: n
   a.mp = a.baseMove[0]!;
   s.armies.push(a);
   return s.armies.length - 1;
+}
+
+/** The turn-level events: a computer turn's own events (its progress, the shown moves, its
+ *  battles, its end) left out, so a test can read the sequence of turns. */
+export function turnEvents<E extends { type: string }>(events: E[]): E[] {
+  const inner = new Set(['aiProgress', 'aiShow', 'aiStep', 'aiTurnEnd', 'battle', 'razed', 'sideEliminated']);
+  let inAi = false;
+  return events.filter(e => {
+    if (e.type === 'aiTurn') { inAi = true; return true; }
+    if (e.type === 'aiTurnEnd') { inAi = false; return false; }
+    return !(inAi && inner.has(e.type));
+  });
 }

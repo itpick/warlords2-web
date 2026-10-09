@@ -1,11 +1,13 @@
 // Browser entry: loads the assets, runs the App on the 1024x768 canvas at the largest uniform
 // scale that fits the window, maps pointer and keys into game coordinates, and offers full screen.
 import { loadAssets } from './data/assets';
-import { init as initAudio } from './audio';
+import { audioContext, init as initAudio } from './audio';
+import { musicStatus, setMusicEnabled } from './audio/music';
 import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
 import { App, fitScale, toGame, SCREEN_W, SCREEN_H } from './ui/app';
 import { IdbSaveStore } from './idbstore';
+import { MAP_CONTENT } from './ui/game/layout';
 import { setSpeed, speed, type Speed } from './ui/speed';
 import type { Mods, MouseEv } from './ui/events';
 
@@ -139,6 +141,11 @@ async function boot() {
     app.onInvalidate();
   }, 100);
 
+  // The idle pass (MacApp DoSetCursor; PPC FUN_10083144): the map cursor follows a changed
+  // selection, a finished move or a new turn with the pointer at rest, as the original's
+  // cursor is recomputed on every idle, not only on mouse motion.
+  setInterval(() => app.idle(), 50);
+
   canvas.style.touchAction = 'none';   // pointer events, not browser panning/zooming, on the desktop
   // Audio needs a user gesture before browsers allow it: the first click or key unlocks
   // the sound context (src/audio). Later gestures are cheap no-ops.
@@ -211,7 +218,48 @@ async function boot() {
         const a = s.armies.find(x => x.owner === s.current && x.x >= 0 && (x.types[0] === 0x1c || x.types[0] === 0x1d));
         return a ? { x: a.x, y: a.y, mp: a.mp } : null;
       },
+      /** Every record on the map: owner, tile, units, embarked (the computer turns' evidence). */
+      get armies() {
+        const s = app.game?.ctl.state;
+        return s ? s.armies.map(a => ({ owner: a.owner, x: a.x, y: a.y, units: a.types.filter(t => t !== 0xff).length, embarked: (a.status & 0x10) !== 0 })) : [];
+      },
+      /** The city owners (index order) and the turn. */
+      get cities() { const s = app.game?.ctl.state; return s ? s.cities.slice(0, s.cityCount).map(c => c.owner) : []; },
+      get turn() { return app.game?.ctl.state.turn ?? null; },
+      /** The computer side whose turn plays, its strip and the stack shown with the halo. */
+      get ai() {
+        const c = app.game?.ctl;
+        if (!c || !c.ai) return null;
+        const sel = c.display?.selection, a = sel ? c.drawState().armies[sel.lead] : undefined;
+        return { player: c.ai.player, progress: c.ai.progress, shown: a ? { owner: a.owner, x: a.x, y: a.y } : null, view: { ...c.view } };
+      },
       get speed() { return speed(); },
+      /** The map's crsr id (1000 + MapCursorType; -1 the arrow) and the canvas's CSS cursor. */
+      get cursorId() { return app.game?.ctl.cursorId ?? null; },
+      get cssCursor() { return canvas.style.cursor; },
+      /** The selected stack's lead record and selected records (null with no selection). */
+      get selection() {
+        const ctl = app.game?.ctl;
+        return ctl?.selection ? { lead: ctl.selection.lead, armies: ctl.selectedArmies() } : null;
+      },
+      /** The current side's records on the map: index and tile. */
+      get own() {
+        const s = app.game?.ctl.state;
+        if (!s) return [];
+        return s.armies.flatMap((a, i) => (a.owner === s.current && a.x >= 0 && a.types[0] !== 0xff ? [{ i, x: a.x, y: a.y }] : []));
+      },
+      /** Centres the map on tile (x, y) and returns the tile centre in game coordinates. */
+      tileCentre(x: number, y: number) {
+        const ctl = app.game?.ctl;
+        if (!ctl) return null;
+        ctl.centerOn(x, y); frame();
+        return { x: MAP_CONTENT.left + x * 40 - ctl.view.x + 20, y: MAP_CONTENT.top + y * 40 - ctl.view.y + 20 };
+      },
+      /** The sound layer: the AudioContext's state (null before the first gesture) and the
+       *  music player's track, scheduled note count and live voices (src/audio/music). */
+      get audio() { return audioContext()?.state ?? null; },
+      get music() { return musicStatus(); },
+      setMusic(on: boolean) { setMusicEnabled(on); },
       get selected() { return app.selectedScenarioName(); },
       selectScenario(name: string) { app.selectScenario(name); frame(); },
       command(cmd: number) { app.command(cmd); frame(); },

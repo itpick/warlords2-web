@@ -37,7 +37,9 @@ export type SmoothSet = { meta: SmoothMeta; atlas: Bitmap };
 /** blend.json: per measured fore colour, [dest pltt index][level 0..15] -> pltt index. */
 export type SmoothBlend = { fores: RGB[]; table: number[][][] };
 export type Manifest = { pict: number[]; cicn: number[]; icon?: number[]; fonts?: string[]; smooth?: string[]; blend?: string;
-  bin?: string[]; scenarioDirs?: Record<string, string>; cursors?: number[]; sounds?: number[] };
+  bin?: string[]; scenarioDirs?: Record<string, string>; cursors?: number[]; sounds?: number[];
+  /** tools/music.py: tune id -> assets/music file (src/audio/music.ts musicFile builds the same names). */
+  music?: Record<string, string> };
 /** The bin/scenarioDir/cursor accessors over loaded data (shared by loadAssets and loadAssetsFs). */
 export function gameDataAccessors(bins: Map<string, Uint8Array>, dirs: Record<string, string>, cursors: Map<number, Cursor>):
   Pick<Assets, 'bin' | 'scenarioDir' | 'cursor'> {

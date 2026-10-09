@@ -3,10 +3,12 @@ import type { World } from '../data/world';
 import { roadTile, MAP_H, MAP_W } from '../data/scenario';
 import { terrainAt } from './terrain';
 import type { GameState } from './state';
-import { EMPTY, NEUTRAL, cityAt, newArmy, recalcArmyStrength } from './armies';
+import { EMPTY, NEUTRAL, cityAt, newArmy, recalcArmyStrength, removeArmy } from './armies';
 import { fogUpdatePlayer } from './fog';
-import { ITEM_ST_CARRIED, aiTurnOneHero } from './heroes';
+import { ITEM_ST_CARRIED, ITEM_ST_GROUND, aiTurnOneHero } from './heroes';
+import { TERRAIN_COST, unitFlies } from './move';
 import { citySlotStat, slotUpkeep } from './production';
+import { questActive, questCheck } from './quests';
 
 /** gs+0xf0+p*2, the +2-strength flag for new units: nothing writes it after the SCN copy, so it is
  *  the SCN's little-endian short at SCN+0xEF+p*2 (gs = SCN + 1 byte); 0 in every shipped scenario. */
@@ -49,6 +51,95 @@ export function playerUpkeep(s: GameState, p: number): number {
     }
   }
   return sum;
+}
+
+/** main.c TransitArrivalTile (FUN_1004a350(city, 0) + FUN_1004a4f4): the first of the
+ *  destination city's four tiles with fewer than 8 units, when that city is still the side's. */
+function transitArrivalTile(s: GameState, p: number, dst: number): { x: number; y: number } | null {
+  if (dst < 0 || dst >= Math.min(s.cityCount, 139)) return null;
+  const c = s.cities[dst]!;
+  let x = 0, y = 0, t = 0;
+  for (; t < 4; t++) {
+    x = c.x + (t & 1); y = c.y + (t >> 1);
+    let units = 0;
+    for (const a of s.armies.slice(0, 100)) if (a.x === x && a.y === y) units += a.types.filter(u => u !== EMPTY).length;
+    if (units < 8) break;
+  }
+  if (t >= 4 || x < 0 || x >= MAP_W || y < 0 || y >= MAP_H) return null;
+  if (c.owner !== p) return null;                          // FUN_1004a4f4: the city there is the side's
+  return { x, y };
+}
+
+/** The vector word of a city vectored to its side's Standard (PPC: the vector tile -2/-2,
+ *  FUN_1001e564 for a city index of 100 or more; main.c ext+0x3E = -2). */
+export const VECTOR_STANDARD = -2;
+
+/** PPC FUN_10034074 (main.c StandardPlanted): side p's Standard (game item p) lies on the ground
+ *  on a tile whose RD byte has the planted bit 0x40 (Heroes > Plant Flag, FUN_10033e7c); its tile,
+ *  else null. */
+export function standardPlanted(s: GameState, p: number): { x: number; y: number } | null {
+  if (p < 0 || p > 7) return null;
+  const it = s.items[p];
+  if (!it || it.status !== ITEM_ST_GROUND) return null;
+  if (it.x < 0 || it.y < 0 || it.x >= MAP_W || it.y >= MAP_H) return null;
+  if (!(s.roadFlags[it.y * MAP_W + it.x]! & 0x40)) return null;
+  return { x: it.x, y: it.y };
+}
+
+/** PPC FUN_1004a4f4 for a tile that is not a city's: a unit of `type` may land there when no
+ *  other side's city holds it and it flies or the terrain's cost is not 0 (main.c
+ *  TransitTileOpen; the cost read as FUN_10044110's terrain table). */
+function transitTileOpen(s: GameState, w: World, p: number, type: number, x: number, y: number): boolean {
+  const ci = cityAt(s, x, y);
+  if (ci >= 0 && s.cities[ci]!.owner !== p) return false;
+  if (unitFlies(w, type)) return true;
+  const t = terrainAt(s, w, x, y);
+  return (TERRAIN_COST[t] ?? 0) >= 1;
+}
+
+/** main.c ProcessVectorTransit (PPC FUN_1004a854's first pass): FUN_10034130 first, a side
+ *  whose Standard is not planted has every own city vectored to it stop vectoring; then the
+ *  side's units in transit move on a stage: 'e' (made last turn) becomes 'f'; 'f' lands on the
+ *  destination city, or, when it cannot, heads back to its own city ('e' again), or is disbanded
+ *  when that was its own city. A unit bound for the Standard (off the map at -2/-1) lands on the
+ *  planted Standard's tile when it holds at most 7 units (FUN_1002122c) and FUN_1004a4f4 accepts
+ *  it, else it becomes a transit back to its own city (x -1, 'e'; never disbanded there). */
+export function processVectorTransit(s: GameState, w: World, p: number): void {
+  const std = standardPlanted(s, p);
+  if (!std) {
+    for (let ci = 0; ci < Math.min(s.cityCount, 139); ci++) {
+      const c = s.cities[ci]!;
+      if (c.owner === p && c.vector === VECTOR_STANDARD) c.vector = -1;
+    }
+  }
+  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+    const a = s.armies[i]!;
+    const tr = a.transit;
+    if (a.owner !== p || !tr || (a.x !== -1 && a.x !== -2) || a.y !== -1) continue;
+    if (tr.stage === 'e') { tr.stage = 'f'; continue; }
+    if (a.x === -2) {
+      let units = 0;
+      if (std) for (const o of s.armies.slice(0, 100)) if (o.x === std.x && o.y === std.y) units += o.types.filter(u => u !== EMPTY).length;
+      if (std && units <= 7 && transitTileOpen(s, w, p, a.types[0]!, std.x, std.y)) {
+        a.x = std.x; a.y = std.y;
+        delete a.transit;
+        const o = std.y * MAP_W + std.x;
+        s.tileFlags[o] = (s.tileFlags[o]! & 0xe0) | 0x10 | (p & 0x0f);
+      } else {
+        a.x = -1;
+        tr.dst = tr.org; tr.stage = 'e';
+      }
+      continue;
+    }
+    const at = transitArrivalTile(s, p, tr.dst);
+    if (at) {
+      a.x = at.x; a.y = at.y;
+      delete a.transit;
+      const o = at.y * MAP_W + at.x;
+      s.tileFlags[o] = (s.tileFlags[o]! & 0xe0) | 0x10 | (p & 0x0f);
+    } else if (tr.dst === tr.org) removeArmy(s, w, i);   // nowhere to go: disbanded
+    else { tr.dst = tr.org; tr.stage = 'e'; }
+  }
 }
 
 /** main.c ProcessStartOfTurn(p), milestone 2: capital recalculation, income and upkeep,
@@ -102,7 +193,8 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     pl.gold = g;                                            // gs+0x186+p*0x14
   }
 
-  // TODO(M3): 2a vectoring transit (main.c ProcessVectorTransit, PPC FUN_1004a854's first pass)
+  // --- 2a. Vectoring transit (main.c ProcessVectorTransit, PPC FUN_1004a854's first pass)
+  processVectorTransit(s, w, p);
 
   // The human's production runs after its MP reset (FUN_10065b2c), the computer's before
   // (FUN_100651cc): the records that exist before production
@@ -120,7 +212,32 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     timer--;
     if (timer <= 0) {
       if (pl.gold < 1) { city.progress = 0; continue; }    // no gold: stalls (68k CODE_080 668-670)
-      // TODO(M3): a vectored city's unit goes into transit (ext+0x3E, PPC FUN_1004a854)
+      // PPC FUN_1004a854: a vectored city's unit goes into transit (FUN_1004a5f0 with a
+      // destination) whether or not the city has room; the destination is checked when it lands
+      const vt = city.vector ?? -1;
+      if ((vt >= 0 && vt < s.cityCount) || vt === VECTOR_STANDARD) {
+        let made = false;
+        if (s.armies.length < 100) {
+          const a = newArmy();
+          a.x = vt === VECTOR_STANDARD ? -2 : -1; a.y = -1;  // off the map (FUN_1004a5f0: -2 for the Standard, p + 100)
+          a.name = (w.units[t]?.name ?? '').slice(0, 15);
+          a.owner = p; a.originOwner = p;
+          a.types[0] = t;
+          a.sprite = w.units[t]?.id ?? t;
+          a.baseMove[0] = citySlotStat(s, w, i, t, 3);
+          let st = citySlotStat(s, w, i, t, 0);
+          if (techFlag(w, p)) { st += 2; if (st > 9) st = 9; }
+          a.strength[0] = st;
+          a.upkeep[0] = slotUpkeep(s, w, i, t);
+          a.mp = a.baseMove[0]!;
+          a.transit = { stage: 'e', dst: vt, org: i };      // +0x30 'e', +0x31, +0x27
+          recalcArmyStrength(a);
+          s.armies.push(a);
+          made = true;
+        }
+        city.progress = made && human ? citySlotStat(s, w, i, t, 1) : 0;
+        continue;
+      }
       // PPC FUN_1004a350(city, 0): the first tile of the city's 2x2 with fewer than 8 units
       // (FUN_1002122c counts every unit on the tile); none: nothing is made and the countdown
       // stays 0 (FUN_1004af7c re-arms only a city that produced)
@@ -232,13 +349,20 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
 
   // --- 3d. PPC FUN_100558f8: status word 0x0240 cleared (+0x2C bit 0x02, +0x2D bit 0x40); the
   // Next Group reference goes back to the capital
-  for (const a of s.armies.slice(0, 100)) {
+  for (const [i, a] of s.armies.slice(0, 100).entries()) {
     if (a.owner !== p || a.types[0] === EMPTY) continue;
     a.status &= ~0x02;
     a.fortify &= ~0x40;
     a.visited = false;                                      // 0x200, Next Group (main.c NextGroupTurnSync)
+    // the same status word carries the computer's done (0x200) and stuck (0x40) bits (PPC
+    // FUN_10013484 sets them on unit+0xC): they clear here too, every turn (main.c keeps its
+    // AIO_STUCK in a separate order word that never clears)
+    const o = s.aiOrders[i];
+    if (o) o.flags &= ~0x240;
   }
   pl.nextRef = { x: pl.capital.x, y: pl.capital.y };
+  // the side's quest at its turn start (PPC FUN_100651cc: FUN_1004e384(-1) after FUN_100558f8)
+  if (questActive(s, p)) questCheck(s, w, p, -1, 0, []);
   // TODO(M3): the human's hero level-ups come here (main.c, after the reset; PPC_0002.c:21649)
 
   // --- 4. Fog

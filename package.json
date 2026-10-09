@@ -7,10 +7,11 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "e2e": "playwright test",
-    "assets": "uv run --with pillow --with machfs --with python-dotenv python tools/convert.py && uv run --with pillow --with machfs --with python-dotenv python tools/fonts.py && npm run assets:smooth",
+    "assets": "uv run --with pillow --with machfs --with python-dotenv python tools/convert.py && uv run --with pillow --with machfs --with python-dotenv python tools/fonts.py && npm run assets:music && npm run assets:smooth",
     "assets:smooth": "sh tools/glyphcap/replay.sh",
     "test:tools": "uv run --with pytest --with pillow --with machfs --with python-dotenv pytest tools -q",
-    "test:all": "npm test && npm run test:tools"
+    "test:all": "npm test && npm run test:tools",
+    "assets:music": "uv run --with python-dotenv python tools/music.py"
   },
   "devDependencies": {
     "@playwright/test": "^1.47.0",

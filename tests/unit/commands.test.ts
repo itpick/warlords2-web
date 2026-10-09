@@ -6,6 +6,7 @@ import { newSetup } from '../../src/engine/setup';
 import type { GameState } from '../../src/engine/state';
 import { blankAIAllyFlag, blankAIBlocks, blankAIOrig } from '../../src/engine/ai';
 import { blankNbDist, blankNbIdx } from '../../src/engine/aiNb';
+import { blankHistoryLines } from '../../src/engine/history';
 
 const emptyState = (): GameState => ({
   rng: 1, rngCalls: 0, scenario: 'x', turn: 1, current: 0, order: [0, 1, 2, 3, 4, 5, 6, 7], orderIndex: 0,
@@ -14,7 +15,7 @@ const emptyState = (): GameState => ({
   fogExplored: new Uint8Array(8 * 2184), fogVisible: new Uint8Array(8 * 2184), items: [], fightOrder: [], pending: null, diplomacy: new Uint8Array(64), pathCache: [], hillPool: [], over: null,
   tiles: new Uint8Array(112 * 156), decision: null, lastAttTypes: [0, 0, 0, 0, 0, 0, 0, 0],
   ai: blankAIBlocks(), aiOrders: [], aiOrig: blankAIOrig(), aiOrigValid: false, aiAllyFlag: blankAIAllyFlag(),
-  nbIdx: blankNbIdx(), nbDist: blankNbDist(), nbValid: false,
+  nbIdx: blankNbIdx(), nbDist: blankNbDist(), nbValid: false, historyLines: blankHistoryLines(), history: [],
 });
 
 // The probe replaces whatever 'nextGroup' handler a later task registers; put it back afterwards.

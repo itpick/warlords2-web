@@ -1,8 +1,8 @@
 // The sound layer's mapping and player state machine, with a fake AudioContext (no real
 // audio in Node). The event->sound mapping is checked against main.c's SND_ usage; the
 // player's init-on-gesture, mute persistence and fire-and-forget model are checked here.
-import { beforeEach, describe, expect, test } from 'vitest';
-import { init, muted, play, ready, reset, setContext, setMuted, MUTE_KEY } from '../../src/audio';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { init, muted, play, preload, ready, reset, setContext, setMuted, LATE_PLAY_MS, MUTE_KEY } from '../../src/audio';
 import {
   SND, soundForBeep, soundForCityCaptured, soundForKill, soundForMoveRefused,
   soundForTurnBegin, soundForWarIntro, soundsForEvent,
@@ -198,6 +198,56 @@ describe('the player state machine', () => {
     play({ name: SND.army });          // the original overlaps: two starts, no queue
     expect(c.starts).toEqual([SND.army, SND.army]);
     expect(fetchLog.filter(u => u.endsWith('1000-army.wav'))).toHaveLength(1);
+  });
+
+  test('the first play of a cold sound fires when its buffer lands (the first turn bong)', async () => {
+    const c = fake() as unknown as AudioContext & { starts: string[] };
+    setContext(c);
+    stubFetch({ [`/assets/sounds/${SND.turn}.wav`]: 10 });
+    play({ name: SND.turn });          // nothing decoded yet
+    expect(c.starts).toEqual([]);
+    await micro(10);                   // fetch + decode settle well within LATE_PLAY_MS
+    expect(c.starts).toEqual([SND.turn]);
+    play({ name: SND.turn });          // now cached: at once
+    expect(c.starts).toEqual([SND.turn, SND.turn]);
+    expect(fetchLog).toHaveLength(1);
+  });
+
+  test('a buffer that lands later than LATE_PLAY_MS after the call stays silent', async () => {
+    const c = fake() as unknown as AudioContext & { starts: string[] };
+    setContext(c);
+    stubFetch({ [`/assets/sounds/${SND.war}.wav`]: 10 });
+    let t = 1000;
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => t);
+    try {
+      play({ name: SND.war });
+      t += LATE_PLAY_MS + 1;           // the decode took too long: the moment has passed
+      await micro(10);
+      expect(c.starts).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('init preloads every effect so the first play is not lost', async () => {
+    const made: FakeCtx[] = [];
+    const g = globalThis as { AudioContext?: unknown };
+    const prev = g.AudioContext;
+    g.AudioContext = class { constructor() { const c = new FakeCtx(); made.push(c); return c; } };
+    try {
+      stubFetch(Object.fromEntries(Object.values(SND).map(n => [`/assets/sounds/${n}.wav`, 4])));
+      init('/assets');
+      expect(made).toHaveLength(1);
+      expect(new Set(fetchLog)).toEqual(new Set(Object.values(SND).map(n => `/assets/sounds/${n}.wav`)));
+      await micro(20);
+      expect(made[0]!.decoded).toHaveLength(Object.values(SND).length);
+      play({ name: SND.turn });
+      expect(made[0]!.starts).toEqual([SND.turn]);   // decoded already: fires at once
+      preload([SND.turn]);                           // a second preload fetches nothing more
+      expect(fetchLog).toHaveLength(Object.values(SND).length);
+    } finally {
+      g.AudioContext = prev;
+    }
   });
 
   test('a missing file stays silent (no throw)', async () => {

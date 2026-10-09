@@ -9,6 +9,7 @@ import { MAP_W, T, scnMaxBonus, scnTutorial } from '../data/scenario';
 import type { GameState, Point } from './state';
 import type { MedalAward } from './commands';
 import { EMPTY, NEUTRAL, cityAt, recalcArmyStrength, removeArmy } from './armies';
+import { addHistoryLine } from './history';
 import { dice } from './rng';
 import { terrainAt } from './terrain';
 import { ITEM_ST_CARRIED, ITEM_ST_GROUND, ITEM_ST_NONE } from './heroes';
@@ -273,6 +274,21 @@ function compact(s: GameState, b: Battle, rec: number): void {
 export function applyBattle(s: GameState, w: World, b: Battle, movers: number[]): number[] {
   for (let i = 0; i < b.att.length && i < 8; i++) s.lastAttTypes[i] = b.att[i]!.type;   // the tail stays
   const cityBattle = b.city >= 0 || b.terr === 10;
+  // FUN_1002e7d4's history lines (FUN_10038c60): a great battle won at a city (more than 7 units
+  // in all, more than 3 defenders) is the attacker's kind 5, under the attacking stack's hero
+  // (a -1, the hero's name; main.c's reading of the hero pointer) or the side (a = the side, its
+  // name); every hero that falls is its side's kind 1 (a = the city at the battle tile or -1)
+  const at = cityAt(s, b.at.x, b.at.y);
+  const won = b.def.every(u => u.hp < 0);
+  if (at >= 0 && won && b.att.length + b.def.length > 7 && b.def.length > 3) {
+    const hero = b.att.find(u => u.type === HERO);
+    if (hero) addHistoryLine(s, b.attacker, 5, -1, at, s.armies[hero.rec]?.name ?? '');
+    else addHistoryLine(s, b.attacker, 5, b.attacker, at, s.players[b.attacker]?.name ?? '');
+  }
+  for (let i = 0; i < b.att.length + b.def.length; i++) {
+    const u = i < b.att.length ? b.att[i]! : b.def[i - b.att.length]!;
+    if (u.hp < 0 && u.type === HERO) addHistoryLine(s, i < b.att.length ? b.attacker : b.defOwner, 1, at, 0, s.armies[u.rec]?.name ?? '');
+  }
   const touched = new Set<number>();
   for (let i = 0; i < b.att.length + b.def.length; i++) {
     const u = i < b.att.length ? b.att[i]! : b.def[i - b.att.length]!;
@@ -295,6 +311,8 @@ export function applyBattle(s: GameState, w: World, b: Battle, movers: number[])
     // a.items is already 0, so removeArmy does not drop the same items again on the old tile
     removeArmy(s, w, i);
     movers = movers.filter(m => m !== i).map(m => m > i ? m - 1 : m);
+    // the battle's units follow the slide too (the medal and the shown sprites read them after)
+    for (const u of [...b.att, ...b.def]) { if (u.rec === i) u.rec = -1; else if (u.rec > i) u.rec--; }
   }
   return movers;
 }

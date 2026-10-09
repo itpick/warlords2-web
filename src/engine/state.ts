@@ -1,8 +1,10 @@
+import type { QuestRec } from './quests';
 // The game state: everything a game changes, as one plain value that apply() clones
 // (src/engine/commands.ts). The read-only data it runs on is the World (src/data/world.ts).
 // Field offsets are the C remake's (main.c) and the original's game state (gs+...).
 import type { RngState } from './rng';
 import type { Options } from './setup';
+import type { HistoryRound, HistorySide } from './history';
 
 export type Point = { x: number; y: number };
 
@@ -34,6 +36,9 @@ export interface Army {
   /** +0x11: the group tag (main.c StackCommitGroups writes 1..8, 0 = no group); records on a tile
    *  with the same nonzero tag are selected together (PPC FUN_10055c64). */
   group: number;
+  /** A vectored unit on its way (main.c: off the map at -1/-1, stage 'e' then 'f' in +0x30, the
+   *  destination in +0x31, the origin city in +0x27; ProcessVectorTransit lands it). */
+  transit?: { stage: 'e' | 'f'; dst: number; org: number };
   /** The original's unit status bit 1 CLEARED (Orders > Defend, PPC FUN_1005641c); Next Group
    *  (FUN_100559ac) passes over such records. New units have the bit set (false here). */
   defending: boolean;
@@ -54,6 +59,9 @@ export interface City {
   attackedBy: number;                // ext+0x50 (the original's city+0x30): bit p = side p attacked it (FUN_1002d93c)
   origin: number;                    // city+0x0A: the side it was last taken from, 0x0F when it was not
   production: number;                // ext+0x02 unit type, -1 idle
+  /** ext+0x3E: the city its production is vectored to (-1 / unset none; main.c AIVectorTo,
+   *  PPC FUN_1004a854 sends the new unit into transit). */
+  vector?: number;
   progress: number;                  // ext+0x58 turns left
   flags: number;                     // ext+0x5A: 0x08 port, 0x10 tower, 0x20 temple
   /** site-only fields (+0x0C kind, +0x0E ally rank, +0x10 item, +0x1A guardian, +0x1C hard,
@@ -181,12 +189,18 @@ export interface GameState extends RngState {
    *  local table), rolled from the game stream when the scenario loads, before Begin Game
    *  (newGame). Kept so the overview replays and survives save/load. */
   hillPool: number[];
+  /** gs+0x1422: each side's history lines of the round (PPC FUN_10038c60; history.ts). */
+  historyLines: HistorySide[];
+  /** The rounds' history records (PPC FUN_10038890; history.ts). */
+  history: HistoryRound[];
   /** Eight AI blocks (main.c sAIBlocks). Uninited until that side's first computer turn. */
   ai: AIBlock[];
   /** Parallel to armies (main.c sAIOrd). Shifted by removeArmy. */
   aiOrders: AIOrder[];
-  /** city+0x2f as the remake's sAIOrigOwner (main.c AIOrigEnsure): 140 slots, taken once
-   *  on the first computer turn. 0x0F where the slot is not a real city. Not AISetupZones. */
+  /** city+0x2f, the computer sides' zones (main.c sAIOrigOwner): 140 slots, claimed at Begin Game
+   *  (PPC FUN_1001db60, init.ts aiSetupZones); 0x0F where the slot is not a real city or no one's.
+   *  A save from before the zones has aiOrigValid false and takes the owners on the first computer
+   *  turn (main.c AIOrigEnsure). */
   aiOrig: number[];
   aiOrigValid: boolean;
   /** main.c sAIAllyFlag (DAT_40820014): allyHumans copied on each computer turn, before step 0. */
@@ -197,6 +211,17 @@ export interface GameState extends RngState {
   nbIdx: number[];
   nbDist: number[];
   nbValid: boolean;
+  /** main.c sAIExpandLastTarget / sAIExpandLastCity (FUN_10018800's statics): the last expansion
+   *  target and the city it went from, shared by every computer side; unset = -1 / -1. */
+  aiExpandLast?: { target: number; city: number };
+  /** gs+0x15e, the dominance flag: set at a round end (PPC FUN_1003d094) when the one living
+   *  human holds more than half the cities and more than the strongest computer side plus an
+   *  eighth of them; from then on FUN_10032a24 offers no hero to anyone. Cleared only by a new
+   *  game (FUN_1003c368). Absent in older saves (= 0). */
+  dominance?: boolean;
+  /** gs+0x1142 + p*0xC, the quest records (src/engine/quests.ts); absent until a side first
+   *  takes a quest (older saves load without it). */
+  quests?: QuestRec[];
   /** The game has stopped: 'noHuman' when the last human side fell (the original lets the
    *  computer sides play on: milestone 4). */
   over: 'noHuman' | null;

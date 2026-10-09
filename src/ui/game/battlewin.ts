@@ -196,6 +196,10 @@ export class BattleWindow implements Win {
     this.settle();
   }
 
+  /** A computer attacker's window closes on its own (main.c ShowBattle: BattleWait(50) after the
+   *  result lines, no click). */
+  close(): void { this.finish(); }
+
   mouseDown(_e: MouseEv): void { this.press(); }
   key(_e: KeyEv): boolean { this.press(); return true; }
 
