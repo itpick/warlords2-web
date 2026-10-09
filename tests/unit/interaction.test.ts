@@ -279,6 +279,91 @@ describe('map cursor (PPC FUN_1003b4a4)', () => {
   });
 });
 
+describe('Shift over another own stack (PPC FUN_1003b4a4 cursor 5, 68k FUN_00000436 case 5 -> 0x834)', () => {
+  /** Turn 1 with the Mirea stack split: the infantry (78) stays on (86,8), Sir Gregor (80) on (86,10). */
+  function split() {
+    const { w, s } = turn1();
+    const t = structuredClone(s);
+    Object.assign(t.armies[80]!, { x: 86, y: 10 });
+    const g = gameScreen(w, t, 'map_t1_full.png', c => { c.controlsLive = true; });
+    g.click(...at(g.ctl, 86, 8));
+    expect(g.ctl.selection?.lead).toBe(78);
+    return g;
+  }
+  const SHIFT = { ...NO_MODS, shift: true };
+  test('with a selection: legs without Shift, Select with Shift; a Shift key change alone switches it', () => {
+    const g = split();
+    expect(mapCursorType(g.ctl, { x: 86, y: 10 }, NO_MODS)).toBe(Cur.Move);
+    expect(mapCursorType(g.ctl, { x: 86, y: 10 }, SHIFT)).toBe(Cur.Select);
+    g.move(...at(g.ctl, 86, 10));
+    expect(g.ctl.cursorId).toBe(1000 + Cur.Move);
+    g.modifiers(SHIFT);                                     // Shift down, no pointer motion
+    expect(g.ctl.cursorId).toBe(1000 + Cur.Select);
+    g.modifiers(NO_MODS);                                   // Shift up
+    expect(g.ctl.cursorId).toBe(1000 + Cur.Move);
+  });
+  test('Shift-click selects that stack instead (FUN_10021524 replaces the selection); nothing moves', () => {
+    const g = split();
+    g.modifiers(SHIFT);
+    g.move(...at(g.ctl, 86, 10));
+    expect(g.ctl.cursorId).toBe(1000 + Cur.Select);
+    g.click(...at(g.ctl, 86, 10));
+    expect(g.ctl.selection?.lead).toBe(80);
+    expect(g.ctl.selectedArmies()).toEqual([80]);
+    expect(g.ctl.state.armies[78]).toMatchObject({ x: 86, y: 8 });
+    // the idle pass after the release: Shift over the selected stack itself is type 0
+    expect(g.ctl.cursorId).toBe(1000 + Cur.None);
+    g.modifiers(NO_MODS);
+    expect(g.ctl.cursorId).toBe(1000 + Cur.Select);
+  });
+  test('Shift-click with orders pending selects; the orders are not run', () => {
+    const g = split();
+    g.click(...at(g.ctl, 86, 13), { command: true });       // a path, not walked
+    expect(g.ctl.state.armies[78]).toMatchObject({ x: 86, y: 8, orders: 1 });
+    g.click(...at(g.ctl, 86, 10), { shift: true });
+    expect(g.ctl.selection?.lead).toBe(80);
+    expect(g.ctl.state.armies[78]).toMatchObject({ x: 86, y: 8, orders: 1, dest: { x: 86, y: 13 } });
+  });
+  test('a Shift press dragged off the stack still selects it (the 0x834 tracker); no preview, no move', () => {
+    const g = split();
+    g.press(...at(g.ctl, 86, 10), { shift: true });
+    g.drag(...at(g.ctl, 86, 12));
+    expect(g.ctl.preview).toBe(null);
+    g.release(...at(g.ctl, 86, 12));
+    expect(g.ctl.selection?.lead).toBe(80);
+    expect(g.ctl.state.armies[78]).toMatchObject({ x: 86, y: 8 });
+  });
+  test('grouping: the legs click joins the stacks on one tile, Grp groups them, the group moves as one', async () => {
+    const g = split();
+    g.click(...at(g.ctl, 86, 10)); await g.settle();        // legs: 78 walks onto Sir Gregor's tile
+    expect(g.ctl.state.armies[78]).toMatchObject({ x: 86, y: 10 });
+    expect(g.ctl.selection?.lead).toBe(78);
+    expect(g.ctl.selection!.slots.map(sl => sl.army).sort()).toEqual([78, 80]);
+    if (!g.ctl.selection!.slots.every(sl => sl.selected)) g.click(INFO.left + 190, INFO.top + 85);   // Grp
+    expect(g.ctl.selectedArmies().sort()).toEqual([78, 80]);
+    g.click(...at(g.ctl, 86, 12)); await g.settle();
+    expect(g.ctl.state.armies[78]).toMatchObject({ x: 86, y: 12 });
+    expect(g.ctl.state.armies[80]).toMatchObject({ x: 86, y: 12 });
+  });
+});
+
+describe('WindowManager idle', () => {
+  test('re-delivers the resting pointer as a hover (the cursor follows without motion); not while dragging', () => {
+    const wm = new WindowManager();
+    const moves: boolean[] = [];
+    const w: Win = { name: 'x', layer: 'document', frame: () => rect(0, 0, 100, 100), draw: () => {}, mouseMove: (_e, down) => moves.push(down) };
+    wm.add(w);
+    wm.idle();                                             // no pointer yet
+    expect(moves).toEqual([]);
+    wm.mouseMove(ev(5, 5)); wm.idle();
+    expect(moves).toEqual([false, false]);
+    wm.mouseDown(ev(5, 5)); wm.idle();                     // captured: no hover
+    expect(moves).toEqual([false, false]);
+    wm.mouseUp(ev(6, 6)); wm.idle();
+    expect(moves).toEqual([false, false, false]);
+  });
+});
+
 describe('keys', () => {
   function selected() {
     const { w, s } = turn1();

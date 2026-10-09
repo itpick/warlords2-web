@@ -226,6 +226,8 @@ export class App {
   }
   /** A Shift / Option / Command change without pointer motion (the map cursor follows). */
   modifiers(mods: Mods): void { if (!this.menus.open) this.wm.modifiers(mods); }
+  /** The idle pass: the map cursor is recomputed at the pointer (WindowManager.idle). */
+  idle(): void { if (!this.menus.open) this.wm.idle(); }
   /** true = a menu or a window used the key. While a menu is open keys go nowhere (MenuSelect
    *  is modal); Escape closes it. Command keys go to the menus first (MenuKey). */
   key(e: KeyEv): boolean {
