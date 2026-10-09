@@ -1,7 +1,8 @@
 // Browser entry: loads the assets, runs the App on the 1024x768 canvas at the largest uniform
 // scale that fits the window, maps pointer and keys into game coordinates, and offers full screen.
 import { loadAssets } from './data/assets';
-import { init as initAudio } from './audio';
+import { audioContext, init as initAudio } from './audio';
+import { musicStatus, setMusicEnabled } from './audio/music';
 import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
 import { App, fitScale, toGame, SCREEN_W, SCREEN_H } from './ui/app';
@@ -212,6 +213,11 @@ async function boot() {
         return a ? { x: a.x, y: a.y, mp: a.mp } : null;
       },
       get speed() { return speed(); },
+      /** The sound layer: the AudioContext's state (null before the first gesture) and the
+       *  music player's track, scheduled note count and live voices (src/audio/music). */
+      get audio() { return audioContext()?.state ?? null; },
+      get music() { return musicStatus(); },
+      setMusic(on: boolean) { setMusicEnabled(on); },
       get selected() { return app.selectedScenarioName(); },
       selectScenario(name: string) { app.selectScenario(name); frame(); },
       command(cmd: number) { app.command(cmd); frame(); },

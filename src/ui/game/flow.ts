@@ -10,6 +10,7 @@ import type { Point } from '../../engine/state';
 import { buildStack } from '../../engine/stack';
 import { play as playSnd } from '../../audio';
 import { soundForBeep, soundForCityCaptured, soundForKill, soundForTurnBegin, soundForWarIntro } from '../../audio/events';
+import { MUSIC, selectMusic } from '../../audio/music';
 import { speed as currentSpeed, wait, type Speed } from '../speed';
 import type { Win, WindowManager } from '../wm';
 import { BannerWindow } from './banner';
@@ -112,6 +113,11 @@ export class GameFlow {
           c.shortcutsLive = false;
           c.phase = 'banner';
           c.onChange();
+          // a human turn's music, then the banner (AdvanceToNextPlayer main.c:33846 and
+          // BeginNewGame main.c:39419: LoadAndPlayMusic(MUSIC_STATE_TURN) before
+          // ShowTurnSplash; PPC FUN_10065d24 / FUN_10029ac0 SelectMusic(1)); a tune already
+          // playing for the state goes on (FUN_10092484's same-state check)
+          selectMusic(MUSIC.turn);
           // the turn banner's bong, as the splash appears (ShowTurnSplash, main.c:32190)
           playSnd(soundForTurnBegin());
           const b = new BannerWindow(this.a, c.state.players[e.player]?.name ?? '', e.turn);
@@ -121,6 +127,9 @@ export class GameFlow {
         case 'heroOffer': {
           c.phase = 'hero';
           c.onChange();
+          // RINT11 with the offer; it stays until the next state (ShowHeroHire main.c:24944,
+          // PPC FUN_10065d24 SelectMusic(4))
+          selectMusic(MUSIC.hero);
           const h = new HeroWindow(this.a, c, e.offer);
           const ans = await this.modal(h, h.done);
           await this.playEvents(c.send({ type: 'answerHero', hire: ans.hire, name: ans.name, female: ans.female }));
@@ -163,6 +172,10 @@ export class GameFlow {
    *  after the start and 60 after the end; then the strip goes. */
   private async aiTurn(player: number): Promise<void> {
     const c = this.ctl;
+    // the computer turn's tune, played once (main.c:33785 LoadAndPlayMusic(MUSIC_STATE_AITURN),
+    // PPC FUN_100410ec SelectMusic(2)); the next side's turn keeps it while it lasts
+    const noHuman = !c.state.players.some(p => p.alive && p.human);
+    selectMusic(MUSIC.aiTurn, { noHuman });
     c.phase = 'ai';
     c.selection = null; c.preview = null;
     c.controlsLive = false;
@@ -333,8 +346,13 @@ export class GameFlow {
     if (medal && medal.type === 'medal') {
       c.phase = 'dialog';
       c.onChange();
+      // a human's medal plays RINT18, then the turn music again (AwardMedal main.c:17929 and
+      // 17957; PPC FUN_1002f194 SelectMusic(8) for a side with gs+0xd0 == 0)
+      const humanMedal = c.state.players[battle.attSide]?.human !== false;
+      if (humanMedal) selectMusic(MUSIC.medal);
       const mw = new MedalWindow(this.a, c.w, medal.award, battle.attSide);
       await this.modal(mw, mw.closed);
+      if (humanMedal) selectMusic(MUSIC.turn);
     }
     const d = c.state.decision;
     if (d && d.kind === 'victory') {
@@ -408,6 +426,7 @@ export class GameFlow {
       const offer = c.state.pending;
       c.phase = 'hero';
       c.onChange();
+      selectMusic(MUSIC.hero);   // the offer's RINT11, as when it first showed
       const h = new HeroWindow(this.a, c, offer);
       const ans = await this.modal(h, h.done);
       await this.play(c.send({ type: 'answerHero', hire: ans.hire, name: ans.name, female: ans.female }));
