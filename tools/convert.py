@@ -229,6 +229,8 @@ def main(argv=None):
     # resources were extracted to warlords2-decompile/assets/sounds and copied to
     # assets/sounds/<id>-<name>.wav (36 files). Preserve the key here so a wholesale
     # asset regeneration does not drop it; re-add files there if the copy ever changes.
+    # 'music' is owned by tools/music.py (npm run assets:music): the Tune/Head resources as
+    # assets/music/<id>-<name>.json; preserved here like every key this tool does not set.
     dump_json(manifest, 'manifest.json')
     if failed:                                     # a decoder regression must not drop assets silently
         sys.exit(1)
