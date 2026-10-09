@@ -61,7 +61,9 @@ export class GameController {
    *  has the controls, even while the turn-1 production window shows the rest of the controls
    *  live (city_t1_full.png: Next, the pad and Help lit, the slots grey, the treasury drawn). */
   shortcutsLive = true;
-  ai: { player: number; progress: number } | null = null;
+  /** The computer side whose turn runs and its strip (main.c sAITurnPlayer / sAIProgress); `msg`
+   *  is main.c sInfoMsg ("<side>, you are being attacked!") shown over it for 15 ticks. */
+  ai: { player: number; progress: number; msg?: string } | null = null;
   onChange: () => void = () => {};
   /** The map cursor shown (crsr 1000 + MapCursorType; -1 = the arrow / unknown) and its hook. */
   cursorId = -1;
@@ -79,7 +81,7 @@ export class GameController {
   /** Pre-command snapshot while a battle or treaty is shown late. `map` is the killed-over
    *  picture (null once the result lines are up); `info` keeps the pre-battle MP until the
    *  battle window closes. `selection` is the stack as it was, drawn on `map`. */
-  display: { map: GameState | null; info: GameState | null; selection: Selection | null } | null = null;
+  display: { map: GameState | null; info: GameState | null; selection: Selection | null; stepping?: boolean } | null = null;
   /** PICT 10003 centred on this tile while the WAR hold runs (null otherwise). */
   warAt: Point | null = null;
   /** GameFlow plays a battle or treaty in these events. A controller with no flow ignores it. */
@@ -129,10 +131,12 @@ export class GameController {
   drawState(): GameState {
     const base = this.display?.map ?? this.state;
     const an = this.anim, held = this.held;
-    if (base !== this.state || (!an && held.size === 0)) return base;
+    if (!an && held.size === 0) return base;
+    // a computer's move (main.c AIAnimateStep) steps over the snapshot its aiShow drew
+    if (base !== this.state && (!an || !this.display?.stepping)) return base;
     return {
-      ...this.state,
-      armies: this.state.armies.map((a, i) => {
+      ...base,
+      armies: base.armies.map((a, i) => {
         if (an && an.armies.includes(i)) return { ...a, x: an.at.x, y: an.at.y };
         const h = held.get(i);
         return h ? { ...a, x: h.x, y: h.y } : a;
