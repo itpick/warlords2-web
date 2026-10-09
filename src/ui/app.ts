@@ -24,6 +24,7 @@ import { WindowManager } from './wm';
 import { NO_MODS, type KeyEv, type Mods, type MouseEv } from './events';
 import { Files, type PickOpen } from './files';
 import { MemorySaveStore, type SaveStore } from './saves';
+import { MUSIC, selectMusic } from '../audio/music';
 
 export const SCREEN_W = 1024, SCREEN_H = 768;
 /** main.c:35132: at the picker Edit..History (menus 3-8) are disabled; File, Game stay enabled. */
@@ -156,6 +157,10 @@ export class App {
 
   /** The boot flow; resolves when the game (or the random-map placeholder) is up. */
   async run(): Promise<void> {
+    // the title music under the picker and Game Setup (main.c:38905 LoadAndPlayMusic(
+    // MUSIC_STATE_TITLE) before the splash; PPC FUN_1005887c SelectMusic(0)); it starts with
+    // the first gesture (browsers keep the AudioContext silent until then) and loops
+    selectMusic(MUSIC.title);
     for (;;) {
       const picker = new PickerScreen(this.a);
       const r = await this.wm.run(picker, picker.done);
