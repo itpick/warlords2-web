@@ -62,9 +62,39 @@ function heroSearchHere(s: GameState, w: World, p: number, rec: number, ev: Game
   aiSearchSite(s, w, p, rec, si, ev);
 }
 
-/** main.c AIHeroPickSites (FUN_100159c8): the nearest temple (within min(range, 11), quests on and
- *  no quest: never on the web, which has no quests) and the nearest free unsearched ruin within 25
- *  (5 when ordered; passive: 2 * turn). */
+/** QUEST HOOK (PPC FUN_100159c8, the temple branch at 0x10015a9c: gs+0x11e (Quests) on and the
+ *  side's quest record gs+0x1142 + p*0xC empty): the hero may take a quest, so a temple within
+ *  min(range, 11) is its quest temple (h.temple, AIHeroChoose's choice 1). Quests are not
+ *  modelled, so no side may take one: false. Wire to `s.options.quests && !<p holds a quest>`. */
+export function aiQuestTempleOpen(s: GameState, p: number): boolean {
+  void s; void p;
+  return false;
+}
+
+/** QUEST HOOK (PPC FUN_100164e4 at 0x1001662c: gs+0x11e on, the quest record gs+0x1142 + p*0xC
+ *  live and its hero (+0x1146) this record): FUN_10015324(idx, heroes), main.c AIHeroQuest, takes
+ *  the quest stack to the quest; non-zero ends this hero's step (no ruin, no picks). Quests are
+ *  not modelled: false. */
+export function aiHeroQuestHook(s: GameState, w: World, p: number, idx: number, heroRec: number, ev: GameEvent[]): boolean {
+  void s; void w; void p; void idx; void heroRec; void ev;
+  return false;
+}
+
+/** QUEST HOOK (PPC FUN_100164e4's head: gs+0x11e on, the record live and its type (+0x1144) 4
+ *  occupy or 5 raze): the AI block's questCity (+0x46) = the quest's city (+0x1148), else -1.
+ *  Quests are not modelled: -1. */
+export function aiQuestCityHook(s: GameState, p: number): number {
+  void s; void p;
+  return -1;
+}
+
+/** PPC FUN_100159c8 (main.c AIHeroPickSites): over the sites in order, those FUN_10015030 accepts
+ *  for the hero. A temple (site +0x82a == 1): with a quest to take (aiQuestTempleOpen) the
+ *  nearest within min(range, 11) is the temple pick, and that temple is a ruin candidate too
+ *  (the branch jumps to the ruin test, 0x10015bec, without the blessing test); otherwise a
+ *  temple whose blessing bit (FUN_10015980) the hero carries is skipped. A ruin no other listed
+ *  hero is ordered to (type 3, target) is free. The ruin pick: free, within the range (25, 5 when
+ *  ordered; passive: min(range, 2 * turn)) and strictly nearer. */
 function heroPickSites(s: GameState, w: World, p: number, idx: number, h: HeroInfo): void {
   const b = s.ai[p]!;
   const rec = h.rec[idx]!;
@@ -73,15 +103,16 @@ function heroPickSites(s: GameState, w: World, p: number, idx: number, h: HeroIn
   if (b.passive) { const turn = s.turn < 2 ? 1 : s.turn; limit = turn * 2; if (range < limit) limit = range; }
   h.temple = -1; h.templeDist = 100; h.ruin2 = -1; h.ruinDist = 100;
   const a = s.armies[rec]!;
+  const questTemple = aiQuestTempleOpen(s, p);
   for (let si = 0; si < Math.min(s.cities.length, AI_CITIES); si++) {
     const c = s.cities[si]!;
     if (c.sType < 2 || !aiRuinValid(s, w, p, si, rec)) continue;
     const d = aiDist(c.x, c.y, a.x, a.y);
     let free = true;
     if (c.sType === 2) {
-      // a temple's quest (quests are not modelled) never applies; a temple the hero was already
-      // blessed at is not a site to visit (AIHeroBlessedAt, the hero unit's own bit)
-      if (aiBlessedAt(s, rec, si)) continue;
+      const lim = limit > 11 ? 11 : limit;
+      if (questTemple && d < lim && d < h.templeDist) { h.temple = si; h.templeDist = d; }
+      else if (aiBlessedAt(s, rec, si)) continue;
     } else {
       for (let j = 5; j >= 0; j--)
         if (j !== idx && h.rec[j] !== -1 && s.aiOrders[h.rec[j]!]?.type === 3 && s.aiOrders[h.rec[j]!]?.target === si) free = false;
@@ -187,15 +218,17 @@ function tracked(s: GameState, p: number): number {
   return r;
 }
 
-/** main.c AIStepHeroes (PPC FUN_100164e4, step 1): each hero (the last six, from the highest
+/** PPC FUN_100164e4 (main.c AIStepHeroes, step 1; the choice switch read from the disassembly,
+ *  0x10016800-0x10016994, Ghidra drops its jump table): each hero (the last six, from the highest
  *  record) searches the site it stands on, garrisons its city, keeps going for its ordered ruin
  *  (an invalid one clears the ruin orders on its tile), then with MP >= 4 picks a temple / item /
- *  ruin / city - up to twice, a second pass only after arriving at a temple, item or ruin. A pass
- *  that finds nothing after an item / ruin / city pass releases a lone hero on a hidden map before
- *  turn 10. (Quests are not modelled: no quest city, no quest stack.) */
+ *  ruin / city - up to twice, a second pass only after arriving at a temple, item or ruin
+ *  (FUN_10016344, the city attack, always returns 0). A pass that finds nothing after an item /
+ *  ruin / city pass releases a lone hero on a hidden map (gs+0x124) before turn 10. The quest
+ *  parts go through the QUEST HOOKs (aiQuestCityHook, aiHeroQuestHook, aiQuestTempleOpen). */
 export function aiStepHeroes(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   const b = s.ai[p]!;
-  b.questCity = -1;
+  b.questCity = aiQuestCityHook(s, p);
   const h = heroList(s, w, p);
   for (let i = 5; i >= 0; i--) {
     let rec = h.rec[i]!;
@@ -211,6 +244,8 @@ export function aiStepHeroes(s: GameState, w: World, p: number, ev: GameEvent[])
       if (rec < 0) continue;
       h.rec[i] = rec;
     }
+    // QUEST HOOK: PPC FUN_100164e4 0x1001662c-0x10016678 (FUN_10015324, main.c AIHeroQuest)
+    if (aiHeroQuestHook(s, w, p, i, rec, ev)) continue;
     if (s.aiOrders[rec]!.type === 3) {
       if (!aiRuinValid(s, w, p, s.aiOrders[rec]!.target, rec)) aiDropInvalidRuin(s, w, p, rec);
       else {
