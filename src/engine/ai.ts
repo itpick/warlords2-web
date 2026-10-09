@@ -2015,6 +2015,43 @@ export function aiGarrisonSurplus(
   }
 }
 
+/** main.c AIGarrison (FUN_10010b30): the whole pass, composed from the
+ *  helpers in the PPC's order — the collect, the hold returns, the
+ *  rewrite, the sort, the surplus, the thin. prevCount is the stored
+ *  unitCount read before the collect resets it (main.c 28840). The
+ *  rewrite is PPC_0001.c 8628-8641: poolCount cleared, then a role of
+ *  4, 5 or 8 is set again from the count this pass listed against
+ *  AIIdealGarrison — below 2 is 4, below the ideal is 5, at or above it
+ *  is 8. Any other role stays; main.c 28896-28900 is the same three
+ *  lines. The surplus runs only when the city was held more than 8
+ *  turns and the role is 4, 5, 6 or 8 (main.c 28902-28904; the PPC's
+ *  block sits at the same place and is gated the same way). The pickup,
+ *  the handover, the compact and the placement stay out. Not called
+ *  from aiTurn. Not a move. */
+export function aiGarrison(s: GameState, w: World, p: number, ci: number): void {
+  const b = s.ai[p];
+  const city = ci >= 0 && ci < Math.min(s.cityCount, AI_CITIES) ? s.cities[ci] : undefined;
+  if (!b || !city) return;
+  const prevCount = b.unitCount[ci] ?? 0;                     // main.c 28840, before the reset
+  const got = aiGarrisonList(s, w, p, ci);
+  if (!got.ok) return;
+  if (
+    aiGarrisonHold(s, w, p, ci, false, prevCount, got.list.length, got.ordered, got.heroes, got.disbanded)
+  ) return;
+  b.poolCount[ci] = 0;                                        // PPC 8628
+  const r = b.role[ci] ?? 0;
+  if (r === 4 || r === 5 || r === 8) {                        // PPC 8629-8641
+    const ideal = aiIdealGarrison(s, w, p, ci);
+    b.role[ci] = got.list.length < 2 ? 4 : got.list.length < ideal ? 5 : 8;
+  }
+  const { kept, order } = aiGarrisonSort(s, w, p, ci, got.list);
+  if (b.turnsOwned[ci]! > 8 && (r === 4 || r === 5 || r === 6 || r === 8)) {   // main.c 28902
+    aiGarrisonSurplus(s, w, p, ci, order);
+  }
+  aiGarrisonThin(s, w, p, ci, order.length, order);
+  void kept;
+}
+
 /** The computer turn so far (main.c ExecuteAITurn's prelude only). */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
