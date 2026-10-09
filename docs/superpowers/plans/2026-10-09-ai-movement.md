@@ -87,8 +87,11 @@ ports of `main.c` (lines ~26700-31690) not yet re-read against the PPC.
    record (the M4 rule: `80c0b12`'s 1000 records rejected). The PPC's unit table is 1000 units
    (`FUN_10021434`). On Erythea with eight sides the table fills around turn 8-10; from then on no
    city produces (`FUN_1004a350` finds no record), the fronts' staging cities stop filling and the
-   computer sides mostly stand still. The AI itself is not the limit; the cap is. Raising it is the
-   project's decision.
+   computer sides mostly stand still. The AI itself is not the limit; the cap is. An uncommitted
+   experiment with the engine's 100s raised to 1000 (Erythea, the human passing, sides 1-2 only):
+   the computers grow to 260-490 records and take the human's capital on turns 23-31 (Warlord and
+   Lord, both seeds; Knight one seed of two); at 100 only one Lord game of six did, on turn 26.
+   Raising it is the project's decision.
 2. **Records are units.** `main.c`'s `AIRegroup` repacks a garrison four units to a record (which
    merges a computer's hero into its garrison's record). The replica's records are the original's
    units, so the placement moves each record to its quadrant tile as `FUN_10010b30` writes each
