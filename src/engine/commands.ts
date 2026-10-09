@@ -11,6 +11,7 @@ import './turn';
 import './attack';
 import './victory';
 import './save';
+import './search';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -28,6 +29,7 @@ export type Command =
   | { type: 'endTurn' }
   | { type: 'answerTreaty'; yes: boolean }
   | { type: 'answerVictory'; choice: number }          // Task 6 registers it; the union is added here
+  | { type: 'search'; armies: number[] }                           // Heroes > Search… / the "?" slot (FUN_1005447c): the selection, lead first
   | { type: 'save' };
 
 /** A notice line: a DAT index, and the name or number a `%s` in it takes. */
@@ -66,6 +68,7 @@ export type GameEvent =
   | { type: 'occupy'; city: number }
   | { type: 'pillageReport'; sack: boolean; city: number; gold: number; types: number[]; kept: number }
   | { type: 'razed'; city: number }
+  | { type: 'blessed'; site: number; count: number }              // FUN_10052900: View 1020, DAT 334 / 335 / 336 by the count
   | { type: 'saved' };
 
 export type Applied = { state: GameState; events: GameEvent[] };

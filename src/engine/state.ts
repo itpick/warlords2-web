@@ -42,6 +42,11 @@ export interface Army {
   /** The original's unit status bit 1 CLEARED (Orders > Defend, PPC FUN_1005641c); Next Group
    *  (FUN_100559ac) passes over such records. New units have the bit set (false here). */
   defending: boolean;
+  /** The temples that blessed each unit (PPC FUN_10052900: the unit status word's bits 2 / 4 / 8 /
+   *  0x10, one per temple of the first four in the site table): bit k*4 + rank for slot k (main.c
+   *  TryTempleBlessing's ext+0x3500 short). Absent = none. The computer's blessings stay in its
+   *  order word (aiRoam aiBlessedAt). */
+  blessed?: number;
 }
 
 /** sCityData (stride 0x20) + the ext city record (ext+0x24C + i*0x5C): cities first, then sites. */

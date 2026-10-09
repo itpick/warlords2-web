@@ -8,7 +8,7 @@ import { HERO, S } from '../data/units';
 import { MAP_W, T, scnMaxBonus, scnTutorial } from '../data/scenario';
 import type { GameState, Point } from './state';
 import type { MedalAward } from './commands';
-import { EMPTY, NEUTRAL, cityAt, recalcArmyStrength, removeArmy } from './armies';
+import { EMPTY, NEUTRAL, cityAt, clearBlessed, recalcArmyStrength, removeArmy } from './armies';
 import { addHistoryLine } from './history';
 import { dice } from './rng';
 import { terrainAt } from './terrain';
@@ -236,6 +236,7 @@ function heroFell(s: GameState, w: World, rec: number, x: number, y: number): vo
 /** A dead slot: type empty, and the stats that travelled with it cleared. */
 function clearSlot(a: GameState['armies'][number], k: number): void {
   a.types[k] = EMPTY; a.strength[k] = 0; a.baseMove[k] = 0; a.upkeep[k] = 0; a.xp[k] = 0; a.medals[k] = 0;
+  clearBlessed(a, k);
 }
 
 /** FUN_1003357c: +n experience, capped at 60, and only while the slot is still a hero. No level-up. */
@@ -266,6 +267,7 @@ function compact(s: GameState, b: Battle, rec: number): void {
   a.upkeep = take(a.upkeep, 0);
   a.xp = take(a.xp, 0);
   a.medals = take(a.medals, 0);
+  if (a.blessed) a.blessed = live.reduce((m, k, i) => m | (((a.blessed! >> (k * 4)) & 0xf) << (i * 4)), 0);
   recalcArmyStrength(a);
 }
 

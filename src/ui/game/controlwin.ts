@@ -7,8 +7,7 @@ import type { Port } from '../../gfx/port';
 import { rect, type Rect } from '../../gfx/bitmap';
 import { drawFloatWindow, floatFrame } from '../../gfx/chrome';
 import { drawT3DBevel, drawT3DDisabledFace } from '../../gfx/controls';
-import { terrainAt } from '../../engine/terrain';
-import { HERO } from '../../data/units';
+import { searchEnabled } from '../../engine/search';
 import { hasDestination, movableArmyRemains, pathStepsRemain } from '../../engine/stack';
 import type { Win } from '../wm';
 import type { MouseEv } from '../events';
@@ -65,9 +64,11 @@ export const BUTTON_COMMANDS: readonly ButtonAction[] = [
  *  Defend, Deselect, the centre toggle ('path') and the pad's centre need a selection; the
  *  cancel-path button ('dele') needs a selection with a destination (+0x12/+0x14 >= 0); both also
  *  light from a drag's destination while the button is held (ctl.dragDest); Diplomacy
- *  needs the Diplomacy option (gs+0x11c). The shortcut slots are not set there and keep main.c
- *  PanelButtonEnabled's rules: Search only for a selected hero standing on a ruin/temple
- *  (terrain 11), Disband etc. with a selection, the rest always. Nothing is live while the
+ *  needs the Diplomacy option (gs+0x11c). The shortcut slots follow their menu commands (MacApp
+ *  enables both from DoSetupMenus): Search by the Heroes menu's rule (engine searchEnabled: a
+ *  temple for any stack, a ruin for a hero, moves left; main.c PanelButtonEnabled's hero-only
+ *  rule left heroless stacks unable to be blessed), Disband etc. with a selection, the rest
+ *  always. Nothing is live while the
  *  controls are not (the turn banner, AI turns: measured on banner_t1_full.png / ai_t3s_full.png). */
 export function buttonEnabled(ctl: GameController, i: number): boolean {
   if (!ctl.controlsLive) return false;
@@ -85,16 +86,7 @@ export function buttonEnabled(ctl: GameController, i: number): boolean {
   }
   if (!ctl.shortcutsLive) return false;
   const command = SHORTCUT_COMMANDS[SHORTCUT_SLOTS[i - Btn.Slot0]!] ?? 0;
-  if (command === CMD_SEARCH) {
-    if (!hasSel) return false;
-    for (const sl of sel!.slots) {
-      const a = s.armies[sl.army];
-      if (!a || !sl.selected || a.types[0] !== HERO) continue;
-      for (const c of s.cities)
-        if (c.sType >= 2 && c.x === lead.x && c.y === lead.y && terrainAt(s, ctl.w, lead.x, lead.y) === 11) return true;
-    }
-    return false;
-  }
+  if (command === CMD_SEARCH) return hasSel && searchEnabled(s, ctl.w, ctl.selectedArmies());
   if ([0x0584, 0x057c, 0x057f, 0x0580, 0x0641, 0x06ab].includes(command)) return hasSel;
   return true;
 }
