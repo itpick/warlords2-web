@@ -28,11 +28,13 @@ with rate 0x10000 = 1.0 and the header sets no other scale). Output per tune:
    "controls": [[time s, part, controller, value], ...]}     (volume 7, pan 10, ... 8.8 -> float)
 
 The instruments: QuickTime's synthesizer plays these parts on the QuickTime Musical
-Instruments (Roland GS samples, not ours to ship). The tunes play on a cut-down General MIDI
-SoundFont instead (tools/soundfont.py): the presets and zones the converted notes reach,
-written to music/sf/gm.json + gm.mp3 (+ the bank's LICENSE.txt). --no-bank skips it (the
-tune JSONs need only the original's resources; the bank also needs the pinned SoundFont,
-fetched once into $WL2_SF_CACHE or ~/.cache/wl2-soundfont, ffmpeg, numpy and scipy).
+Instruments. Two banks are written to music/sf, each cut to the presets and key ranges the
+converted notes reach: qt.json + qt.wav, those instruments themselves (tools/qtinstruments.py,
+from the extension in the emulator's System Folder: $INFINITE_MAC's disk manifest and the
+chunks), and gm.json + gm.mp3 (+ LICENSE.txt), the free GeneralUser GS SoundFont
+(tools/soundfont.py), which the player falls back to. --no-bank skips both (the tune JSONs
+need only the original's resources; the banks also need the pinned SoundFont, fetched once
+into $WL2_SF_CACHE or ~/.cache/wl2-soundfont, ffmpeg, numpy, scipy and machfs).
 """
 import argparse, json, os, struct, sys
 from dotenv import load_dotenv
@@ -43,6 +45,7 @@ from tools.mac.rsrc import read_fork
 TIMESCALE = 600              # TunePlayer default units per second
 FIRST_DRUMKIT = 16385        # kFirstDrumkit: instrumentNumber >= this is a GM drum kit
 TUNE_IDS = range(1000, 1026)  # RINT0..RINT23, 1024 RSTARTUP, 1025 RANIM
+QT_GAIN = 0.4                # the QuickTime bank against GeneralUser GS: the same median RMS over the 26 tunes (offline renders)
 
 
 def _words(data: bytes) -> list:
@@ -193,6 +196,15 @@ def write_bank(songs, out_dir: str) -> None:
     soundfont.encode_mp3(stream, os.path.join(d, 'gm.mp3'))
     with open(os.path.join(cache, 'GeneralUser-GS-LICENSE.txt'), 'rb') as src, open(os.path.join(d, 'LICENSE.txt'), 'wb') as dst:
         dst.write(src.read())
+    # the QuickTime Musical Instruments (tools/qtinstruments.py), from the emulator's disk
+    from tools import qtinstruments
+    qt = qtinstruments.read_bank(qtinstruments.extract_qtmi(cache))
+    meta, pcm = qtinstruments.build_bank(qt, wanted_notes(songs))
+    meta['audio'] = 'qt.wav'
+    meta['gain'] = QT_GAIN
+    with open(os.path.join(d, 'qt.json'), 'w') as f:
+        json.dump(meta, f, separators=(',', ':'), sort_keys=True)
+    qtinstruments.write_wav(pcm, os.path.join(d, 'qt.wav'))
 
 
 def main():

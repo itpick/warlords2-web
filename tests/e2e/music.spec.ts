@@ -129,7 +129,7 @@ test('Game > Turn Music Off / On (under Sound Volumes…) stops and restarts the
   await page.evaluate(() => localStorage.removeItem('wl.music'));
 });
 
-// --- the SoundFont render, measured against the decoded notes ---
+// --- the sample-bank render (the QuickTime instruments), measured against the decoded notes ---
 
 /** `file`'s first `secs` seconds (only `parts`, if given) rendered offline on the page's
  *  player and bank: [mono samples, the player's voices]. */
@@ -161,7 +161,7 @@ async function renderTune(page: import('@playwright/test').Page, file: string, s
   return { x: new Float32Array(b.buffer, b.byteOffset, b.length / 4), voices: r.voices };
 }
 
-test('RINT0 rendered on the SoundFont: onsets on the decoded notes\' times (tempo 1.0), pitches within 25 cents', async ({ page }) => {
+test('RINT0 rendered on the sample bank: onsets on the decoded notes\' times (tempo 1.0), pitches within 25 cents', async ({ page }) => {
   test.setTimeout(120_000);
   const song = JSON.parse(readFileSync(join(process.cwd(), 'assets', 'music', '1000-rint0.json'), 'utf8')) as
     { notes: [number, number, number, number, number][] };

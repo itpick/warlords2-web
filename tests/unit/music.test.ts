@@ -241,7 +241,7 @@ describe('the music player', () => {
     const c = new MusicCtx();
     setContext(c as unknown as AudioContext);   // init's onReady
     await micro();
-    expect(fetched).toEqual(['/assets/music/1024-rstartup.json', '/assets/music/sf/gm.json', '/assets/music/sf/gm.mp3']);
+    expect(fetched).toEqual(['/assets/music/1024-rstartup.json', '/assets/music/sf/qt.json', '/assets/music/sf/gm.json']);
     expect(musicStatus()).toMatchObject({ track: 1024, playing: true, voices: 'synth' });   // no bank served
   });
 
@@ -398,6 +398,32 @@ describe('the music player', () => {
     // the envelope peaks at the velocity's gain (100 -> 40 log10 GM curve)
     const env = c.nodes.find(n => n.kind === 'gain' && n.gain.events.some(e => e.startsWith(`lin ${velocityGain(100)}@`)));
     expect(env).toBeDefined();
+  });
+
+  test('the QuickTime bank first; its samples are native: frames at the stream rate, pitched by their own rate', async () => {
+    const QT: BankMeta = {
+      ...BANK, rate: 22050, audio: 'qt.wav', gain: 0.5,
+      samples: [[100, 1000, 21000, 1], [2000, 500, 22050, 1]],
+    };
+    const tunes: Record<string, unknown> = { '/assets/music/sf/qt.json': QT, '/assets/music/sf/qt.wav': 'wav', '/assets/music/sf/gm.json': BANK };
+    for (let id = 1000; id <= 1025; id++) tunes[`/assets/music/${musicFile(id)}`] = tiny(id, musicFile(id));
+    serve(tunes);
+    const c = new MusicCtx();
+    const d = new Float32Array(20000);
+    d.set(syncBurst(2048), 4410);   // a WAV: no decoder delay
+    c.decoded = { sampleRate: 22050, length: d.length, getChannelData: () => d };
+    setContext(c as unknown as AudioContext);
+    selectMusic(MUSIC.title);
+    await micro(40);
+    expect(fetched).not.toContain('/assets/music/sf/gm.json');
+    const harp = c.started.find(n => n.kind === 'buffer')!;
+    expect(harp.playbackRate.value).toBeCloseTo(Math.pow(2, 310 / 1200) * 21000 / 22050, 12);
+    const origin = 4410 / 22050;
+    expect(harp.offset).toBeCloseTo(origin + 100 / 22050, 9);
+    expect(harp.loopStart).toBeCloseTo(origin + (100 + 200) / 22050, 9);
+    expect(harp.loopEnd).toBeCloseTo(origin + (100 + 900) / 22050, 9);
+    const env = c.nodes.find(n => n.kind === 'gain' && n.gain.events.some(e => e.startsWith(`lin ${velocityGain(100) * 0.5}@`)));
+    expect(env).toBeDefined();   // the bank's gain
   });
 
   test('on the bank, a hi-hat of an exclusive class cuts the part\'s ringing one', async () => {

@@ -11,7 +11,7 @@
     "assets:smooth": "sh tools/glyphcap/replay.sh",
     "test:tools": "uv run --with pytest --with pillow --with machfs --with python-dotenv --with numpy --with scipy pytest tools -q",
     "test:all": "npm test && npm run test:tools",
-    "assets:music": "uv run --with python-dotenv --with numpy --with scipy python tools/music.py"
+    "assets:music": "uv run --with python-dotenv --with numpy --with scipy --with machfs python tools/music.py"
   },
   "devDependencies": {
     "@playwright/test": "^1.47.0",

@@ -10,6 +10,10 @@ import {
 
 const ROOT = join(__dirname, '..', '..');
 const meta = JSON.parse(readFileSync(join(ROOT, 'assets', 'music', 'sf', 'gm.json'), 'utf8')) as BankMeta;
+const qt = JSON.parse(readFileSync(join(ROOT, 'assets', 'music', 'sf', 'qt.json'), 'utf8')) as BankMeta;
+type Song = { parts: { part: number; gm: number; drum: boolean }[]; notes: number[][] };
+const songs = Object.values(JSON.parse(readFileSync(join(ROOT, 'assets', 'manifest.json'), 'utf8')).music as Record<string, string>)
+  .map(f => JSON.parse(readFileSync(join(ROOT, 'assets', 'music', f), 'utf8')) as Song);
 
 const region = (o: Partial<Region> = {}): Region => ({
   lo: 0, hi: 127, vlo: 0, vhi: 127, s: 0, root: 60, tune: 0, scale: 100, start: 0, end: 1000, loop: [100, 900],
@@ -59,6 +63,34 @@ describe('zones and pitch', () => {
     expect(regionsFor(meta, '128:0', 36, 81).length).toBeGreaterThan(0);
     expect(regionsFor(meta, '0:999', 60, 100)).toEqual([]);
     for (const s of meta.samples) expect(s[0] + s[1]).toBeGreaterThan(0);
+  });
+});
+
+describe('the committed banks', () => {
+  test('every note of every tune has a zone in both banks (QuickTime instruments and GeneralUser GS)', () => {
+    for (const bank of [qt, meta]) {
+      let n = 0;
+      for (const song of songs) {
+        for (const [, part, pitch, vel] of song.notes) {
+          const p = song.parts.find(q => q.part === part)!;
+          expect(regionsFor(bank, presetKey(p.gm, p.drum), Math.round(pitch!), vel!).length, `${p.gm} ${pitch}`).toBeGreaterThan(0);
+          n++;
+        }
+      }
+      expect(n).toBeGreaterThan(20000);
+    }
+  });
+
+  test('the QuickTime bank: native 8-bit samples at their own rates; Harpsichord as the extension has it', () => {
+    expect(qt.audio).toBe('qt.wav');
+    expect(qt.rate).toBe(22050);
+    for (const s of qt.samples) expect(s[3]).toBe(1);
+    // ssai 7: keys 0-54 on a sample at 22050 Hz rooted at 48, looped 5506..6686 (its last frame)
+    const low = regionsFor(qt, '0:6', 48, 64)[0]!;
+    expect([low.lo, low.hi, low.root, low.loop]).toEqual([0, 54, 48, [5506, 6686]]);
+    expect(qt.samples[low.s]![2]).toBe(22050);
+    // the Standard kit's hi-hats choke each other (exclusion group 1)
+    expect([42, 44, 46].map(k => regionsFor(qt, '128:0', k, 100)[0]!.excl)).toEqual([1, 1, 1]);
   });
 });
 

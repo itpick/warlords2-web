@@ -3,13 +3,13 @@
 // effects' AudioContext.
 //
 // The original hands each part's General MIDI instrument to QuickTime's software
-// synthesizer, which plays sampled instruments from the QuickTime Musical Instruments file
-// (Roland GS sounds). Those samples are not ours to ship; the parts play on a free GS-style
-// General MIDI SoundFont instead (GeneralUser GS, cut down to what the tunes use: see
-// ./soundfont and tools/soundfont.py). The notes, timing, velocities and part volumes are
-// the original's. If the bank cannot be fetched or decoded, a small oscillator synthesizer
+// synthesizer, which plays sampled instruments from the QuickTime Musical Instruments
+// extension (Roland's GM/GS sample set). The parts play on those instruments, extracted from
+// the extension (tools/qtinstruments.py), or else on the free GeneralUser GS SoundFont
+// (tools/soundfont.py); see ./soundfont. The notes, timing, velocities and part volumes are
+// the original's. If no bank can be fetched or decoded, a small oscillator synthesizer
 // (timbreFor / drumFor below: a wave, filter and ADSR per GM family, noise percussion)
-// stands in, as the music did before the bank.
+// stands in, as the music did before the banks.
 //
 // Track choice: main.c LoadAndPlayMusic / PPC FUN_10092484 SelectMusic. The original rolls
 // the game's Random() (Dice) to pick among a state's tunes. The web engine is kept in lockstep
@@ -194,7 +194,7 @@ type Playback = {
   nextCtl: number;     // next control index
   out: GainNode;       // this playback's gain (faded on stop)
   parts: Map<number, PartOut>;
-  bank: Bank | null;   // the SoundFont bank (null: the fallback oscillator voices)
+  bank: Bank | null;   // the sample bank (null: the fallback oscillator voices)
   sources: Set<AudioScheduledSourceNode>;
   scheduled: number;   // notes scheduled so far (tests and the debug hook read it)
   done: boolean;       // a play-once tune has ended (TuneGetStatus: nothing queued)

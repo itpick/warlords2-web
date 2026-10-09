@@ -1,18 +1,18 @@
-// The General MIDI sample bank the music plays on: GeneralUser GS v2.0.3 (S. Christian
-// Collins, GeneralUser GS License v2.0, assets/music/sf/LICENSE.txt) cut down by
-// tools/soundfont.py to the presets and zones the 26 tunes use.
+// The sample banks the music plays on, as key/velocity regions: a looped or one-shot sample
+// per zone, pitched by playback rate, with the zone's volume envelope (delay, attack, hold,
+// decay, sustain, release), attenuation, pan and low-pass filter (with its modulation
+// envelope); velocity and CC7 as 40·log10 gain, CC1 as vibrato.
 //
-// The original hands each part's GM instrument to QuickTime's software synthesizer, which
-// plays the sampled QuickTime Musical Instruments (Roland GS sounds). Those are not ours to
-// ship; GeneralUser GS is a free GS-style bank of the same kind, rendered here the way a
-// SoundFont 2 synthesizer does: a looped sample per key/velocity zone, pitched by playback
-// rate, with the zone's volume envelope (delay, attack, hold, decay, sustain, release),
-// attenuation, pan and low-pass filter (with its modulation envelope). Modulators are the
-// spec's defaults only: velocity and CC7 as 40·log10 attenuation, CC1 as vibrato.
-//
-// Files: assets/music/sf/gm.json (the regions) and gm.mp3: every sample, resampled to
-// 44.1 kHz, back to back in one mono MP3 after a sync burst (MP3 decoders add their own
-// delay; findSync measures it, so loop points stay sample-exact).
+// Two banks, tried in this order (loadBank):
+//  - qt: the QuickTime Musical Instruments the original's music plays on (QuickTime's
+//    software synthesizer with Roland's GM/GS sample set), extracted by tools/qtinstruments.py
+//    from the extension in the emulator's System Folder: the 8-bit samples exactly as stored,
+//    their key ranges, loops and envelope knobs. assets/music/sf/qt.json + qt.wav.
+//  - gm: GeneralUser GS v2.0.3 (S. Christian Collins, GeneralUser GS License v2.0,
+//    assets/music/sf/LICENSE.txt), a free GS-style SoundFont cut down by tools/soundfont.py,
+//    resampled to 44.1 kHz in one MP3. assets/music/sf/gm.json + gm.mp3.
+// Each stream starts with a sync burst: MP3 decoders add their own delay, findSync measures
+// it, so loop points stay sample-exact.
 
 /** One key/velocity zone (tools/soundfont.py region()). Times in seconds, `att` and the
  *  envelope's sustain in centibels, `tune`/`scale`/`mfc` in cents. */
@@ -28,8 +28,13 @@ export type Region = {
 };
 export type BankMeta = {
   rate: number; sync: [number, number];
-  samples: [number, number, number][];   // [frame after the sync burst's start, frames at `rate`, original rate]
+  /** [frame after the sync burst's start, frames, the sample's own rate, native?]: a native
+   *  sample's frames are stored unresampled (one per stream frame, played at its own rate);
+   *  otherwise they were resampled to `rate` (`frames` counts stream frames). */
+  samples: ([number, number, number] | [number, number, number, number])[];
   presets: Record<string, Region[]>;
+  audio?: string;   // the stream's file next to the JSON (default gm.mp3)
+  gain?: number;    // the bank's level against the other (default 1)
 };
 export type Bank = { meta: BankMeta; buffer: AudioBuffer; origin: number };
 
@@ -131,14 +136,27 @@ export function envelope(r: Region, key: number, at: number, dur: number, peak: 
   return { points: pts, end: relEnd };
 }
 
-/** Fetches and decodes the bank. `decodeWith` decodes the MP3 (an OfflineAudioContext at the
- *  bank's rate when the browser has one, so frames line up without resampling). Null when
- *  any part is missing or cannot be decoded: the player then uses its oscillator voices. */
+/** The banks loadBank tries, in order. */
+export const BANKS = ['qt', 'gm'] as const;
+
+/** Fetches and decodes the first bank of BANKS that loads. The stream is decoded on an
+ *  OfflineAudioContext at the bank's rate when the browser has one, so frames line up
+ *  without resampling. Null when none loads: the player then uses its oscillator voices. */
 export async function loadBank(base: string, ctx: BaseAudioContext): Promise<Bank | null> {
+  for (const name of BANKS) {
+    const b = await loadOne(base, name, ctx);
+    if (b) return b;
+  }
+  return null;
+}
+
+async function loadOne(base: string, name: string, ctx: BaseAudioContext): Promise<Bank | null> {
   try {
-    const [mr, ar] = await Promise.all([fetch(`${base}/music/sf/gm.json`), fetch(`${base}/music/sf/gm.mp3`)]);
-    if (!mr.ok || !ar.ok) return null;
+    const mr = await fetch(`${base}/music/sf/${name}.json`);
+    if (!mr.ok) return null;
     const meta = await mr.json() as BankMeta;
+    const ar = await fetch(`${base}/music/sf/${meta.audio ?? `${name}.mp3`}`);
+    if (!ar.ok) return null;
     const bytes = await ar.arrayBuffer();
     let dec: BaseAudioContext = ctx;
     if (ctx.sampleRate !== meta.rate && typeof OfflineAudioContext === 'function') {
@@ -171,13 +189,16 @@ export type SampleVoice = { src: AudioBufferSourceNode; env: GainNode; excl: num
  *  node to drive the source's detune from (the part's vibrato). */
 export function sampleVoice(ctx: BaseAudioContext, bank: Bank, r: Region, key: number, at: number, dur: number,
   amp: number, dest: AudioNode, detune: AudioNode | null): SampleVoice {
-  const [off, frames, srate] = bank.meta.samples[r.s]!;
+  const [off, frames, srate, native] = bank.meta.samples[r.s]!;
   const t0 = bank.origin + off / bank.meta.rate;   // the sample's first frame in the buffer, seconds
+  // seconds into the buffer of the sample's frame `f` (at its own rate), and the rate factor
+  const fps = native ? bank.meta.rate : srate;
+  const at0 = (f: number) => t0 + f / fps;
   const src = ctx.createBufferSource();
   src.buffer = bank.buffer;
-  src.playbackRate.value = playbackRate(r, key);
+  src.playbackRate.value = playbackRate(r, key) * (native ? srate / bank.meta.rate : 1);
   if (detune && src.detune) detune.connect(src.detune);
-  const peak = amp * attenuationGain(r.att);
+  const peak = amp * attenuationGain(r.att) * (bank.meta.gain ?? 1);
   const env = ctx.createGain();
   const { points, end } = envelope(r, key, at, dur, peak);
   for (const [t, v, how] of points) {
@@ -212,12 +233,12 @@ export function sampleVoice(ctx: BaseAudioContext, bank: Bank, r: Region, key: n
     node = p;
   }
   node.connect(env).connect(dest);
-  const offset = t0 + r.start / srate;
-  const sampleEnd = t0 + Math.min(r.end, frames * srate / bank.meta.rate) / srate;
+  const offset = at0(r.start);
+  const sampleEnd = at0(Math.min(r.end, native ? frames : frames * srate / bank.meta.rate));
   if (r.loop) {
     src.loop = true;
-    src.loopStart = t0 + r.loop[0] / srate;
-    src.loopEnd = t0 + r.loop[1] / srate;
+    src.loopStart = at0(r.loop[0]);
+    src.loopEnd = at0(r.loop[1]);
     src.start(at, offset);
     src.stop(end + 0.01);
   } else {

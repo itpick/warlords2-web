@@ -65,7 +65,7 @@ def test_committed_music_equals_fresh_conversion():   # and the SoundFont bank (
     for fn in ours['music'].values():
         assert open(os.path.join(out, 'music', fn), 'rb').read() == \
             open(os.path.join(ROOT, 'assets', 'music', fn), 'rb').read(), fn
-    for fn in ('sf/gm.json', 'sf/LICENSE.txt'):   # gm.mp3's bytes depend on the LAME build
+    for fn in ('sf/gm.json', 'sf/LICENSE.txt', 'sf/qt.json', 'sf/qt.wav'):   # gm.mp3's bytes depend on the LAME build
         assert open(os.path.join(out, 'music', fn), 'rb').read() == \
             open(os.path.join(ROOT, 'assets', 'music', fn), 'rb').read(), fn
     title = json.load(open(os.path.join(out, 'music', ours['music']['1024'])))
