@@ -37,7 +37,7 @@ test('build item gets the white ring when clicked', async ({ page }) => {
   const pb = PNG.sync.read(before), pa = PNG.sync.read(after);
   let diff = 0;
   for (let i = 0; i < pb.width * pb.height * 4; i += 4)
-    if (Math.abs(pb.data[i] - pa.data[i]) > 30) diff++;
+    if (Math.abs(pb.data[i]! - pa.data[i]!) > 30) diff++;
   console.log('pixels changed by the click:', diff);
   // count white pixels after (the white ring arc)
   let white = 0;
