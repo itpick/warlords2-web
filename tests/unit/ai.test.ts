@@ -2141,7 +2141,7 @@ test('listing a city does not move its units', () => {
   t.armies[mine]!.x = cx + 5; t.armies[mine]!.y = cy;
   t.armies.push(
     spot(cx + 2, cy, [2]),                 // outside, even with an order at this city
-    spot(cx, cy, [2], 0),                  // a stranger stays
+    spot(cx, cy, [2], 0),                  // a stranger is disbanded (FUN_10010b30 -> FUN_1000fc38)
     spot(cx, cy, [0xff, 2]),               // an empty lead skips the filled slot
     spot(cx + 1, cy, [19]),                // Archon: flies and flag 4
     spot(cx, cy + 1, [0x1c]),              // the lower hero
@@ -2171,8 +2171,8 @@ test('listing a city does not move its units', () => {
   expect(listed.flyers).toBe(2);
   expect(listed.spec).toBe(2);
   expect(listed.heroRec).toBe(base + 4);                  // the lower index wins
-  expect(listed.disbanded).toBe(false);
-  expect(b.unitCount[ci]).toBe(8);
+  expect(listed.disbanded).toBe(true);                   // the stranger
+  expect(b.unitCount[ci]).toBe(9);                        // its unit still counts
   expect(b.cflags[ci]).toBe(0x35);                        // bit 2, the hero bit, and the spec bit
   expect(t.aiOrders[base]!.type).toBe(1);                 // outside the square: not cleared
   expect(t.aiOrders[base]!.target).toBe(ci);
@@ -2184,8 +2184,8 @@ test('listing a city does not move its units', () => {
   expect(t.aiOrders[base + 5]!.target).toBe(0);
   expect(t.aiOrders[base + 5]!.flags).toBe(7);
   expect(t.aiOrders[base + 5]!.destX).toBe(1);
-  expect(t.armies[base + 1]!.owner).toBe(0);              // the stranger is not disbanded
-  expect(t.armies[base + 1]!.types[0]).toBe(2);
+  expect(t.armies[base + 1]!.owner).toBe(0);              // the stranger is disbanded, not listed; the record stays
+  expect(t.armies[base + 1]!.types).toEqual([0xff, 0xff, 0xff, 0xff]);
   expect(t.armies[base + 2]!.types).toEqual([0xff, 2, 0xff, 0xff]);
   expect(t.armies[base + 7]!.x).toBe(cx + 1);
   expect(t.armies[base + 7]!.mp).toBe(11);
