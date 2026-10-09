@@ -43,7 +43,11 @@ export function createHero(s: GameState, w: World, p: number, name: string, fema
   const a = newArmy();
   a.x = x; a.y = y;                              // +0, +2
   a.name = name.slice(0, 15);                    // +4 (15 chars and a NUL)
-  a.sprite = female ? 0x1d : HERO;               // +0x14 (main.c remaps a female hero's sprite at draw time)
+  // +0x14: always 0x1C. PPC FUN_10033280 writes 0x1C whatever the gender (kept apart in gs+0x594
+  // per hero slot, read only by the hero dialogs), and the map draw (FUN_10004400) blits that byte
+  // as it is. Sprite 0x1D of each army sheet is the side's Standard (the banner), not a female
+  // hero: main.c's remap (from the 68k CODE_067 blink code) drew a female hero as the flag.
+  a.sprite = HERO;
   a.owner = p;                                   // +0x15
   a.types[0] = HERO;                             // +0x16
   a.baseMove[0] = typeStat(w, HERO, 3) || 14;    // +0x1A

@@ -24,7 +24,6 @@ export interface Battle {
 export const BATTLE_ATT_MAX = 8, BATTLE_DEF_MAX = 64;
 /** The leadership table at data+0xb198 (TOC-0x1270), by the best hero's strength. */
 const LEAD = [0, 0, 0, 0, 1, 1, 1, 2, 2, 3];
-const FEMALE_HERO = 0x1d;
 
 /** A unit-table stat as the signed little-endian short (main.c UnitStatLE). */
 const stat = (w: World, t: number, k: number): number => w.units[t]?.stats[k] ?? 0;
@@ -185,9 +184,11 @@ export function battleValues(s: GameState, w: World, b: Battle): void {
   for (const u of b.def) value(u, defBonus);
 }
 
-/** The type a dead unit is shown as: a female hero is sprite 0x1D. */
-export function shownType(s: GameState, u: BattleUnit): number {
-  return u.type === HERO && s.armies[u.rec]?.sprite === FEMALE_HERO ? FEMALE_HERO : u.type;
+/** The type a dead unit is shown as: its own. A female hero is the knight (0x1C) as a male one
+ *  (PPC FUN_10033280 / FUN_10004400 never use 0x1D, the side's Standard, for a hero); a record
+ *  from an older save still carrying 0x1D shows the knight too. */
+export function shownType(_s: GameState, u: BattleUnit): number {
+  return u.type;
 }
 
 /** FUN_1002d654 (main.c BattleRounds): true when the attacker won. Kills go to b.kills in order. */

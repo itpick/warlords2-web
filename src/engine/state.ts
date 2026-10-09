@@ -12,7 +12,7 @@ export type Point = { x: number; y: number };
 export interface Army {
   x: number; y: number;              // +0, +2
   name: string;                      // +4, 16 bytes
-  sprite: number;                    // +0x14 (unit table byte 0 of types[0]; 0x1D female hero)
+  sprite: number;                    // +0x14 (unit table byte 0 of types[0]; a hero is 0x1C, either gender)
   owner: number;                     // +0x15, 0..7, 0x0F neutral
   types: number[];                   // +0x16..0x19, 0xFF = empty (always length 4)
   baseMove: number[];                // +0x1A[4]

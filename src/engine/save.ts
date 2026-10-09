@@ -7,6 +7,7 @@ import type { GameState } from './state';
 import { blankAIAllyFlag, blankAIBlocks, blankAIOrig } from './ai';
 import { blankNbDist, blankNbIdx } from './aiNb';
 import { blankHistoryLines } from './history';
+import { HERO } from '../data/units';
 
 /** JSON has no typed arrays: a Uint8Array rides as `{ u8: base64 }`. */
 function encodeValue(_k: string, val: unknown): unknown {
@@ -51,6 +52,8 @@ export function decodeSave(text: string, w: World): GameState {
   if (typeof s.nbValid !== 'boolean') s.nbValid = false;
   if (!Array.isArray(s.historyLines) || s.historyLines.length !== 8) s.historyLines = blankHistoryLines();
   if (!Array.isArray(s.history)) s.history = [];
+  // saves from before the fix drew a female hero with sprite 0x1D (the side's Standard)
+  for (const a of s.armies) if (a.types[0] === HERO && a.sprite === 0x1d) a.sprite = HERO;
   s.pathCache = newPathCache();
   if (s.scenario !== w.scenario.file) throw new Error('save: different scenario');
   return s;
