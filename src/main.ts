@@ -218,10 +218,10 @@ async function boot() {
         const a = s.armies.find(x => x.owner === s.current && x.x >= 0 && (x.types[0] === 0x1c || x.types[0] === 0x1d));
         return a ? { x: a.x, y: a.y, mp: a.mp } : null;
       },
-      /** Every record on the map: owner, tile, units (the computer turns' evidence). */
+      /** Every record on the map: owner, tile, units, embarked (the computer turns' evidence). */
       get armies() {
         const s = app.game?.ctl.state;
-        return s ? s.armies.map(a => ({ owner: a.owner, x: a.x, y: a.y, units: a.types.filter(t => t !== 0xff).length })) : [];
+        return s ? s.armies.map(a => ({ owner: a.owner, x: a.x, y: a.y, units: a.types.filter(t => t !== 0xff).length, embarked: (a.status & 0x10) !== 0 })) : [];
       },
       /** The city owners (index order) and the turn. */
       get cities() { const s = app.game?.ctl.state; return s ? s.cities.slice(0, s.cityCount).map(c => c.owner) : []; },
