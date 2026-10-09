@@ -33,20 +33,44 @@ original does (the PPC / the C remake as reference).
    `selectedType` from the city's current production (main.c 25816), not the
    far right. Verify what the owner means (the four slot views' `sel` in the buy
    dialog starts at 0, leftmost).
-6. **Group select** — with a stack selected, adding more stacks to move with:
-   the original tags groups (shift-click, FUN_10055c64's group ids at unit+0x11;
-   the cursor over an own army with a selection is Select 5 either way). The web
-   has no group mechanics: `select()` replaces the selection, and shift-click
-   does the same. Port the original's group tagging (the engine already carries
-   Army.group and the tag helpers from the M2 work; the Grp button exists in the
-   info panel's art).
+6. **Group select** — resolved: the original has no multi-tile selection, and the
+   web now matches it in every case. What the original does (PPC authority):
+   - Hover: with a stack selected, an own stack at distance >= 1 is the legs (6,
+     or the boat 2 by water) unless Shift is down; with Shift (GetKeys 0x38) it
+     is Select (5) (FUN_1003b4a4, PPC_0002.c:1866-2045). The cursor is
+     recomputed every idle (FUN_10083144, PPC_0003.c:10404), so pressing or
+     releasing Shift switches it with the pointer at rest.
+   - Shift-click (cursor 5): 68k CODE_046 FUN_00000436 case 5 makes the tracker
+     with command 0x834 instead of the move tracker 0x57A (CODE_046.c:174-192);
+     its init PPC FUN_100a03b0 saves the old selection for Undo and calls
+     FUN_10021524 (PPC_0004.c:6048-6098, PPC_0001.c:17760), which REPLACES the
+     selection with the clicked tile's stack (FUN_10055c64, PPC_0002.c:13727:
+     only records on that one tile, its group tag +0x11 when nonzero, at most 8).
+     It never adds a stack on another tile; Shift-click on the selected stack
+     itself is type 0 (nothing).
+   - Grouping is per tile: a plain (legs) click walks the selection onto the
+     other stack's tile; then the stack panel's rings / check / Grp button
+     (FUN_1005d0cc / FUN_1005cffc; main.c StackPanelClick) put the records into
+     one group and the group moves as one. The web already had all of this
+     (infowin stackPanelClick, the setGroups command, Army.group).
+   Fixed in the web: a Shift-press on another own stack is the select tracker —
+   it no longer runs the selection's pending orders first, and a drag off it
+   selects instead of previewing/moving; the cursor is recomputed at the
+   release and on a 50 ms idle pass (WindowManager.idle), so it follows a new
+   selection or a finished move without pointer motion. The Shift keydown/keyup
+   switch itself was already in place (WindowManager.modifiers) and is now
+   pinned by unit tests and tests/e2e/group-select.spec.ts.
 
-## Cursor behaviour (checked, faithful — no change)
+## Cursor behaviour (checked against FUN_1003b4a4)
 
 - Hovering an own army in the FIELD with a selection shows the legs (Move 6):
-  the original's MapCursorType does the same (`!shift` → 6 by terrain). The
-  Select ring (5) appears over an own army with NO selection, over the selected
-  stack itself, and on shift-click over an own army.
+  the original's MapCursorType does the same (`!shift` → 6 by terrain); the
+  click walks the selection onto that tile, which is how stacks are joined.
+  The Select ring (5) appears over an own army with NO selection, over the
+  selected stack itself (without Shift), and over another own army while
+  Shift is held — it switches on the Shift keydown/keyup alone. With Shift
+  over the selected stack itself, or over an own army with no selection, the
+  cursor is the arrow (type 0).
 - Hovering a city 2x2 where the garrison record stands on a different tile shows
   the castle (3): the PPC's army scan matches the exact tile only
   (FUN_1003b4a4). A widening to the whole 2x2 was tried and reverted: it breaks
