@@ -84,16 +84,16 @@ export class Files {
     return t.length > 0 ? t : null;
   }
 
-  private async pickOpen(names: string[]): Promise<string | null> {
+  private async pickOpen(names: string[], times: (number | undefined)[]): Promise<string | null> {
     if (this.d.pickOpen) return this.d.pickOpen(names);
     const title = this.d.a.dat[319] ?? 'Load Game';
-    const lw = new LoadWindow(names, title);
+    const lw = new LoadWindow(names, title, times);
     return this.d.wm.run(lw, lw.closed);
   }
 
   async open(): Promise<void> {
-    const names = await this.d.store.list();
-    const chosen = await this.pickOpen(names);
+    const saves = await this.d.store.entries();
+    const chosen = await this.pickOpen(saves.map(e => e.name), saves.map(e => e.savedAt));
     if (chosen === null) return;
     await this.loadName(chosen);
   }

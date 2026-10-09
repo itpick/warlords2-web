@@ -43,9 +43,14 @@ test('speed choice: saved value, then ?speed=original, dev vs production', () =>
   // anything else is not a saved choice, so the URL still decides
   expect(speedFor(true, '?speed=original', 'nope')).toBe('original');
   expect(speedFor(true, '', '')).toBe('fast');
-  // production stays original whatever was saved or asked for
+  // production defaults to original; the player can still choose fast
   expect(speedFor(false, '', null)).toBe('original');
-  expect(speedFor(false, '?speed=fast', 'fast')).toBe('original');
+  expect(speedFor(false, '?speed=fast', 'fast')).toBe('fast');
+  // production: a saved choice or ?speed=fast turns fast mode on; the default stays original
+  expect(speedFor(false, '', 'fast')).toBe('fast');
+  expect(speedFor(false, '?speed=fast', null)).toBe('fast');
+  expect(speedFor(false, '?speed=fast', 'original')).toBe('original');
+  expect(speedFor(true, '?speed=fast', null)).toBe('fast');
   expect(speedFor(false, '?speed=original', null)).toBe('original');
 });
 

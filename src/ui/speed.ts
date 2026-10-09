@@ -1,13 +1,13 @@
-// Speed mode: development builds run fast (no waits) unless a saved choice or the URL
-// says otherwise. Production builds always keep the original's pacing. Every timed pause
-// in a screen goes through wait(), so the mode is decided in one place.
+// Speed mode: development builds run fast (no waits) by default; production builds keep the
+// original's pacing by default. Every timed pause in a screen goes through wait(), so the
+// mode is decided in one place.
 //
-// A dev control (main.ts) stores the choice in localStorage. On a fresh load, with nothing
-// saved, ?speed=original still forces the original pacing.
+// The speed control (main.ts, both builds) stores the choice in localStorage, and a saved
+// choice wins. On a fresh load with nothing saved, ?speed=original / ?speed=fast pick one.
 
 export type Speed = 'fast' | 'original';
 
-/** localStorage key for the dev speed control. Production ignores it. */
+/** localStorage key for the speed control. */
 export const SPEED_KEY = 'wl.speed';
 
 function savedChoice(saved: string | null): Speed | null {
@@ -15,13 +15,14 @@ function savedChoice(saved: string | null): Speed | null {
 }
 
 /** Decides the mode from the build kind, a saved choice, and the page's query string
- *  (all injectable for tests). A saved choice wins. With none, ?speed=original forces
- *  the original pacing in development; production is always original. */
+ *  (all injectable for tests). A saved choice wins; then ?speed=; then the build's default
+ *  (fast in development, original in production). */
 export function speedFor(dev: boolean, search: string, saved: string | null = null): Speed {
-  if (!dev) return 'original';
   const choice = savedChoice(saved);
   if (choice) return choice;
-  return new URLSearchParams(search).get('speed') === 'original' ? 'original' : 'fast';
+  const q = savedChoice(new URLSearchParams(search).get('speed'));
+  if (q) return q;
+  return dev ? 'fast' : 'original';
 }
 
 /** The page's storage. Unit tests run in Node, whose localStorage getter warns, so this
@@ -48,7 +49,7 @@ export function speed(): Speed {
   return speedFor(import.meta.env.DEV, search, stored());
 }
 
-/** Remembers a dev choice. The next speed() and wait() see it, including after reload. */
+/** Remembers the player's choice. The next speed() and wait() see it, including after reload. */
 export function setSpeed(mode: Speed): void {
   try {
     storage()?.setItem(SPEED_KEY, mode);

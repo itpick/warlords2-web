@@ -7,6 +7,7 @@ import { drawSunkenText, drawT3DButton } from '../../gfx/controls';
 import type { KeyEv, MouseEv } from '../events';
 import type { Win } from '../wm';
 import { drawMarble, placeDialog, type MarbleEdge } from './dialogs';
+import { formatSavedAt } from '../saves';
 
 const W = 334, H = 214;
 const EDGES: MarbleEdge[] = [
@@ -29,7 +30,9 @@ export class LoadWindow implements Win {
   private lastClick = -1;
   private lastClickAt = 0;
 
-  constructor(readonly names: readonly string[], private readonly title = 'Load Game') {
+  /** `times[i]` is when `names[i]` was saved (drawn at the row's right); undefined draws none. */
+  constructor(readonly names: readonly string[], private readonly title = 'Load Game',
+    readonly times: readonly (number | undefined)[] = []) {
     this.closed = new Promise(res => { this.settle = res; });
     const at = placeDialog(W, H);
     this.content = rect(at.x, at.y, at.x + W, at.y + H);
@@ -54,8 +57,23 @@ export class LoadWindow implements Win {
         p.rgbForeColor(0, 0, 0x8888); p.paintRect(row);
         p.rgbForeColor(0xffff, 0xffff, 0xffff);
       } else p.rgbForeColor(0, 0, 0);
+      const t = this.times[i];
+      const when = t === undefined ? '' : formatSavedAt(t);
+      let tx = row.right - 4;
+      if (when) {
+        p.textFont('Geneva'); p.textSize(9);
+        tx -= p.stringWidth(when);
+        p.moveTo(tx, row.top + 13);
+        p.drawString(when);
+        p.textFont('Chicago'); p.textSize(12);
+        tx -= 8;
+      }
+      // the name is clipped short of the time so a long name never runs under it
+      const saved: Rect | null = p.clip;
+      p.clip = rect(row.left, row.top, tx, row.bottom);
       p.moveTo(row.left + 4, row.top + 13);
       p.drawString(this.names[i]!);
+      p.clip = saved;
     }
     drawT3DButton(p, CANCEL, 'Cancel');
     drawT3DButton(p, OK, 'OK');

@@ -36,6 +36,8 @@ export class AskWindow implements Win {
   }
 
   frame(): Rect { return softShadowFrame(this.content); }
+  /** The Save As name field owns the keyboard, so F types an F rather than toggling full screen. */
+  takesText(): boolean { return this.field !== null; }
 
   draw(p: Port, _active = true): void {
     drawSoftShadow(p, this.content);
