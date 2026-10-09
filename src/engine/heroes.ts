@@ -131,11 +131,14 @@ function alliesTileUnits(s: GameState, x: number, y: number): { units: number; o
 }
 
 /** PPC FUN_10032a24 for a computer side, the turn-1 branch (FUN_100651cc step 1): the free hero at
- *  the capital (FUN_10033548). The paid offers of later turns use the AI's city choice
- *  (FUN_1000db10): milestone 4. No offer once dominance is set (gs+0x15e: milestone 5). */
+ *  the capital (FUN_10033548); later turns the paid offer with the AI's city choice (FUN_1000db10,
+ *  aiHeroOffer). No offer once dominance is set (gs+0x15e: milestone 5). */
 export function aiTurnOneHero(s: GameState, w: World, p: number): void {
   if (s.turn <= 1) aiGiveInitialHero(s, w, p);
+  else aiHeroOffer(s, w, p);                 // the paid offer with FUN_1000db10's city
 }
+
+import { aiHeroOffer } from './aiHeroes';
 
 /** main.c AddAlliesToStack (PPC FUN_10032e2c calls FUN_10053838 once per ally): from the hero's
  *  tile, a tile with under 8 units that is the side's or empty, else a random walk of

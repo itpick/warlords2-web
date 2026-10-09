@@ -4,9 +4,10 @@ import { pathBuildStack, moversMinMP, PMODE_GROUND } from '../../src/engine/move
 import { apply } from '../../src/engine/commands';
 import { syncAIOrders } from '../../src/engine/ai';
 import { terrainAt } from '../../src/engine/terrain';
-import { turn1, addRecord } from '../util/game';
+import { turn1, addRecord, END_TURN_T1_CALLS } from '../util/game';
 import type { GameState } from '../../src/engine/state';
 import type { World } from '../../src/data/world';
+import type { GameEvent } from '../../src/engine/commands';
 
 /** A Sirian stack of `n` Light Infantry standing on open ground next to a
  *  side-1 city at (cx, cy). Returns the state and the record indexes (the
@@ -100,14 +101,21 @@ describe('aiMoveStack (FUN_10018180 / FUN_10017cb4): the order-to-path translati
     expect(t.armies[f.recs[0]!]!.x).toBe(c.x + 2);
   });
 
-  test('a foreign army one step along the path stops the stack in front of it (result 3)', () => {
+  test('a foreign army one step along the path is fought (result 3: FUN_100180d0), with the battle engine and its event', () => {
     const { w, s } = turn1();
     const c = ownCity(s);
     const f = stackFixture(w, s, 1, c.x + 2, c.y, 9);
     addRecord(f.t, w, 0, c.x + 3, c.y, [2]);
-    const r = aiMoveStack(f.t, w, f.recs, c.x + 7, c.y, []);
-    expect(r).toBe(3);
-    expect(f.t.armies[f.recs[0]!]!.x).toBe(c.x + 2);      // stopped in front
+    const ev: GameEvent[] = [];
+    const calls = f.t.rngCalls;
+    aiMoveStack(f.t, w, f.recs, c.x + 7, c.y, ev);
+    const b = ev.find(e => e.type === 'battle');
+    expect(b).toMatchObject({ type: 'battle', at: { x: c.x + 3, y: c.y }, attSide: 1, defSide: 0, city: -1 });
+    expect(f.t.rngCalls).toBeGreaterThan(calls);         // the rounds roll
+    const won = (b as { won: boolean }).won;
+    // a win advances the survivors onto the tile (and the move goes on); a loss leaves no attacker
+    if (won) expect(f.t.armies.some(a => a.owner === 1 && a.x >= c.x + 3 && a.y === c.y)).toBe(true);
+    else expect(f.recs).toEqual([]);
   });
 
   test('a stack with no records returns 0; a bad destination returns 0', () => {
@@ -140,9 +148,9 @@ describe('aiMoveStack (FUN_10018180 / FUN_10017cb4): the order-to-path translati
     expect(f.t.rngCalls).toBe(calls);
   });
 
-  test('the human End Turn count is untouched (aiMoveStack is not called from aiTurn)', () => {
+  test('the human End Turn count is the computer turns\' ratchet', () => {
     const { w, s } = turn1();
     const r = apply(s, { type: 'endTurn' }, w);
-    expect(r.state.rngCalls - s.rngCalls).toBe(29);
+    expect(r.state.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
   });
 });

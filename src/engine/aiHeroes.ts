@@ -1,0 +1,320 @@
+// The computer's heroes (main.c AIStepHeroes and its callees, AIHeroOffer; PPC FUN_100164e4,
+// FUN_100151e8, FUN_100159c8, FUN_10015f98, FUN_10015554, FUN_10016344, FUN_10032a24 /
+// FUN_1000db10).
+import type { World } from '../data/world';
+import { MAP_H, MAP_W, T } from '../data/scenario';
+import { HERO } from '../data/units';
+import type { GameState } from './state';
+import type { GameEvent } from './commands';
+import { dice } from './rng';
+import { terrainAt } from './terrain';
+import { cityAt } from './armies';
+import { aiDist, armyHasFlightItem } from './move';
+import { createHero, heroBringsAllies, pickHeroName } from './heroes';
+import {
+  AI_CITIES, aiDropInvalidRuin, aiHeroChoose, aiHeroPickItem, aiNearestEnemy, aiRecHasFlyer, aiRecHasHero, aiRecMine,
+  aiRuinValid, aiSetOrders, aiSiteAt, aiStackAt, aiStackAtAny, aiStackLead, realCity,
+} from './ai';
+import { aiMoveStack, aiCityOwner, aiAtWar } from './aiMove';
+import { aiWinEstimate } from './aiBattle';
+import { aiGarrisonCity } from './aiExpand';
+import { aiFreeRoam, aiSearchSite } from './aiRoam';
+import { heroTrack } from './aiRecords';
+
+type HeroInfo = {
+  rec: number[]; city: number[]; ruin: number[]; flightItem: number[];
+  temple: number; templeDist: number; ruin2: number; ruinDist: number; cityT: number; cityDist: number; item: number; itemDist: number;
+};
+
+/** main.c AIHeroList (FUN_10014e44): up to six heroes, highest record first, the city / site they
+ *  stand in; heroCount. */
+function heroList(s: GameState, w: World, p: number): HeroInfo {
+  const b = s.ai[p]!;
+  const h: HeroInfo = {
+    rec: Array(6).fill(-1), city: Array(6).fill(-1), ruin: Array(6).fill(-1), flightItem: Array(6).fill(0),
+    temple: -1, templeDist: 100, ruin2: -1, ruinDist: 100, cityT: -1, cityDist: -1, item: -1, itemDist: 100,
+  };
+  b.heroCount = 0;
+  let n = 0;
+  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0 && n < 6; i--) {
+    if (!aiRecMine(s, p, i) || !aiRecHasHero(s.armies[i]!)) continue;
+    const a = s.armies[i]!;
+    h.rec[n] = i;
+    const t = terrainAt(s, w, a.x, a.y);
+    if (t === T.CITY) h.city[n] = cityAt(s, a.x, a.y);
+    else if (t === T.RUIN) h.ruin[n] = aiSiteAt(s, a.x, a.y);
+    if (armyHasFlightItem(s, i)) h.flightItem[n] = 1;
+    n++;
+    b.heroCount++;
+  }
+  return h;
+}
+
+/** main.c AIHeroSearchHere (FUN_100151e8): the hero searches the site it stands on. */
+function heroSearchHere(s: GameState, w: World, p: number, rec: number, ev: GameEvent[]): void {
+  const a = s.armies[rec]!;
+  const si = aiSiteAt(s, a.x, a.y);
+  if (si < 0 || !aiRuinValid(s, w, p, si, rec)) return;
+  const o = s.aiOrders[rec]!;
+  const st = aiStackAt(s, p, a.x, a.y, o.front, o.type, 4);
+  if (st.units === 0) return;
+  aiSetOrders(s, p, st.recs, o.type, o.target, 0);
+  aiSearchSite(s, w, p, rec, si, ev);
+}
+
+/** main.c AIHeroPickSites (FUN_100159c8): the nearest temple (within min(range, 11), quests on and
+ *  no quest: never on the web, which has no quests) and the nearest free unsearched ruin within 25
+ *  (5 when ordered; passive: 2 * turn). */
+function heroPickSites(s: GameState, w: World, p: number, idx: number, h: HeroInfo): void {
+  const b = s.ai[p]!;
+  const rec = h.rec[idx]!;
+  const range = s.aiOrders[rec]!.type === 0 ? 25 : 5;
+  let limit = range;
+  if (b.passive) { const turn = s.turn < 2 ? 1 : s.turn; limit = turn * 2; if (range < limit) limit = range; }
+  h.temple = -1; h.templeDist = 100; h.ruin2 = -1; h.ruinDist = 100;
+  const a = s.armies[rec]!;
+  for (let si = 0; si < Math.min(s.cities.length, AI_CITIES); si++) {
+    const c = s.cities[si]!;
+    if (c.sType < 2 || !aiRuinValid(s, w, p, si, rec)) continue;
+    const d = aiDist(c.x, c.y, a.x, a.y);
+    let free = true;
+    if (c.sType === 2) {
+      // a temple's quest (quests are not modelled) never applies; the hero's blessing bits are not
+      // modelled either, so the temple counts as a site to visit
+    } else {
+      for (let j = 5; j >= 0; j--)
+        if (j !== idx && h.rec[j] !== -1 && s.aiOrders[h.rec[j]!]?.type === 3 && s.aiOrders[h.rec[j]!]?.target === si) free = false;
+    }
+    if (free && d <= limit && d < h.ruinDist) { h.ruin2 = si; h.ruinDist = d; }
+  }
+}
+
+/** main.c AIHeroPickCity (FUN_10015f98): an enemy city at war for the hero's strike group (units
+ *  of base moves >= 12): estimate >= 95 (fewer than 3 units) / 75, the current target +20, the
+ *  best estimate, nearer on a tie, within 20 unless it is the current target. */
+function heroPickCity(s: GameState, w: World, p: number, idx: number, h: HeroInfo): void {
+  const b = s.ai[p]!;
+  const rec = h.rec[idx]!;
+  const o = s.aiOrders[rec]!, a = s.armies[rec]!;
+  const cur = o.type === 1 ? o.target : -1;
+  h.cityT = -1; h.cityDist = -1;
+  const st = aiStackAt(s, p, a.x, a.y, o.front, o.type, 12);
+  if (st.units === 0) return;
+  const thr = st.units < 3 ? 95 : 75;
+  let best = -1, bestEst = 0, bestD = 20;
+  for (let ci = Math.min(s.cityCount, AI_CITIES) - 1; ci >= 0; ci--) {
+    if (!realCity(s, w, ci) || (b.cflags[ci]! & 1)) continue;
+    const ow = aiCityOwner(s, ci);
+    if (ow === 0x0f || !aiAtWar(s, p, ow)) continue;
+    const c = s.cities[ci]!;
+    const d = aiDist(c.x, c.y, a.x, a.y);
+    if (!(d <= bestD || cur === ci)) continue;
+    let est = aiWinEstimate(s, w, p, st.recs, c.x, c.y);
+    if (cur === ci) est += 20;
+    if (est >= thr && (bestEst < est || (est === bestEst && d < bestD))) { best = ci; bestEst = est; bestD = d; }
+  }
+  h.cityT = best; h.cityDist = bestD;
+}
+
+/** main.c AIHeroGoSite (FUN_10015554(idx, kind, heroes, which)): the hero goes to the temple / ruin
+ *  / item with one flyer, or alone when no enemy is near; true on arrival. */
+function heroGoSite(s: GameState, w: World, p: number, idx: number, kind: number, h: HeroInfo, temple: boolean, ev: GameEvent[]): boolean {
+  const b = s.ai[p]!;
+  const rec = h.rec[idx]!;
+  let target: number, tx: number, ty: number;
+  if (kind === 3 || kind === 0) {
+    target = temple ? h.temple : h.ruin2;
+    if (target < 0) return false;
+    tx = s.cities[target]!.x; ty = s.cities[target]!.y;
+  } else {
+    const it = s.items[h.item];
+    if (!it) return false;
+    target = h.item + 1000;
+    tx = it.x; ty = it.y;
+  }
+  const a = s.armies[rec]!, o = s.aiOrders[rec]!;
+  const st = aiStackAt(s, p, a.x, a.y, o.front, o.type, 12);
+  let n = st.units;
+  if (n === 0) return false;
+  let go = [...st.recs];
+  const city = h.city[idx]!;
+  if (city !== -1) {
+    const d = aiNearestEnemy(s, p, a.x, a.y);
+    let fly = -1;
+    for (let i = st.recs.length - 1; i >= 0; i--) if (st.recs[i] !== rec && aiRecHasFlyer(w, s.armies[st.recs[i]!]!)) fly = st.recs[i]!;
+    if (fly === -1) { if (d > 14) { go = [rec]; n = 1; } }
+    else { go = [rec, fly]; n = 2; }
+    if (n === b.unitCount[city] && n < 3 && d < 15) return false;
+    if (n === 3) go = [rec];
+  }
+  let r: number;
+  if (target < 1000) {
+    aiSetOrders(s, p, go, 3, target, 0);
+    r = aiMoveStack(s, w, go, tx, ty, ev);
+  } else {
+    aiSetOrders(s, p, go, 4, 0, 0);
+    for (const g of go) { s.aiOrders[g]!.destX = tx; s.aiOrders[g]!.destY = ty; }
+    r = aiMoveStack(s, w, go, tx, ty, ev);
+  }
+  return r === 4;
+}
+
+/** main.c AIHeroGoCity (FUN_10016344): the hero's strike group attacks the chosen city (a city's
+ *  whole garrison only with no enemy unit within 10, 15 from turn 6). */
+function heroGoCity(s: GameState, w: World, p: number, idx: number, h: HeroInfo, ev: GameEvent[]): void {
+  const b = s.ai[p]!;
+  const rec = h.rec[idx]!, city = h.city[idx]!;
+  const a = s.armies[rec]!, o = s.aiOrders[rec]!;
+  const st = aiStackAt(s, p, a.x, a.y, o.front, o.type, 12);
+  if (st.units === 0 || h.cityT < 0) return;
+  if (city !== -1 && st.units === b.unitCount[city]) {
+    const d = aiNearestEnemy(s, p, a.x, a.y);
+    const turn = s.turn < 2 ? 1 : s.turn;
+    if (d < (turn < 6 ? 10 : 15)) return;
+  }
+  aiSetOrders(s, p, st.recs, 1, h.cityT, 0);
+  const L = aiStackLead(s, p, st.recs);
+  aiMoveStack(s, w, st.recs, s.aiOrders[L]!.destX, s.aiOrders[L]!.destY, ev);
+}
+
+/** The tracked hero's record now (main.c sHeroTrackRec), -1 when it is gone. */
+function tracked(s: GameState, p: number): number {
+  const a = heroTrack.army;
+  if (!a) return -1;
+  const r = s.armies.indexOf(a);
+  if (r < 0 || r >= 100 || !aiRecMine(s, p, r) || !aiRecHasHero(a)) return -1;
+  return r;
+}
+
+/** main.c AIStepHeroes (PPC FUN_100164e4, step 1): each hero (the last six, from the highest
+ *  record) searches the site it stands on, garrisons its city, keeps going for its ordered ruin
+ *  (an invalid one clears the ruin orders on its tile), then with MP >= 4 picks a temple / item /
+ *  ruin / city - up to twice, a second pass only after arriving at a temple, item or ruin. A pass
+ *  that finds nothing after an item / ruin / city pass releases a lone hero on a hidden map before
+ *  turn 10. (Quests are not modelled: no quest city, no quest stack.) */
+export function aiStepHeroes(s: GameState, w: World, p: number, ev: GameEvent[]): void {
+  const b = s.ai[p]!;
+  b.questCity = -1;
+  const h = heroList(s, w, p);
+  for (let i = 5; i >= 0; i--) {
+    let rec = h.rec[i]!;
+    if (rec < 0 || rec >= Math.min(s.armies.length, 100) || !aiRecMine(s, p, rec) || !aiRecHasHero(s.armies[rec]!)) continue;
+    heroTrack.army = s.armies[rec]!;
+    heroSearchHere(s, w, p, rec, ev);
+    rec = tracked(s, p);
+    if (rec < 0) continue;
+    h.rec[i] = rec;
+    if (h.city[i]! >= 0) {
+      aiGarrisonCity(s, w, p, h.city[i]!, true, ev);
+      rec = tracked(s, p);
+      if (rec < 0) continue;
+      h.rec[i] = rec;
+    }
+    if (s.aiOrders[rec]!.type === 3) {
+      if (!aiRuinValid(s, w, p, s.aiOrders[rec]!.target, rec)) aiDropInvalidRuin(s, w, p, rec);
+      else {
+        h.ruin2 = s.aiOrders[rec]!.target;
+        heroGoSite(s, w, p, i, 3, h, false, ev);
+        rec = tracked(s, p);
+        if (rec < 0) continue;
+        h.rec[i] = rec;
+      }
+    }
+    if ((s.armies[rec]!.mp & 0xff) >= 4) {
+      let iter = 0, acted = false, r: boolean;
+      do {
+        iter++;
+        heroPickSites(s, w, p, i, h);
+        const pi = aiHeroPickItem(s, w, p, h.rec, i);
+        h.item = pi.item; if (pi.dist !== null) h.itemDist = pi.dist; else h.itemDist = 100;
+        heroPickCity(s, w, p, i, h);
+        const choice = aiHeroChoose(s, p, h.city[i]!, {
+          temple: h.temple, templeDist: h.templeDist, ruin: h.ruin2, ruinDist: h.ruinDist,
+          city: h.cityT, cityDist: h.cityDist, item: h.item, itemDist: h.itemDist,
+        });
+        switch (choice) {
+          case 1: r = heroGoSite(s, w, p, i, 0, h, true, ev); break;
+          case 2: case 3: r = heroGoSite(s, w, p, i, choice, h, false, ev); acted = true; break;
+          case 4: heroGoCity(s, w, p, i, h, ev); r = false; acted = true; break;
+          default: {
+            const a = s.armies[rec];
+            const turn = s.turn < 2 ? 1 : s.turn;
+            if (a && acted && s.options.hiddenMap && turn < 10 && aiStackAtAny(s, p, a.x, a.y, 8).units === 1)
+              aiFreeRoam(s, w, p, rec, -1, ev);
+            r = false;
+          }
+        }
+        rec = tracked(s, p);
+        if (rec < 0) r = false;
+        else h.rec[i] = rec;
+      } while (r && iter < 2 && (s.armies[rec]!.mp & 0xff) >= 4);
+    }
+  }
+  heroTrack.army = null;
+}
+
+/** main.c HeroPlaceOnCity (FUN_1004a350(city, 1)): the first of the city's four tiles with fewer
+ *  than 8 units of anyone; all full: up to 20 tries of city + Dice(1,3,-2) on each axis until a
+ *  tile without an army (the last try kept). */
+function heroPlaceOnCity(s: GameState, ci: number): { x: number; y: number } {
+  const c = s.cities[ci]!;
+  const dx = [0, 1, 0, 1], dy = [0, 0, 1, 1];
+  for (let t = 0; t < 4; t++) {
+    const x = c.x + dx[t]!, y = c.y + dy[t]!;
+    let units = 0;
+    for (const a of s.armies.slice(0, 100)) if (a.x === x && a.y === y) units += a.types.filter(u => u !== 0xff).length;
+    if (units < 8) return { x, y };
+  }
+  let x = c.x, y = c.y;
+  for (let tries = 0; tries < 20; tries++) {
+    x = c.x + dice(s, 1, 3, -2); y = c.y + dice(s, 1, 3, -2);
+    if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue;
+    if ((s.tileFlags[y * MAP_W + x]! & 0x10) === 0) break;
+  }
+  return { x, y };
+}
+
+/** main.c AIHeroOffer (PPC FUN_10032a24 for a computer side) after turn 1: the caps (40 hero units
+ *  in all; 5 per side, 6 with 40 cities), the cost Dice(1,400,300) (Dice(1,600,1000) with a hero),
+ *  the gold, Dice(1,30,0) <= 6, the Dice(1,cities)-th own city, which FUN_1000db10 replaces by the
+ *  best-rolled city of role 7 (1d100+100), 2 (1d100+50) or 3 (1d100); the hero placed in it
+ *  (FUN_1004a350), named (FUN_1003302c), paid, and its allies (FUN_10032e2c). */
+export function aiHeroOffer(s: GameState, w: World, p: number): void {
+  const cc = Math.min(s.cityCount, 139);
+  let cnt = 0, totalH = 0, myH = 0;
+  for (let ci = 0; ci < cc; ci++) if (s.cities[ci]!.sType < 2 && s.cities[ci]!.owner === p) cnt++;
+  const cap = cnt >= 40 ? 6 : 5;
+  for (let r = Math.min(s.armies.length, 100) - 1; r >= 0; r--)
+    for (const t of s.armies[r]!.types) if (t === HERO) { totalH++; if (s.armies[r]!.owner === p) myH++; }
+  if (totalH >= 40 || myH >= cap) return;
+  const cost = myH ? dice(s, 1, 600, 1000) : dice(s, 1, 400, 300);
+  if (s.players[p]!.gold < cost) return;
+  if (dice(s, 1, 30, 0) > 6) return;
+  const kth = dice(s, 1, cnt, 0);
+  let pick = -1, n = 1;
+  for (let ci = 0; ci < cc; ci++) {
+    if (s.cities[ci]!.sType >= 2 || s.cities[ci]!.owner !== p) continue;
+    pick = ci;
+    if (n++ === kth) break;
+  }
+  if (pick === -1) return;
+  const b = s.ai[p];
+  let best = 0;
+  for (let ci = Math.min(s.cityCount, AI_CITIES) - 1; ci >= 0; ci--) {
+    if (s.cities[ci]!.sType >= 2 || aiCityOwner(s, ci) !== p) continue;
+    let v = 0;
+    switch (b?.role[ci]) {
+      case 7: v = dice(s, 1, 100, 100); break;
+      case 2: v = dice(s, 1, 100, 50); break;
+      case 3: v = dice(s, 1, 100, 0); break;
+    }
+    if (best < v) { pick = ci; best = v; }
+  }
+  const at = heroPlaceOnCity(s, pick);
+  if (s.armies.length >= 100) return;
+  const { name, female } = pickHeroName(s, w, p);
+  const army = createHero(s, w, p, name, female, at.x, at.y);
+  s.armies[army]!.originOwner = p;
+  s.players[p]!.gold -= cost;
+  heroBringsAllies(s, w, army);
+}

@@ -197,6 +197,9 @@ export interface GameState extends RngState {
   nbIdx: number[];
   nbDist: number[];
   nbValid: boolean;
+  /** main.c sAIExpandLastTarget / sAIExpandLastCity (FUN_10018800's statics): the last expansion
+   *  target and the city it went from, shared by every computer side; unset = -1 / -1. */
+  aiExpandLast?: { target: number; city: number };
   /** The game has stopped: 'noHuman' when the last human side fell (the original lets the
    *  computer sides play on: milestone 4). */
   over: 'noHuman' | null;

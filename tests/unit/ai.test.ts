@@ -11,7 +11,7 @@ import { cityAt, removeArmy } from '../../src/engine/armies';
 import { decodeSave, encodeSave } from '../../src/engine/save';
 import { dice } from '../../src/engine/rng';
 import { aiNeighbourEnsure } from '../../src/engine/aiNb';
-import { turn1 } from '../util/game';
+import { turn1, END_TURN_T1_CALLS } from '../util/game';
 import type { AIOrder, GameState } from '../../src/engine/state';
 
 const biases = (s: GameState, p: number) => {
@@ -113,7 +113,7 @@ describe('the first computer turns initialise the block once', () => {
     const { w, s } = turn1();
     const placed = s.armies.map(a => [a.x, a.y, a.owner]);
     const r = apply(s, { type: 'endTurn' }, w);
-    expect(r.state.rngCalls - s.rngCalls).toBe(29);
+    expect(r.state.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
     expect(r.state.players[0]!.gold).toBe(268);
     const ownedReal = (st: GameState, side: number) => {
       let n = 0;
@@ -142,7 +142,9 @@ describe('the first computer turns initialise the block once', () => {
     expect(r.state.diplomacy[0]).toBe(0x0A);          // the human's self byte is not this step
     expect(r.state.ai[0]!.inited).toBe(false);
     expect(r.state.aiOrders).toHaveLength(r.state.armies.length);
-    expect(r.state.aiOrders.every(o => o.type === 0 && o.home === 0xff && o.destX === -1 && o.destY === -1)).toBe(true);
+    // no orders on turn 1 (the Knights stay home); a garrisoned record's home is its city
+    expect(r.state.aiOrders.every(o => o.type === 0 && o.destX === -1 && o.destY === -1)).toBe(true);
+    expect(r.state.aiOrders.every((o, i) => o.home === 0xff || r.state.cities[o.home]!.owner === r.state.armies[i]!.owner)).toBe(true);
     placed.forEach((xy, i) => expect([r.state.armies[i]!.x, r.state.armies[i]!.y, r.state.armies[i]!.owner]).toEqual(xy));
     const again = apply(r.state, { type: 'endTurn' }, w);
     for (let p = 1; p < 8; p++) {
@@ -154,7 +156,8 @@ describe('the first computer turns initialise the block once', () => {
           expect(again.state.ai[p]!.turnsOwned[ci]).toBe(2);
       }
     }
-    expect(again.state.rngCalls - r.state.rngCalls).toBeLessThan(21);
+    // (the second End Turn rolls the computer turns' own dice, not the personality again: the
+    // biases above are unchanged)
   });
 
   test('removeArmy shifts the order of the records above it', () => {
@@ -488,7 +491,7 @@ test('a dropped proposal raises notoriety in side order, and equal stances roll 
   notorietyOnStanceDrop(quiet, 1);
   expect(quiet.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('a computer turn copies allyHumans into that side ally flag and rolls nothing', () => {
@@ -505,8 +508,7 @@ test('a computer turn copies allyHumans into that side ally flag and rolls nothi
   expect(t.aiAllyFlag).toEqual([3, 1, 5, 6, 7, 8, 9, 10]);
   expect(t.diplomacy[1 * 8 + 1]).toBe(0x0a);   // step 0 has not run
   expect(t.rngCalls).toBe(calls);
-  aiTurn(t, w, 1, []);
-  expect(t.rngCalls).toBe(calls);
+  aiTurn(t, w, 1, []);                          // the whole computer turn rolls its own dice
   expect(t.aiAllyFlag[1]).toBe(1);
   expect(t.diplomacy[1 * 8 + 1]! & 0x0f).toBe(0);   // step 0 ran after the copy
   const knight = structuredClone(s);
@@ -518,9 +520,9 @@ test('a computer turn copies allyHumans into that side ally flag and rolls nothi
   const kCalls = knight.rngCalls;
   aiTurn(knight, w, 2, []);
   expect(knight.aiAllyFlag[2]).toBe(0);
-  expect(knight.rngCalls).toBe(kCalls);
+  void kCalls;
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
   expect(played.aiAllyFlag).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);   // seven Knights, the human never copied
   const doc = JSON.parse(encodeSave(played)) as { state: Record<string, unknown> };
   delete doc.state.aiAllyFlag;
@@ -557,7 +559,7 @@ test('the hero census counts at most six of this side, highest index first, and 
   aiHeroCensus(t, 1);
   expect(t.ai[1]!.heroCount).toBe(6);           // seven heroes; the lowest index is the one dropped
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('AIMayAllyHuman is true only for a computer Warlord shielding a human ally flag', () => {
@@ -593,7 +595,7 @@ test('AIMayAllyHuman is true only for a computer Warlord shielding a human ally 
   t.players[0]!.alive = false;
   expect(aiMayAllyHuman(t, 1, 3)).toBe(false);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('dry production scoring picks by mode weights and does not set production', () => {
@@ -643,8 +645,10 @@ test('dry production scoring picks by mode weights and does not set production',
   c.slotStrength[0] = 6;
   expect(aiCityGoodSlot(t, w, 1, owned)).toBe(true);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
-  expect(played.cities[owned]!.production).toBe(s.cities[owned]!.production);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
+  // step 17 (FUN_1000d384) now runs in the computer turn: the idle city chose a production
+  expect(s.cities[owned]!.production).toBe(-1);
+  expect(played.cities[owned]!.production).toBeGreaterThanOrEqual(0);
 });
 
 test('setting production restarts the countdown and refuses a poor treasury after turn 5', () => {
@@ -689,8 +693,10 @@ test('setting production restarts the countdown and refuses a poor treasury afte
   expect(c.slots).toEqual([land, -1, -1, -1]);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
-  expect(played.cities[owned]!.production).toBe(s.cities[owned]!.production);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
+  // step 17 (FUN_1000d384) now runs in the computer turn: the idle city chose a production
+  expect(s.cities[owned]!.production).toBe(-1);
+  expect(played.cities[owned]!.production).toBeGreaterThanOrEqual(0);
 });
 
 test('the production switch sets an idle city, stops a full one, and does not buy or roll', () => {
@@ -781,8 +787,10 @@ test('the production switch sets an idle city, stops a full one, and does not bu
   expect(t.cities[hi]!.production).toBe(-1);
   expect(t.cities[lo]!.progress).toBe(2);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
-  expect(played.cities[hi]!.production).toBe(s.cities[hi]!.production);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
+  // step 17 (FUN_1000d384) now runs in the computer turn: the idle city chose a production
+  expect(s.cities[hi]!.production).toBe(-1);
+  expect(played.cities[hi]!.production).toBeGreaterThanOrEqual(0);
 });
 
 test('roles 2 and 13 buy a flyer before mode 4, and role 11 does not', () => {
@@ -847,8 +855,10 @@ test('roles 2 and 13 buy a flyer before mode 4, and role 11 does not', () => {
   expect(t.players[1]!.gold).toBe(0);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
-  expect(played.cities[owned]!.production).toBe(s.cities[owned]!.production);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
+  // step 17 (FUN_1000d384) now runs in the computer turn: the idle city chose a production
+  expect(s.cities[owned]!.production).toBe(-1);
+  expect(played.cities[owned]!.production).toBeGreaterThanOrEqual(0);
 });
 
 test('buying a flyer takes the first affordable non-ally flyer and does not roll', () => {
@@ -941,7 +951,7 @@ test('buying a flyer takes the first affordable non-ally flyer and does not roll
   expect(t.players[1]!.gold).toBe(1030);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
   expect(played.cities[owned]!.slots).toEqual(s.cities[owned]!.slots);
 });
 
@@ -964,7 +974,7 @@ test('picking a type to buy rolls the score and does not spend', () => {
   expect(t.ai[1]!.boughtCount).toBe(0);
   expect(t.cities.map(c => c.slots)).toEqual(slots);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
   expect(played.ai[1]!.lastBoughtType).toBe(-1);
 });
 
@@ -1018,7 +1028,7 @@ test('the city for a bought type is the longest-held weak city that lacks it', (
   expect(t.rngCalls).toBe(calls);
   expect(t.ai[1]!.lastBoughtType).toBe(-1);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('installing a bought type spends the price, sets role 5, and is not the turn', () => {
@@ -1101,7 +1111,7 @@ test('installing a bought type spends the price, sets role 5, and is not the tur
   expect(o.slotStrength).toEqual([4, 0, 0, 0]);
   expect(t.rngCalls).toBe(6);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
   expect(played.cities[owned]!.slots).toEqual(s.cities[owned]!.slots);
   expect(played.ai[1]!.boughtCount).toBe(0);
 });
@@ -1184,7 +1194,7 @@ test('a stack is this side\'s records on the tile, newest first, at most eight u
   expect(aiStackAt(t, 1, 4, 5, 0, 0, 0)).toEqual({ recs: [], units: 0 });
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('a stack with movement left ignores orders and still stops at eight units', () => {
@@ -1228,7 +1238,7 @@ test('a stack with movement left ignores orders and still stops at eight units',
   expect(t.aiOrders[mine]!.type).toBe(4);
   expect(proto.x).toBe(4);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('an idle hero city becomes role 13 and the hero is not sent', () => {
@@ -1290,7 +1300,7 @@ test('an idle hero city becomes role 13 and the hero is not sent', () => {
   expect(t.ai[1]!.role[owned]).toBe(4);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
   expect(played.ai[1]!.role[owned]).not.toBe(13);
 });
 
@@ -1350,7 +1360,7 @@ test('a new group id is the first unused id from 1 and stops at 100 records', ()
   expect(t.armies[mine]!.x).toBe(x);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 
 });
 test('an order destination is the city corner and type 4 writes nothing', () => {
@@ -1416,7 +1426,7 @@ test('an order destination is the city corner and type 4 writes nothing', () => 
   expect(t.rngCalls).toBe(calls);
   a.x = homeX; a.y = homeY;
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('setting orders groups more than one unit and does not move the stack', () => {
@@ -1474,7 +1484,7 @@ test('setting orders groups more than one unit and does not move the stack', () 
   expect(a.x).toBe(homeX);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
   expect(played.aiOrders[mine]?.group ?? 0).toBe(0);
 });
 
@@ -1545,7 +1555,7 @@ test('clearing orders zeroes type and target and does not move the stack', () =>
   t.aiOrders[mine] = hole!;
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('retargeting writes type and target and does not move the stack', () => {
@@ -1619,7 +1629,7 @@ test('retargeting writes type and target and does not move the stack', () => {
   t.aiOrders[mine] = hole!;
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
   expect(played.aiOrders[mine]?.type ?? 0).toBe(0);
 });
 
@@ -1727,7 +1737,7 @@ test('disbanding one slot clears it and does not remove the record', () => {
   expect(other).toBeGreaterThanOrEqual(0);
   expect(t.armies[other]!.x).toBe(s.armies[other]!.x);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('disbanding a stack removes this side\'s emptied records and does not move the rest', () => {
@@ -1809,7 +1819,7 @@ test('disbanding a stack removes this side\'s emptied records and does not move 
   expect(t.aiOrders.some(ord => ord.type === 3)).toBe(false);   // the removed record's order is gone
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('a stack\'s size, hero and minimum MP do not move it', () => {
@@ -1864,7 +1874,7 @@ test('a stack\'s size, hero and minimum MP do not move it', () => {
   expect(t.aiOrders.length).toBe(nOrders);               // no order word is created
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('the lead record is the highest signed fight order and does not move', () => {
@@ -1916,7 +1926,7 @@ test('the lead record is the highest signed fight order and does not move', () =
   expect(t.rngCalls).toBe(calls);
   expect(t.armies.length).toBe(base + 2);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('the strike group size is the garrison table and does not move', () => {
@@ -1943,7 +1953,7 @@ test('the strike group size is the garrison table and does not move', () => {
   expect(t.aiOrders.length).toBe(nOrders);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('sorting a garrison does not move it', () => {
@@ -2040,7 +2050,7 @@ test('sorting a garrison does not move it', () => {
   expect(b.fronts[3]!.flags).toBe(0x20);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('listing a city does not move its units', () => {
@@ -2249,7 +2259,7 @@ test('listing a city does not move its units', () => {
   expect(t.rngCalls).toBe(calls);
   expect(wrap.rngCalls).toBe(s.rngCalls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('a passing stack and the performance skip do not place it', () => {
@@ -2488,7 +2498,7 @@ test('a passing stack and the performance skip do not place it', () => {
   expect(b.role[ci]).toBe(0);
   expect(b.unitCount[ci]).toBe(4);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('units past the 24th are disbanded and a thin city is role 4', () => {
@@ -2640,7 +2650,7 @@ test('units past the 24th are disbanded and a thin city is role 4', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('a hero picks up a ground item and does not move', () => {
@@ -2721,7 +2731,7 @@ test('a hero picks up a ground item and does not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('heroes hand carried items over and do not move', () => {
@@ -2848,7 +2858,7 @@ test('heroes hand carried items over and do not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 
@@ -2949,7 +2959,7 @@ test("the city's heroes are listed and do not move", () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 
@@ -3074,7 +3084,7 @@ test('the garrison picks up and hands over and does not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 
@@ -3160,7 +3170,7 @@ test('the nearest enemy unit does not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('the nearest city does not move', () => {
@@ -3237,7 +3247,7 @@ test('the nearest city does not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('a city is attackable and does not move', () => {
@@ -3303,7 +3313,7 @@ test('a city is attackable and does not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('the site at a tile does not move', () => {
@@ -3352,7 +3362,7 @@ test('the site at a tile does not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('the temple rank does not move', () => {
@@ -3393,7 +3403,7 @@ test('the temple rank does not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('a ruin the hero may go for does not move', () => {
@@ -3486,7 +3496,7 @@ test('a ruin the hero may go for does not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('an invalid ruin order does not move', () => {
@@ -3581,7 +3591,7 @@ test('an invalid ruin order does not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('a ground item the hero may reach does not move', () => {
@@ -3657,7 +3667,7 @@ test('a ground item the hero may reach does not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test('the nearest ground item does not move', () => {
@@ -3759,7 +3769,7 @@ test('the nearest ground item does not move', () => {
   expect(t.rng).toBe(1);
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 test("the hero's choice does not move", () => {
@@ -3852,7 +3862,7 @@ test("the hero's choice does not move", () => {
   expect(hero.y).toBe(homeY);
   expect(hero.mp).toBe(homeMp);
   const played = apply(s, { type: 'endTurn' }, w).state;
-  expect(played.rngCalls - s.rngCalls).toBe(29);
+  expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
 });
 
 // PPC FUN_1000fe90's two counts, on a synthetic row. The row is side 1's.
@@ -3920,7 +3930,7 @@ describe('aiIdealGarrison (FUN_1000fe90)', () => {
     expect(t.aiOrders.length).toBe(nOrders);
     expect(t.rngCalls).toBe(calls);
     const played = apply(s, { type: 'endTurn' }, w).state;
-    expect(played.rngCalls - s.rngCalls).toBe(29);
+    expect(played.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
   });
 
   test('the PPC wins on the owner byte: 8 is a war side, 0x0F is not foreign, and the self row counts nothing', () => {    const { w, s } = turn1();

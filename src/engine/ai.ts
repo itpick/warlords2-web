@@ -206,7 +206,7 @@ export function aiTypeFlag(w: World, t: number, k: number): number {
  *  (FUN_1000c7b4, the dispatcher's step-0 call). The self diplomacy byte loses
  *  bits 0-3. Own cities (sType < 2, terrain 10) rewrite roles 13 and 11, then
  *  the quick-start hidden-map roles, and clear cflags bit 2. No dice. */
-function realCity(s: GameState, w: World, ci: number): boolean {
+export function realCity(s: GameState, w: World, ci: number): boolean {
   const c = s.cities[ci];
   return ci >= 0 && ci < s.cityCount && !!c && c.sType < 2 && terrainAt(s, w, c.x, c.y) === 10;
 }
@@ -758,20 +758,20 @@ export function aiStepBuyProduction(s: GameState, w: World, p: number): void {
 }
 
 
-function aiRecMine(s: GameState, p: number, i: number): boolean {
+export function aiRecMine(s: GameState, p: number, i: number): boolean {
   const a = s.armies[i];
   if (!a) return false;
   return a.owner === p && (a.types[0] ?? 0xff) !== 0xff && a.x >= 0;
 }
 
-function aiRecUnits(a: { types: number[] }): number {
+export function aiRecUnits(a: { types: number[] }): number {
   let n = 0;
   for (let k = 0; k < 4; k++) if ((a.types[k] ?? 0xff) !== 0xff) n++;
   return n;
 }
 
 /** The record's base moves: the minimum filled slot, low byte. None is 0. */
-function aiRecMaxMoves(a: { types: number[]; baseMove: number[] }): number {
+export function aiRecMaxMoves(a: { types: number[]; baseMove: number[] }): number {
   let m = 127;
   for (let k = 0; k < 4; k++) {
     if ((a.types[k] ?? 0xff) === 0xff) continue;
@@ -831,13 +831,13 @@ export function aiStackAtAny(s: GameState, p: number, x: number, y: number, minM
   return { recs, units };
 }
 
-function aiRecHasHero(a: { types: number[] }): boolean {
+export function aiRecHasHero(a: { types: number[] }): boolean {
   for (let k = 0; k < 4; k++) if ((a.types[k] ?? 0xff) === 0x1c) return true;
   return false;
 }
 
 /** A filled slot whose AITypeFlag 0 (flies) is non-zero. */
-function aiRecHasFlyer(w: World, a: { types: number[] }): boolean {
+export function aiRecHasFlyer(w: World, a: { types: number[] }): boolean {
   for (let k = 0; k < 4; k++) {
     const t = a.types[k] ?? 0xff;
     if (t !== 0xff && aiTypeFlag(w, t, 0) !== 0) return true;
@@ -1342,7 +1342,7 @@ export function aiGarrisonList(
 /** main.c AITileHasUnits. Any record below index 100, of any owner,
  *  whose lead slot is not 0xFF and whose x, y are this tile. A lead of
  *  0xFF does not count, and index 100 does not count. Writes nothing. */
-function aiTileHasUnits(s: GameState, x: number, y: number): boolean {
+export function aiTileHasUnits(s: GameState, x: number, y: number): boolean {
   const n = Math.min(s.armies.length, 100);
   for (let i = 0; i < n; i++) {
     const a = s.armies[i];
@@ -1606,7 +1606,7 @@ export function aiGarrisonItems(
 /** main.c AIExploredNear (FUN_1001f174). Hidden Map off does not read
  *  the fog. Otherwise some tile of the 3x3, inside the map, is explored
  *  for this side. */
-function aiExploredNear(s: GameState, p: number, x: number, y: number): boolean {
+export function aiExploredNear(s: GameState, p: number, x: number, y: number): boolean {
   if (!s.options.hiddenMap) return true;
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
@@ -2052,19 +2052,147 @@ export function aiGarrison(s: GameState, w: World, p: number, ci: number): void 
   void kept;
 }
 
-/** The computer turn so far (main.c ExecuteAITurn's prelude only). */
+/** main.c AIStepHiddenRoles (PPC FUN_10020ec4, step 12, hidden map): cities with a seen 4x4
+ *  surround count as explored (FUN_1001f958); an interior city (role 2) with an explored neutral
+ *  neighbour expands again (role 3). */
+export function aiStepHiddenRoles(s: GameState, w: World, p: number): void {
+  if (!s.options.hiddenMap) return;
+  const b = s.ai[p]!;
+  const n = Math.min(s.cityCount, AI_CITIES);
+  for (let ci = n - 1; ci >= 0; ci--) {
+    if (!(b.cflags[ci]! & 1)) continue;
+    const c = s.cities[ci]!;
+    let seen = false;
+    for (let dx = -1; dx <= 2; dx++) for (let dy = -1; dy <= 2; dy++) if (fogBit(s.fogExplored, p, c.x + dx, c.y + dy)) seen = true;
+    if (seen) b.cflags[ci] = b.cflags[ci]! & ~1;
+  }
+  for (let ci = n - 1; ci >= 0; ci--) {
+    if (b.role[ci] !== 2) continue;
+    const nb = aiNeutralNeighbours(s, w, p, ci).idx;
+    for (let k = 5; k >= 0; k--) if (nb[k] !== 0xff && !(b.cflags[nb[k]!]! & 1)) { b.role[ci] = 3; break; }
+  }
+}
+
+/** main.c AIRolesNoNeutral (PPC FUN_1001ab94, hidden map, before production): an expanding city
+ *  (role 3) whose neutral neighbours are all unexplored becomes interior (role 2). */
+export function aiRolesNoNeutral(s: GameState, w: World, p: number): void {
+  const b = s.ai[p]!;
+  for (let ci = Math.min(s.cityCount, AI_CITIES) - 1; ci >= 0; ci--) {
+    if (!realCity(s, w, ci) || s.cities[ci]!.owner !== p || b.role[ci] !== 3) continue;
+    const nb = aiNeutralNeighbours(s, w, p, ci);
+    if (nb.found === 0) continue;
+    let any = false;
+    for (let k = 5; k >= 0; k--) {
+      const c = nb.idx[k]!;
+      if (c === 0xff) continue;
+      const o = s.cities[c]!.owner;
+      if ((o < 0 || o > 7) && !(b.cflags[c]! & 1)) any = true;
+    }
+    if (!any) b.role[ci] = 2;
+  }
+}
+
+/** main.c AIStepHeroCities (PPC FUN_10014d14, step 14): a city with a hero (cflags 0x20), not
+ *  staging, whose strike tile holds a stack with no orders: a hero with a flyer sets off at once
+ *  (AIExpedition); a hero alone asks an idle city for flyers (role 13). */
+export function aiStepHeroCitiesFull(s: GameState, w: World, p: number, ev: GameEvent[]): void {
+  const b = s.ai[p]!;
+  for (let ci = Math.min(s.cityCount, AI_CITIES) - 1; ci >= 0; ci--) {
+    if (!realCity(s, w, ci) || s.cities[ci]!.owner !== p) continue;
+    if (!(b.cflags[ci]! & 0x20) || b.role[ci] === 7) continue;
+    const c = s.cities[ci]!;
+    const st = aiStackAt(s, p, c.x + 1, c.y, 0, 0, 0);
+    if (st.units === 0) continue;
+    const r = aiExpedition(s, w, p, st.recs, ev);
+    if (r === 1 && !aiCityProducing(s, w, ci)) b.role[ci] = 13;
+  }
+}
+
+/** main.c AIStepProduction (PPC FUN_1000d384, step 17) complete: the feeders back to role 8
+ *  (FUN_1000fac4) and re-picked per active front, the hidden map's AIRolesNoNeutral, then the
+ *  per-city choice (aiStepProduction). */
+export function aiStepProductionFull(s: GameState, w: World, p: number): void {
+  const b = s.ai[p]!;
+  for (let ci = Math.min(s.cityCount, AI_CITIES) - 1; ci >= 0; ci--)
+    if (realCity(s, w, ci) && s.cities[ci]!.owner === p && b.role[ci] === 6) b.role[ci] = 8;
+  for (let f = 3; f >= 0; f--) if (b.fronts[f]!.active) aiPickFeeders(s, w, p, f);
+  if (s.options.hiddenMap) aiRolesNoNeutral(s, w, p);
+  aiStepProduction(s, w, p);
+}
+
+/** main.c ExecuteAITurn (PPC dispatcher FUN_1000c9c8 .. FUN_1000d808): the block, the orders,
+ *  the turn totals, then the twenty steps in the original's order with its progress values
+ *  (AISetProgress), and the cleanup (FUN_1000d808: the stance-drop notoriety). The turn-start hero
+ *  offer ran at the side's start of turn (processStartOfTurn, PPC FUN_100651cc step 1). Events:
+ *  aiTurn first, aiProgress per step, the moves (aiShow / aiStep), the battles, aiTurnEnd. */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
+  ev.push({ type: 'aiTurn', player: p });
   if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
   ensureAIOrig(s, w);
   syncAIOrders(s);
-  copyAIAllyFlag(s, p);            // before step 0; not a personality roll
-  aiStep0(s, w, p);
-  aiClaimOrphan(s, w, p);
-  aiHeroCensus(s, p);              // AIHeroList + questCity = -1; no search/move
-  aiStep7(s, w, p);
   const b = s.ai[p]!;
   b.incomeAt = playerIncome(s, p);     // main.c AITurnTotals
   b.upkeepAt = playerUpkeep(s, p);
-  notorietyOnStanceDrop(s, p);         // FUN_1000d808, not also the advance
-  ev.push({ type: 'aiTurn', player: p });
+  const progress = (n: number) => ev.push({ type: 'aiProgress', player: p, progress: n });
+  copyAIAllyFlag(s, p);                // sAIAllyFlag[p] = allyHumans, before step 0
+  aiStep0(s, w, p);                    // step 0 (FUN_1000c9c8)
+  progress(10);
+  aiStepDiplomacy(s, w, p);            // step 1 (FUN_1000cafc): FUN_10011804
+  syncAIOrders(s);
+  aiStepHeroes(s, w, p, ev);           //   and FUN_100164e4
+  syncAIOrders(s);
+  progress(15);
+  if (s.options.hiddenMap) aiStepRelease(s, w, p, ev);   // step 2 (FUN_1000cb54): FUN_10013774
+  syncAIOrders(s);
+  progress(20);
+  aiStepExpeditions(s, w, p, ev);      // step 3 (FUN_1000cbb8): FUN_10014214
+  syncAIOrders(s);
+  progress(25);
+  aiStepAttackGroups(s, w, p, ev);     // step 4 (FUN_1000cc08): FUN_1001d014
+  syncAIOrders(s);
+  progress(30);
+  aiStepExecute(s, w, p, ev);          // step 5 (FUN_1000cc58): FUN_10013484
+  syncAIOrders(s);
+  progress(40);
+  aiStepRedispatch(s, w, p, false, ev);   // step 6 (FUN_1000cca8): FUN_1001497c
+  syncAIOrders(s);
+  progress(45);
+  aiStep7(s, w, p);                    // step 7 (FUN_1000ccf8): FUN_1001f9e4
+  progress(50);
+  aiStepGarrisons(s, w, p, ev);        // step 8 (FUN_1000cd54): FUN_100114d4
+  syncAIOrders(s);
+  progress(55);
+  aiStepExpand(s, w, p, ev);           // step 9 (FUN_1000cda4): FUN_1001aa9c
+  syncAIOrders(s);
+  progress(60);
+  aiStepExecute(s, w, p, ev);          // step 10 (FUN_1000cdf4): FUN_10013484
+  syncAIOrders(s);
+  progress(65);
+  aiStepRaids(s, w, p, ev);            // step 11 (FUN_1000ce44): FUN_10013040
+  syncAIOrders(s);
+  aiStepHiddenRoles(s, w, p);          // step 12 (FUN_1000ce88): FUN_10020ec4
+  aiStepOpenFront(s, w, p);            // step 13 (FUN_1000ced8): FUN_1000f410
+  progress(70);
+  aiStepHeroCitiesFull(s, w, p, ev);   // step 14 (FUN_1000cf28): FUN_10014d14
+  syncAIOrders(s);
+  progress(75);
+  aiStepBuyProduction(s, w, p);        // step 15 (FUN_1000d2e8): FUN_1000d1a4
+  progress(80);
+  aiStepRedispatch(s, w, p, true, ev);    // step 16 (FUN_1000d334): FUN_10014bcc
+  syncAIOrders(s);
+  progress(85);
+  aiStepProductionFull(s, w, p);       // step 17 (FUN_1000d654): FUN_1000d384
+  progress(90);
+  aiStepVectoring(s, w, p);            // step 18 (FUN_1000d7bc): FUN_1000d6a0
+  progress(95);
+  syncAIOrders(s);                     // step 19 (FUN_1000d808)
+  notorietyOnStanceDrop(s, p);         // FUN_10027448
+  ev.push({ type: 'aiTurnEnd', player: p });
 }
+
+import { aiStepDiplomacy } from './aiDiplo';
+import { aiStepHeroes } from './aiHeroes';
+import { aiExpedition, aiStepExpeditions, aiStepRelease } from './aiRoam';
+import { aiPickFeeders, aiStepAttackGroups, aiStepOpenFront, aiStepRaids, aiStepVectoring } from './aiFront';
+import { aiStepExecute, aiStepRedispatch } from './aiExec';
+import { aiStepExpand, aiStepGarrisons } from './aiExpand';

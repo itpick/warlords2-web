@@ -575,20 +575,23 @@ export function wavefrontPath(s: GameState, w: World, m: PathMode, src: Point, d
 
 /** main.c ExecutePathSteps (FUN_10017844) for the AI caller: the budget, the
  *  stop rules and the MP deduction, without the human's Army.orders arrival
- *  write (the AI's dest is the aiOrders word; aiMoveStack clears it). Returns
- *  { steps, result, budget }: 0 on the way, 2 spent, 3 blocked by an army,
- *  5 blocked by a foreign city, 4 arrived (the lead on the target). */
+ *  write (the AI's dest is the aiOrders word; aiMoveStack clears it). After
+ *  each committed step `onStep` runs (main.c: FUN_100169c0 for every mover
+ *  of a computer player, then PathAnimateStep / AIAnimateStep). Returns
+ *  { steps, result, budget, block }: 0 on the way, 2 spent, 3 blocked by an
+ *  army, 5 blocked by a foreign city (block = that tile), 4 arrived (the lead
+ *  on the target). */
 export function executeAIPathSteps(
-  s: GameState, w: World, m: PathMode, dirs: number[], target: Point, ev: GameEvent[],
-): { steps: Point[]; result: number; budget: number } {
-  const r = executePathSteps(s, w, m, dirs);
-  if (r.steps.length > 0) ev.push({ type: 'moved', armies: [...m.movers], path: r.steps });
+  s: GameState, w: World, m: PathMode, dirs: number[], target: Point,
+  onStep?: (at: Point) => void,
+): { steps: Point[]; result: number; budget: number; block: Point | null } {
+  const r = executePathSteps(s, w, m, dirs, onStep);
   const lead = s.armies[m.movers[0]!]!;
-  if (lead.x === target.x && lead.y === target.y) return { steps: r.steps, result: 4, budget: r.budget };
-  return { steps: r.steps, result: r.result, budget: r.budget };
+  if (lead.x === target.x && lead.y === target.y) return { steps: r.steps, result: 4, budget: r.budget, block: null };
+  return { steps: r.steps, result: r.result, budget: r.budget, block: r.block };
 }
 
-function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[]): ExecResult {
+function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], onStep?: (at: Point) => void): ExecResult {
   const out: ExecResult = { steps: [], result: 0, block: null, boat: null, budget: 0 };
   if (dirs.length === 0 || m.movers.length === 0) return out;
   const lead = s.armies[m.movers[0]!]!;
@@ -639,7 +642,8 @@ function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[]): 
       x += DX[dirs[i]!]!; y += DY[dirs[i]!]!;
       moveStackTo(s, w, m, x, y);
       out.steps.push({ x, y });
-      // TODO(M3): FUN_100169c0 ground item pickup per step, computer players only
+      // FUN_100169c0 ground item pickup per step, computer players only (the AI caller's onStep)
+      if (onStep) onStep({ x, y });
     }
     for (const i of m.movers) {
       const a = s.armies[i]!;
