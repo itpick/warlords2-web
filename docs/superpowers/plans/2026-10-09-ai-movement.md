@@ -138,8 +138,9 @@ ports of `main.c` (lines ~26700-31690) not yet re-read against the PPC.
 
 ## Open questions
 
-- Where exactly does the PPC run the paid hero offer: `FUN_100651cc` step 1 (before income, as the
-  turn-1 hero) or at `ExecuteAITurn`'s start (`main.c`)? This port follows the turn-1 placement.
+- (Answered) The PPC runs the computer's hero offer in `FUN_100651cc`'s start of turn, before
+  the level-ups (`FUN_10033b4c`), income (`FUN_10064e84`) and production (`FUN_1004a854`):
+  `FUN_10032a24` then `FUN_10033548`, as this port does; `main.c` runs it inside `ExecuteAITurn`.
 - `FUN_10018180`'s result switch (jump table at 0x100184c0) is read from `main.c`'s disassembly
   note; Ghidra's listing stops at it.
 - The record cap (divergence 1).

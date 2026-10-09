@@ -278,8 +278,9 @@ function heroPlaceOnCity(s: GameState, ci: number): { x: number; y: number } {
 /** main.c AIHeroOffer (PPC FUN_10032a24 for a computer side) after turn 1: the caps (40 hero units
  *  in all; 5 per side, 6 with 40 cities), the cost Dice(1,400,300) (Dice(1,600,1000) with a hero),
  *  the gold, Dice(1,30,0) <= 6, the Dice(1,cities)-th own city, which FUN_1000db10 replaces by the
- *  best-rolled city of role 7 (1d100+100), 2 (1d100+50) or 3 (1d100); the hero placed in it
- *  (FUN_1004a350), named (FUN_1003302c), paid, and its allies (FUN_10032e2c). */
+ *  best-rolled city of role 7 (1d100+100), 2 (1d100+50) or 3 (1d100); the name (FUN_1003302c);
+ *  then FUN_10033548: the hero placed in the city (FUN_1004a350), paid, and its allies
+ *  (FUN_10032e2c). PPC FUN_100651cc runs it first in the side's start of turn, before income. */
 export function aiHeroOffer(s: GameState, w: World, p: number): void {
   const cc = Math.min(s.cityCount, 139);
   let cnt = 0, totalH = 0, myH = 0;
@@ -311,9 +312,11 @@ export function aiHeroOffer(s: GameState, w: World, p: number): void {
     }
     if (best < v) { pick = ci; best = v; }
   }
+  // FUN_10032a24 picks the name (FUN_1003302c) with the offer, as for a human; FUN_10033548 then
+  // places the hero (FUN_1004a350(city, 1)) and makes it (FUN_10033280)
+  const { name, female } = pickHeroName(s, w, p);
   const at = heroPlaceOnCity(s, pick);
   if (s.armies.length >= 100) return;
-  const { name, female } = pickHeroName(s, w, p);
   const army = createHero(s, w, p, name, female, at.x, at.y);
   s.armies[army]!.originOwner = p;
   s.players[p]!.gold -= cost;
