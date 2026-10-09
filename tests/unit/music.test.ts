@@ -1,11 +1,12 @@
 // The background music: the converted tunes (assets/music, tools/music.py), the state ->
 // track choice (main.c LoadAndPlayMusic / PPC FUN_10092484 SelectMusic) and the Web Audio
 // player's scheduling, looping, play-once, same-state and mute rules, on a fake
-// AudioContext (no real audio in Node).
+// AudioContext (no real audio in Node); the SoundFont voices on a fake decoded bank.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { reset, setContext, setMuted } from '../../src/audio';
+import { playbackRate, syncBurst, velocityGain, type BankMeta } from '../../src/audio/soundfont';
 import {
   drumFor, loops, MUSIC, MUSIC_KEY, musicFile, musicStatus, pickTrack, resetMusic, selectMusic,
   setMusicEnabled, setMusicRandom, tick, timbreFor, LOOKAHEAD_S, type Song,
@@ -28,15 +29,18 @@ class FakeParam {
 
 class FakeNode {
   gain = new FakeParam(); frequency = new FakeParam(); detune = new FakeParam(); Q = new FakeParam(); pan = new FakeParam();
+  playbackRate = new FakeParam();
   type = '';
   buffer: unknown = null;
+  loop = false; loopStart = 0; loopEnd = 0;
+  offset: number | undefined;
   onended: (() => void) | null = null;
   startAt: number | null = null;
   stopAt: number | null = null;
   constructor(public ctx: MusicCtx, public kind: string) { ctx.nodes.push(this); }
   connect(n: FakeNode) { return n; }
   disconnect() {}
-  start(t = 0) { this.startAt = t; this.ctx.started.push(this); }
+  start(t = 0, offset?: number) { this.startAt = t; this.offset = offset; this.ctx.started.push(this); }
   stop(t = 0) { this.stopAt = t; }
 }
 
@@ -53,7 +57,8 @@ class MusicCtx {
   createStereoPanner() { return new FakeNode(this, 'pan'); }
   createBufferSource() { return new FakeNode(this, 'buffer'); }
   createBuffer(_ch: number, n: number) { const d = new Float32Array(n); return { getChannelData: () => d }; }
-  decodeAudioData() { return Promise.resolve(null); }
+  decoded: unknown = null;   // what decodeAudioData yields (null: the bank fails, the synth plays)
+  decodeAudioData() { return Promise.resolve(this.decoded); }
   resume() { return Promise.resolve(); }
 }
 
@@ -66,7 +71,7 @@ function serve(songs: Record<string, unknown>): void {
     fetched.push(url);
     const body = songs[url];
     if (body === undefined) return { ok: false, status: 404 } as Response;
-    return { ok: true, status: 200, json: async () => body } as unknown as Response;
+    return { ok: true, status: 200, json: async () => body, arrayBuffer: async () => new ArrayBuffer(8) } as unknown as Response;
   }) as typeof fetch;
 }
 
@@ -88,6 +93,24 @@ function serveAllTiny(duration = 2): void {
   const m: Record<string, unknown> = {};
   for (let id = 1000; id <= 1025; id++) m[`/assets/music/${musicFile(id)}`] = tiny(id, musicFile(id), duration);
   serve(m);
+}
+
+/** A two-preset bank: a looped harpsichord zone (root 57, +10 cents) and a kit's hi-hats in
+ *  exclusive class 1, with a decoded stream whose sync burst sits 1105 frames late. */
+const BANK: BankMeta = {
+  rate: 44100, sync: [4410, 2048],
+  samples: [[4096, 2000, 22050], [8192, 1000, 44100]],
+  presets: {
+    '0:6': [{ lo: 0, hi: 127, vlo: 0, vhi: 127, s: 0, root: 57, tune: 10, scale: 100, start: 0, end: 1000, loop: [200, 900],
+      att: 0, pan: 0, fc: 20000, q: 0, env: [0, 0.01, 0, 2, 1000, 0.3], kdecay: 0, khold: 0, excl: 0 }],
+    '128:0': [{ lo: 42, hi: 46, vlo: 0, vhi: 127, s: 1, root: 60, tune: 0, scale: 0, start: 0, end: 1000, loop: null,
+      att: 0, pan: 0, fc: 20000, q: 0, env: [0, 0.001, 0, 0.3, 1000, 0.1], kdecay: 0, khold: 0, excl: 1 }],
+  },
+};
+function bankStream(): { sampleRate: number; length: number; getChannelData: () => Float32Array } {
+  const d = new Float32Array(30000);
+  d.set(syncBurst(2048), 4410 + 1105);
+  return { sampleRate: 44100, length: d.length, getChannelData: () => d };
 }
 
 async function micro(n = 20): Promise<void> {
@@ -191,7 +214,11 @@ describe('state -> track (main.c LoadAndPlayMusic, PPC FUN_10092484)', () => {
   test('the pick never uses the engine RNG (lockstep with the C remake run with music off)', () => {
     const src = readFileSync(join(ROOT, 'src', 'audio', 'music.ts'), 'utf8');
     // no import reaches the engine (its rng.ts or the state's rolls): only ./index
-    expect(src.match(/^import .*$/gm)).toEqual(["import { assetBase, audioContext, muted, onMuteChange, onReady } from './index';"]);
+    expect(src.match(/^import .*$/gm)).toEqual([
+      "import { assetBase, audioContext, muted, onMuteChange, onReady } from './index';",
+      "import { loadBank, presetKey, regionsFor, sampleVoice, velocityGain, type Bank, type SampleVoice } from './soundfont';",
+    ]);
+    expect(readFileSync(join(ROOT, 'src', 'audio', 'soundfont.ts'), 'utf8')).not.toMatch(/^import /m);
   });
 
   test('musicFile names follow tools/music.py', () => {
@@ -214,8 +241,8 @@ describe('the music player', () => {
     const c = new MusicCtx();
     setContext(c as unknown as AudioContext);   // init's onReady
     await micro();
-    expect(fetched).toEqual(['/assets/music/1024-rstartup.json']);
-    expect(musicStatus()).toMatchObject({ track: 1024, playing: true });
+    expect(fetched).toEqual(['/assets/music/1024-rstartup.json', '/assets/music/sf/gm.json', '/assets/music/sf/gm.mp3']);
+    expect(musicStatus()).toMatchObject({ track: 1024, playing: true, voices: 'synth' });   // no bank served
   });
 
   test('schedules only the look-ahead window, then the rest as the clock moves', async () => {
@@ -288,7 +315,7 @@ describe('the music player', () => {
     const before = c.started.length;
     selectMusic(MUSIC.turn);           // while playing (hotseat: the next human's turn)
     await micro();
-    expect(fetched).toHaveLength(1);
+    expect(fetched.filter(u => !u.includes('/sf/'))).toHaveLength(1);
     expect(c.started.length).toBe(before);
   });
 
@@ -344,6 +371,51 @@ describe('the music player', () => {
     selectMusic(MUSIC.title);
     await micro();
     expect(musicStatus()).toMatchObject({ playing: false, track: null });
+  });
+
+  test('on the SoundFont bank: each note is its zone\'s sample, pitched by playback rate, at the note\'s time', async () => {
+    const tunes: Record<string, unknown> = { '/assets/music/sf/gm.json': BANK, '/assets/music/sf/gm.mp3': 'mp3' };
+    for (let id = 1000; id <= 1025; id++) tunes[`/assets/music/${musicFile(id)}`] = tiny(id, musicFile(id));
+    serve(tunes);
+    const c = new MusicCtx();
+    c.decoded = bankStream();
+    setContext(c as unknown as AudioContext);
+    selectMusic(MUSIC.title);
+    await micro(40);
+    expect(musicStatus()).toMatchObject({ track: 1024, playing: true, voices: 'sf' });
+    const srcs = c.started.filter(n => n.kind === 'buffer');
+    expect(srcs).toHaveLength(1);                                 // C4 harpsichord (the kick 36 has no zone here)
+    const harp = srcs[0]!;
+    expect(harp.startAt).toBeCloseTo(0.05, 9);
+    expect(harp.playbackRate.value).toBeCloseTo(playbackRate(BANK.presets['0:6']![0]!, 60), 12);
+    expect(harp.playbackRate.value).toBeCloseTo(Math.pow(2, 310 / 1200), 12);   // 3 keys + 10 cents over A3
+    // the sample's place in the decoded stream: the found burst (1105 frames late) + its offset
+    const origin = (4410 + 1105) / 44100;
+    expect(harp.offset).toBeCloseTo(origin + 4096 / 44100, 9);
+    expect(harp.loop).toBe(true);
+    expect(harp.loopStart).toBeCloseTo(origin + 4096 / 44100 + 200 / 22050, 9);
+    expect(harp.loopEnd).toBeCloseTo(origin + 4096 / 44100 + 900 / 22050, 9);
+    // the envelope peaks at the velocity's gain (100 -> 40 log10 GM curve)
+    const env = c.nodes.find(n => n.kind === 'gain' && n.gain.events.some(e => e.startsWith(`lin ${velocityGain(100)}@`)));
+    expect(env).toBeDefined();
+  });
+
+  test('on the bank, a hi-hat of an exclusive class cuts the part\'s ringing one', async () => {
+    const song: Song = {
+      id: 1024, name: 'RSTARTUP', duration: 2,
+      parts: [{ part: 0, gm: 16385, drum: true, instrument: 'Standard Kit', polyphony: 1 }],
+      notes: [[0, 0, 46, 100, 1], [0.5, 0, 42, 100, 0.1]],   // open hi-hat, then closed
+      controls: [],
+    };
+    serve({ '/assets/music/1024-rstartup.json': song, '/assets/music/sf/gm.json': BANK, '/assets/music/sf/gm.mp3': 'mp3' });
+    const c = new MusicCtx();
+    c.decoded = bankStream();
+    setContext(c as unknown as AudioContext);
+    selectMusic(MUSIC.title);
+    await micro(40);
+    const [open, closed] = c.started.filter(n => n.kind === 'buffer');
+    expect(closed!.startAt).toBeCloseTo(0.55, 9);
+    expect(open!.stopAt).toBeLessThan(0.55 + 0.1);               // choked when the closed one starts
   });
 
   test('timbres by GM family: strings swell, plucked/struck ones decay', () => {

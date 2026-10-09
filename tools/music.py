@@ -26,6 +26,13 @@ with rate 0x10000 = 1.0 and the header sets no other scale). Output per tune:
   {"id", "name", "duration" (s), "parts": [{"part", "gm", "drum", "instrument", "polyphony"}],
    "notes": [[start s, part, pitch, velocity, dur s], ...]   (sorted by start),
    "controls": [[time s, part, controller, value], ...]}     (volume 7, pan 10, ... 8.8 -> float)
+
+The instruments: QuickTime's synthesizer plays these parts on the QuickTime Musical
+Instruments (Roland GS samples, not ours to ship). The tunes play on a cut-down General MIDI
+SoundFont instead (tools/soundfont.py): the presets and zones the converted notes reach,
+written to music/sf/gm.json + gm.mp3 (+ the bank's LICENSE.txt). --no-bank skips it (the
+tune JSONs need only the original's resources; the bank also needs the pinned SoundFont,
+fetched once into $WL2_SF_CACHE or ~/.cache/wl2-soundfont, ffmpeg, numpy and scipy).
 """
 import argparse, json, os, struct, sys
 from dotenv import load_dotenv
@@ -158,19 +165,52 @@ def file_name(rid: int, name: str) -> str:
     return f'{rid}-{name.lower()}.json'
 
 
+def wanted_notes(songs) -> dict:
+    """{(bank, program): {(key, velocity)}}: what the converted tunes play on each preset
+    (soundfont.presetKey: a kit is bank 128, program instrumentNumber - 16385)."""
+    out = {}
+    for song in songs:
+        parts = {p['part']: p for p in song['parts']}
+        for _t, part, pitch, vel, _d in song['notes']:
+            p = parts.get(part)
+            if p is None:
+                continue
+            key = (128, max(0, p['gm'] - FIRST_DRUMKIT)) if p['drum'] else (0, p['gm'] - 1)
+            out.setdefault(key, set()).add((int(round(pitch)), vel))
+    return out
+
+
+def write_bank(songs, out_dir: str) -> None:
+    from tools import soundfont
+    cache = os.environ.get('WL2_SF_CACHE') or os.path.join(os.path.expanduser('~'), '.cache', 'wl2-soundfont')
+    path = soundfont.fetch_sf2(cache)
+    sf = soundfont.read_sf2(open(path, 'rb').read())
+    meta, stream = soundfont.build_bank(sf, wanted_notes(songs))
+    d = os.path.join(out_dir, 'music', 'sf')
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, 'gm.json'), 'w') as f:
+        json.dump(meta, f, separators=(',', ':'), sort_keys=True)
+    soundfont.encode_mp3(stream, os.path.join(d, 'gm.mp3'))
+    with open(os.path.join(cache, 'GeneralUser-GS-LICENSE.txt'), 'rb') as src, open(os.path.join(d, 'LICENSE.txt'), 'wb') as dst:
+        dst.write(src.read())
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default=os.path.join(ROOT, 'assets'))
+    ap.add_argument('--no-bank', action='store_true', help='only the tune JSONs (no SoundFont bank)')
     args = ap.parse_args()
     load_dotenv(os.path.join(ROOT, '.env'))
     app = read_fork(os.path.join(os.environ['WL2_DECOMPILE'], 'Warlords II', 'Warlords II.app'))
     os.makedirs(os.path.join(args.out, 'music'), exist_ok=True)
     listed = {}
+    songs = []
     for rid in TUNE_IDS:
         if ('Tune', rid) not in app or ('Head', rid) not in app:
             continue
         name, tune = app[('Tune', rid)]
         song = convert(tune, app[('Head', rid)][1], rid, name)
+        songs.append(song)
         fn = file_name(rid, name)
         with open(os.path.join(args.out, 'music', fn), 'w') as f:
             json.dump(song, f, separators=(',', ':'))
@@ -181,6 +221,8 @@ def main():
     manifest['music'] = listed
     with open(mpath, 'w') as f:
         json.dump(manifest, f, ensure_ascii=False)
+    if not args.no_bank:
+        write_bank(songs, args.out)
 
 
 if __name__ == '__main__':

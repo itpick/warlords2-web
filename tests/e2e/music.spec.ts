@@ -1,8 +1,12 @@
 // The background music in a real browser: after the first gesture the AudioContext runs and
 // the title tune (RSTARTUP, 1024) is scheduled on it; Begin Game switches to a human-turn
-// tune (main.c LoadAndPlayMusic MUSIC_STATE_TURN). Nobody listens here: this checks the
-// context, the fetched tune and the scheduled voices, not how it sounds.
+// tune (main.c LoadAndPlayMusic MUSIC_STATE_TURN). Nobody listens here: the first tests check
+// the context, the fetched tune and the scheduled voices; the last measures a render's onsets
+// and pitches against the decoded notes (tests/util/audiocheck.ts).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { matchOnsets, onsets, pitchError, slope } from '../util/audiocheck';
 
 type Music = { state: number; track: number | null; name: string | null; playing: boolean; scheduled: number; active: number };
 const music = (page: import('@playwright/test').Page) =>
@@ -123,4 +127,77 @@ test('Game > Turn Music Off / On (under Sound Volumes…) stops and restarts the
   await choose();                                                          // Turn Music On
   await page.waitForFunction(() => (window as any).__wl.music.playing && (window as any).__wl.music.scheduled > 0);
   await page.evaluate(() => localStorage.removeItem('wl.music'));
+});
+
+// --- the SoundFont render, measured against the decoded notes ---
+
+/** `file`'s first `secs` seconds (only `parts`, if given) rendered offline on the page's
+ *  player and bank: [mono samples, the player's voices]. */
+async function renderTune(page: import('@playwright/test').Page, file: string, secs: number, parts?: number[]) {
+  const r = await page.evaluate(async ([file, secs, parts]) => {
+    const audio = await import('/src/audio/index.ts' as string);
+    const m = await import('/src/audio/music.ts' as string);
+    const song = await (await fetch('/assets/music/' + file)).json();
+    if (parts) {
+      song.parts = song.parts.filter((p: { part: number }) => parts.includes(p.part));
+      song.notes = song.notes.filter((n: number[]) => parts.includes(n[1]!));
+    }
+    const off = new OfflineAudioContext(2, 44100 * secs, 44100);
+    m.resetMusic();
+    audio.setContext(off, '/assets');
+    await m.playSong(song);
+    m.tick(secs);
+    const voices = m.musicStatus().voices;
+    const buf = await off.startRendering();
+    m.resetMusic();
+    const L = buf.getChannelData(0), R = buf.getChannelData(1), mono = new Float32Array(L.length);
+    for (let i = 0; i < L.length; i++) mono[i] = (L[i]! + R[i]!) / 2;
+    let s = '';
+    const u8 = new Uint8Array(mono.buffer);
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+    return { data: btoa(s), voices };
+  }, [file, secs, parts ?? null] as const);
+  const b = Buffer.from(r.data, 'base64');
+  return { x: new Float32Array(b.buffer, b.byteOffset, b.length / 4), voices: r.voices };
+}
+
+test('RINT0 rendered on the SoundFont: onsets on the decoded notes\' times (tempo 1.0), pitches within 25 cents', async ({ page }) => {
+  test.setTimeout(120_000);
+  const song = JSON.parse(readFileSync(join(process.cwd(), 'assets', 'music', '1000-rint0.json'), 'utf8')) as
+    { notes: [number, number, number, number, number][] };
+  await page.goto('/');
+  await page.waitForFunction(() => (window as any).__wl?.screen === 'picker');
+  const SR = 44100, SECS = 20, T0 = 0.05;   // the player starts a tune 50 ms after "now"
+
+  // tempo: every audible note-onset cluster (chord spreads < 40 ms merge) of all three parts
+  const all = await renderTune(page, '1000-rint0.json', SECS);
+  expect(all.voices).toBe('sf');
+  const expected: number[] = [];
+  for (const t of song.notes.filter(n => n[0] < SECS - 1 && n[3] >= 20).map(n => n[0]).sort((a, b) => a - b))
+    if (!expected.length || t - expected.at(-1)! > 0.04) expected.push(t);
+  const pairs = matchOnsets(expected.map(t => t + T0), onsets(all.x, SR));
+  const errs = pairs.map(([e, d]) => Math.abs(d - e) * 1000).sort((a, b) => a - b);
+  const tempo = { expected: expected.length, matched: pairs.length, medianErrMs: errs[errs.length >> 1], slope: slope(pairs) };
+  console.log('RINT0 onsets', JSON.stringify(tempo));
+  expect(pairs.length / expected.length).toBeGreaterThan(0.85);
+  expect(tempo.medianErrMs).toBeLessThan(15);
+  expect(Math.abs(tempo.slope - 1)).toBeLessThan(0.002);   // 600 units per second, not stretched
+
+  // pitch: the harpsichord alone (part 0), every note held long enough to measure
+  const harp = await renderTune(page, '1000-rint0.json', SECS, [0]);
+  const cents: number[] = [];
+  for (const [t, part, pitch, _v, dur] of song.notes) {
+    if (part !== 0 || t > SECS - 1 || dur < 0.12) continue;
+    const c = pitchError(harp.x, SR, t + T0, 440 * Math.pow(2, (pitch - 69) / 12));
+    if (c !== null) cents.push(c);
+  }
+  const within = cents.filter(c => Math.abs(c) < 25).length / cents.length;
+  console.log('RINT0 harpsichord pitch', JSON.stringify({ notes: cents.length, within25c: within }));
+  expect(cents.length).toBeGreaterThan(20);
+  expect(within).toBeGreaterThan(0.9);
+  // and the level: audible, not clipped
+  let peak = 0;
+  for (const v of all.x) peak = Math.max(peak, Math.abs(v));
+  expect(peak).toBeGreaterThan(0.02);
+  expect(peak).toBeLessThan(1);
 });
