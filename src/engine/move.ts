@@ -567,6 +567,27 @@ type ExecResult = { steps: Point[]; result: number; block: Point | null; boat: P
  *  valid stop only with at most 8 units and no other side's army (the stack passes through and is
  *  cut back to the last valid stop). Every mover moves and pays the cumulative cost; arriving on
  *  the stored target clears the orders. A path never attacks. */
+/** main.c ComputeWavefrontPath (PPC FUN_10043e60) for the AI caller: the same
+ *  search the human's path uses, exposed without the event wrapper. */
+export function wavefrontPath(s: GameState, w: World, m: PathMode, src: Point, dst: Point): number[] | null {
+  return wavefront(s, w, m, src, dst);
+}
+
+/** main.c ExecutePathSteps (FUN_10017844) for the AI caller: the budget, the
+ *  stop rules and the MP deduction, without the human's Army.orders arrival
+ *  write (the AI's dest is the aiOrders word; aiMoveStack clears it). Returns
+ *  { steps, result, budget }: 0 on the way, 2 spent, 3 blocked by an army,
+ *  5 blocked by a foreign city, 4 arrived (the lead on the target). */
+export function executeAIPathSteps(
+  s: GameState, w: World, m: PathMode, dirs: number[], target: Point, ev: GameEvent[],
+): { steps: Point[]; result: number; budget: number } {
+  const r = executePathSteps(s, w, m, dirs);
+  if (r.steps.length > 0) ev.push({ type: 'moved', armies: [...m.movers], path: r.steps });
+  const lead = s.armies[m.movers[0]!]!;
+  if (lead.x === target.x && lead.y === target.y) return { steps: r.steps, result: 4, budget: r.budget };
+  return { steps: r.steps, result: r.result, budget: r.budget };
+}
+
 function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[]): ExecResult {
   const out: ExecResult = { steps: [], result: 0, block: null, boat: null, budget: 0 };
   if (dirs.length === 0 || m.movers.length === 0) return out;
