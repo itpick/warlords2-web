@@ -16,7 +16,7 @@ import { heroItemBonus } from './battle';
 import { ITEM_ST_CARRIED, ITEM_ST_RUIN, addAlliesToStack } from './heroes';
 import { SITE_ALLIES, SITE_EMPTY, SITE_GOLD, SITE_ITEM, SITE_SAGE } from './init';
 import {
-  AI_CITIES, aiCityAttackable, aiDisbandUnit, aiExploredNear, aiRecHasFlyer, aiRecHasHero, aiRecMaxMoves, aiRecMine,
+  AI_CITIES, aiCityAttackable, aiDisbandUnit, aiExploredNear, aiTempleRank, aiRecHasFlyer, aiRecHasHero, aiRecMaxMoves, aiRecMine,
   aiSetOrders, aiSiteAt, aiStackAt, aiStackLead, aiTypeFlag, realCity, syncAIOrders,
 } from './ai';
 import { aiNeighbours, aiNeutralNeighbours } from './aiNb';
@@ -189,8 +189,8 @@ function aiComputerSage(s: GameState, w: World, p: number, hx: number, hy: numbe
 }
 
 /** main.c AISearchSite (PPC FUN_10013a10 via FUN_1005447c): the computer's hero on the site
- *  searches it. A temple's blessing (the per-unit blessing bits, ext+0x3500) is not modelled; a
- *  sage gives +3 XP and the computer's sage; any other site +3 XP, the guardian, then the find
+ *  searches it. A temple blesses the side's units there (FUN_10052900; a temple quest is not
+ *  modelled); a sage gives +3 XP and the computer's sage; any other site +3 XP, the guardian, then the find
  *  (the allies stand apart). Then the stuck flag of the hero's stack clears and, on a hidden map,
  *  the ally units on an allies site roam. 0 when nothing happened or the hero fell, 2 searched. */
 export function aiSearchSite(s: GameState, w: World, p: number, heroRec: number, si: number, ev: GameEvent[]): number {
@@ -201,7 +201,8 @@ export function aiSearchSite(s: GameState, w: World, p: number, heroRec: number,
   if (a.x !== sx || a.y !== sy || a.mp === 0) return 0;
   if (terrainAt(s, w, sx, sy) !== T.RUIN) return 2;
   if (!isTemple(s, si) && aiSiteSearched(s, si)) return 2;
-  if (!isTemple(s, si) && aiRecHasHero(a)) {
+  if (isTemple(s, si)) aiTempleBless(s, p, heroRec);   // TryTempleBlessing
+  else if (aiRecHasHero(a)) {
     const k = a.types.indexOf(0x1c);
     if (k >= 0) a.xp[k] = Math.min(60, a.xp[k]! + 3);
     if (kind === SITE_SAGE) {
@@ -261,9 +262,48 @@ function recHasAllyType(w: World, a: { types: number[] }): boolean {
   return a.types.some(t => t !== EMPTY && t < 29 && aiTypeFlag(w, t, 4) !== 0);
 }
 
-/** main.c AIRecBlessedAt: every unit of the record blessed at the temple. The blessing bits are
- *  not modelled, so no record is. */
-function recBlessedAt(): boolean { return false; }
+/** The blessing bit of a temple (PPC FUN_10015980: the first four temples in table order, bits
+ *  2 / 4 / 8 / 0x10 of the unit's status word; the replica's status word for the AI is the order
+ *  word's flags). 0 for a later temple. */
+export function templeBit(s: GameState, si: number): number {
+  const rank = aiTempleRank(s, si);
+  return rank >= 0 && rank < 4 ? 2 << rank : 0;
+}
+
+/** main.c AIRecBlessedAt / AIHeroBlessedAt: the record (one unit, or a hero's) already blessed at
+ *  the temple. */
+export function aiBlessedAt(s: GameState, rec: number, si: number): boolean {
+  const bit = templeBit(s, si);
+  return bit !== 0 && ((s.aiOrders[rec]?.flags ?? 0) & bit) !== 0;
+}
+
+/** PPC FUN_10052900 (main.c TryTempleBlessing) for a computer side: every unit of the side on the
+ *  temple not yet blessed there gains 1 strength (FUN_10021200, at most 9), a hero also 1 XP
+ *  (FUN_1003357c), and is marked. Returns the count blessed (the human's notice is the UI's). */
+export function aiTempleBless(s: GameState, p: number, rec: number): number {
+  const a = s.armies[rec];
+  if (!a) return 0;
+  const si = aiSiteAt(s, a.x, a.y);
+  if (si < 0 || !isTemple(s, si)) return 0;
+  const bit = templeBit(s, si);
+  if (bit === 0) return 0;
+  let blessed = 0;
+  const x = a.x, y = a.y;
+  for (let i = 0; i < Math.min(s.armies.length, 100); i++) {
+    const r = s.armies[i]!, o = s.aiOrders[i];
+    if (r.owner !== p || r.x !== x || r.y !== y || r.types[0] === EMPTY || !o) continue;
+    if (o.flags & bit) continue;
+    o.flags |= bit;
+    for (let k = 0; k < 4; k++) {
+      if (r.types[k] === EMPTY) continue;
+      if (r.strength[k]! < 9) r.strength[k]!++;
+      if (r.types[k] === 0x1c) r.xp[k] = Math.min(60, r.xp[k]! + 1);
+      blessed++;
+    }
+    recalcArmyStrength(r);
+  }
+  return blessed;
+}
 
 /** main.c AIRoamMoveTo (PPC FUN_10019e00): the unit roams to (tx,ty); afterwards it is stuck,
  *  its destination and group cleared; no path (1) also ends the release and the orders. */
@@ -394,7 +434,7 @@ function roamRuin(s: GameState, w: World, p: number, rec: number, ex: number, ey
   const kind = s.cities[si]!.site.kind ?? 0;
   const a = s.armies[rec]!;
   if (a.status & ARMY_EMBARKED_BIT) return false;
-  if (isTemple(s, si) && recBlessedAt()) return false;
+  if (isTemple(s, si) && aiBlessedAt(s, rec, si)) return false;
   if (!aiRecHasHero(a) && !isTemple(s, si)) return false;
   for (let i = 0; i < Math.min(s.armies.length, 100); i++) {
     const o = s.armies[i]!;
@@ -410,7 +450,7 @@ function roamRuin(s: GameState, w: World, p: number, rec: number, ex: number, ey
   const b2 = s.armies[rec]!;
   if (b2.x === ex && b2.y === ey) {
     if (aiRecHasHero(b2)) aiSearchSite(s, w, p, rec, si, ev);
-    // (a temple's blessing is not modelled)
+    else aiTempleBless(s, p, rec);                       // TryTempleBlessing
     if (kind === SITE_ALLIES)
       for (let v = Math.min(s.armies.length, 100) - 1; v >= 0; v--) {
         if (!aiRecMine(s, p, v)) continue;

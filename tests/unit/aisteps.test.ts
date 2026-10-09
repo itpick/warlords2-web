@@ -428,3 +428,24 @@ describe('vectoring (ext+0x3E, PPC FUN_1004a854 / main.c ProcessVectorTransit, A
     expect(t.cities[a]!).toMatchObject({ production: -1, progress: 0, vector: -1 });
   });
 });
+
+test('a temple blesses the side\'s units there once (PPC FUN_10052900: +1 strength, a hero +1 XP, the temple\'s status bit)', async () => {
+  const { aiTempleBless, aiBlessedAt, templeBit } = await import('../../src/engine/aiRoam');
+  const { w, s } = turn1();
+  const t = ready(w, s, 1);
+  const si = t.cities.findIndex(c => c.sType === 2);
+  expect(si).toBeGreaterThanOrEqual(0);
+  const c = t.cities[si]!;
+  const h = addRecord(t, w, 1, c.x, c.y, [0x1c], [5]);
+  const u = addRecord(t, w, 1, c.x, c.y, [4], [4]);
+  syncAIOrders(t);
+  const bit = templeBit(t, si);
+  expect([2, 4, 8, 16]).toContain(bit);
+  expect(aiTempleBless(t, 1, h)).toBe(2);
+  expect(t.armies[h]!.strength[0]).toBe(6);
+  expect(t.armies[h]!.xp[0]).toBe(1);
+  expect(t.armies[u]!.strength[0]).toBe(5);
+  expect(aiBlessedAt(t, h, si)).toBe(true);
+  expect(aiTempleBless(t, 1, h)).toBe(0);               // "We have already blessed thee!"
+  expect(t.armies[u]!.strength[0]).toBe(5);
+});

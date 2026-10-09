@@ -98,10 +98,10 @@ ports of `main.c` (lines ~26700-31690) not yet re-read against the PPC.
    (0x200) and stuck (0x40) bits clear with the status word at the side's turn start (PPC
    `FUN_100558f8`); `main.c` keeps its `AIO_STUCK` forever. The `FUN_1005619c` reference is the
    side's Next Group reference (`players[p].nextRef`, the capital at turn start), not `main.c`'s
-   single `sAILastX/Y`.
+   single `sAILastX/Y`. The temple blessing bits are the status word's 2 / 4 / 8 / 0x10 (PPC
+   `FUN_10052900` / `FUN_10015980`), kept in the same order flags (main.c: ext+0x3500).
 4. **Not modelled:** quests (`QuestCheck`, `AIHeroQuest`, `AIQuestAfterBattle`, the quest city),
-   the temple blessing bits (ext+0x3500: a temple visit blesses nothing, so roamers and heroes
-   treat every temple as unvisited), the Standard's vectoring (-2), boats on the AI's paths (the
+   the Standard's vectoring (-2), boats on the AI's paths (the
    executor still stops before boarding, as for the human), the hero instance records and
    history lines, `AISetupZones` (`FUN_1001db60`), the dominance gate on the hero offer
    (gs+0x15e), `FUN_1000c724` / `FUN_10064850` at step 0 (unread), and a stranger's unit inside an

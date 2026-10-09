@@ -18,7 +18,7 @@ import {
 import { aiMoveStack, aiCityOwner, aiAtWar } from './aiMove';
 import { aiWinEstimate } from './aiBattle';
 import { aiGarrisonCity } from './aiExpand';
-import { aiFreeRoam, aiSearchSite } from './aiRoam';
+import { aiBlessedAt, aiFreeRoam, aiSearchSite } from './aiRoam';
 import { heroTrack } from './aiRecords';
 
 type HeroInfo = {
@@ -79,8 +79,9 @@ function heroPickSites(s: GameState, w: World, p: number, idx: number, h: HeroIn
     const d = aiDist(c.x, c.y, a.x, a.y);
     let free = true;
     if (c.sType === 2) {
-      // a temple's quest (quests are not modelled) never applies; the hero's blessing bits are not
-      // modelled either, so the temple counts as a site to visit
+      // a temple's quest (quests are not modelled) never applies; a temple the hero was already
+      // blessed at is not a site to visit (AIHeroBlessedAt, the hero unit's own bit)
+      if (aiBlessedAt(s, rec, si)) continue;
     } else {
       for (let j = 5; j >= 0; j--)
         if (j !== idx && h.rec[j] !== -1 && s.aiOrders[h.rec[j]!]?.type === 3 && s.aiOrders[h.rec[j]!]?.target === si) free = false;
