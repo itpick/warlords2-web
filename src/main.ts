@@ -218,6 +218,21 @@ async function boot() {
         const a = s.armies.find(x => x.owner === s.current && x.x >= 0 && (x.types[0] === 0x1c || x.types[0] === 0x1d));
         return a ? { x: a.x, y: a.y, mp: a.mp } : null;
       },
+      /** Every record on the map: owner, tile, units (the computer turns' evidence). */
+      get armies() {
+        const s = app.game?.ctl.state;
+        return s ? s.armies.map(a => ({ owner: a.owner, x: a.x, y: a.y, units: a.types.filter(t => t !== 0xff).length })) : [];
+      },
+      /** The city owners (index order) and the turn. */
+      get cities() { const s = app.game?.ctl.state; return s ? s.cities.slice(0, s.cityCount).map(c => c.owner) : []; },
+      get turn() { return app.game?.ctl.state.turn ?? null; },
+      /** The computer side whose turn plays, its strip and the stack shown with the halo. */
+      get ai() {
+        const c = app.game?.ctl;
+        if (!c || !c.ai) return null;
+        const sel = c.display?.selection, a = sel ? c.drawState().armies[sel.lead] : undefined;
+        return { player: c.ai.player, progress: c.ai.progress, shown: a ? { owner: a.owner, x: a.x, y: a.y } : null, view: { ...c.view } };
+      },
       get speed() { return speed(); },
       /** The map's crsr id (1000 + MapCursorType; -1 the arrow) and the canvas's CSS cursor. */
       get cursorId() { return app.game?.ctl.cursorId ?? null; },

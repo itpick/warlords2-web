@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { erythea, turn1, TEST_SEED } from '../util/game';
+import { erythea, turn1, TEST_SEED, turnEvents } from '../util/game';
 import { newGame } from '../../src/engine/init';
 import { apply } from '../../src/engine/commands';
 import { armiesAt } from '../../src/engine/armies';
@@ -170,10 +170,11 @@ describe('the start side (PPC FUN_1003d4dc, main.c BeginNewGame): the first livi
   test('human = side 3: sides 0-2 play their turn 1 first, then the human\'s banner and free hero', () => {
     const q = applySetup(setup, { type: 'setupSide', side: 3 });
     const g = newGame(w, q, TEST_SEED), s = g.state;
-    expect(g.events.map(e => e.type)).toEqual(['aiTurn', 'aiTurn', 'aiTurn', 'turnBegins', 'heroOffer']);
-    expect(g.events.slice(0, 3)).toEqual([0, 1, 2].map(player => ({ type: 'aiTurn', player })));
-    expect(g.events[3]).toEqual({ type: 'turnBegins', player: 3, turn: 1 });
-    expect(g.events[4]).toMatchObject({ type: 'heroOffer', offer: { player: 3, cost: 0, initial: true } });
+    const ge = turnEvents(g.events);
+    expect(ge.map(e => e.type)).toEqual(['aiTurn', 'aiTurn', 'aiTurn', 'turnBegins', 'heroOffer']);
+    expect(ge.slice(0, 3)).toEqual([0, 1, 2].map(player => ({ type: 'aiTurn', player })));
+    expect(ge[3]).toEqual({ type: 'turnBegins', player: 3, turn: 1 });
+    expect(ge[4]).toMatchObject({ type: 'heroOffer', offer: { player: 3, cost: 0, initial: true } });
     expect([s.turn, s.current, s.orderIndex]).toEqual([1, 3, 4]);
     // the human's turn-1 production windows follow the hire
     const r = apply(s, { type: 'answerHero', hire: true, name: 'X', female: false }, w);
@@ -191,7 +192,7 @@ describe('the start side (PPC FUN_1003d4dc, main.c BeginNewGame): the first livi
     const s = g.state, k = s.order.indexOf(0);
     const ai = g.events.filter(e => e.type === 'aiTurn').map(e => (e as { player: number }).player);
     expect(ai).toEqual(s.order.slice(0, k).filter(p => s.players[p]!.alive));
-    expect(g.events[ai.length]).toEqual({ type: 'turnBegins', player: 0, turn: 1 });
+    expect(turnEvents(g.events)[ai.length]).toEqual({ type: 'turnBegins', player: 0, turn: 1 });
     expect([s.current, s.orderIndex]).toEqual([0, k + 1]);
   });
 });

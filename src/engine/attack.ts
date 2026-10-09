@@ -100,12 +100,20 @@ function capture(s: GameState, w: World, ci: number, capturer: number): number {
   c.production = -1;
   c.progress = -1;
   for (const a of s.armies) if (a.x === ax && a.y === ay) a.fortify = 0;
-  // in-transit units of the old owner ordered to this city (x === -1, order type 1, this city id)
-  for (let i = s.armies.length - 1; i >= 0; i--) {
-    const a = s.armies[i]!;
-    if (a.x === -1 && a.owner === prev && ((a.status >> 12) & 0xf) === 1 && (a.status & 0x7f) === ci) removeArmy(s, w, i);
-  }
-  // vectoring (ext+0x3E) is a no-op: it is not modelled. No history line.
+  // PPC FUN_1002e7d4 (PPC_0001.c:23458-23468): the old owner's units in transit (x == -1) whose
+  // order word is type 1 with this city as the target are destroyed; a unit in vectoring transit
+  // carries its destination there (main.c: stage 'e' / 'f' with this destination, the computer's
+  // order type 1)
+  if (prev >= 0 && prev < 8)
+    for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+      const a = s.armies[i]!;
+      if (a.owner !== prev || a.x !== -1 || !a.transit || a.transit.dst !== ci) continue;
+      if ((s.aiOrders[i]?.type ?? 0) !== 1) continue;
+      removeArmy(s, w, i);
+    }
+  // 68k CODE_133: the vectors aimed at the captured city clear (production stays); no history line
+  if (prev >= 0 && prev < 8) for (const o of s.cities) if (o.vector === ci) o.vector = -1;
+  c.vector = -1;
   return loot;
 }
 
@@ -130,17 +138,78 @@ function boardAfterBattle(s: GameState, w: World, movers: number[], to: Point, m
   }
 }
 
-/** The human's FUN_1002d93c, without the computer's FUN_10030490. */
-function fight(s: GameState, w: World, m: ReturnType<typeof pathBuildStack>, to: Point, ci: number, cost: number, ev: GameEvent[]): void {
+/** FUN_1002f97c's computer side (main.c CheckAndResolveCombat, `!humanAtt`): the attacker's
+ *  line only — "%s has won the battle!" (747) for a surviving hero, else "%s, you are victorious!"
+ *  / "%s, you have lost!" (756 / 758) with the side's name, "Neutrals are victorious!" / "have
+ *  lost!" (757 / 759) for a neutral attacker. No dice. */
+function computerLines(s: GameState, attSide: number, won: boolean, hero: string | null): [Line | null, Line | null] {
+  if (won && hero !== null) return [line(747, { name: hero }), null];
+  if (attSide >= 0 && attSide < 8) return [line(won ? 756 : 758, { name: s.players[attSide]!.name }), null];
+  return [line(won ? 757 : 759), null];
+}
+
+/** main.c BreakTreaty (PPC FUN_100300e8): the attacker's treachery score grows by
+ *  Dice(1,100)+100 from Peace, Dice(1,15)+10 from Hostile, and both directions become War. */
+export function breakTreaty(s: GameState, me: number, them: number): void {
+  if (me < 0 || me > 7 || them < 0 || them > 7 || me === them) return;
+  const st = s.diplomacy[me * 8 + them]! & 3;
+  if (st === 0) s.players[me]!.notoriety += dice(s, 1, 100, 0) + 100;
+  else if (st === 1) s.players[me]!.notoriety += dice(s, 1, 15, 0) + 10;
+  const war = (b: number) => (b & 0xf0) | (2 << 2) | 2;
+  s.diplomacy[me * 8 + them] = war(s.diplomacy[me * 8 + them]!);
+  s.diplomacy[them * 8 + me] = war(s.diplomacy[them * 8 + me]!);
+}
+
+/** main.c AIBattleMemory (PPC FUN_1000dc4c), after every battle: the defending side's AI block
+ *  (when inited) counts, per attacker, the heroes and units the attacker kept, the battle, a
+ *  win without losses, and the same two for a city battle. No dice. */
+export function aiBattleMemory(
+  s: GameState, defOwner: number, attOwner: number, heroesLeft: number, unitsLeft: number,
+  attUnits: number, cityBattle: boolean,
+): void {
+  if (defOwner < 0 || defOwner > 7 || attOwner < 0 || attOwner > 7) return;
+  const b = s.ai[defOwner];
+  if (!b || !b.inited) return;
+  b.battleMem[0]![attOwner]! += heroesLeft;
+  b.battleMem[1]![attOwner]! += unitsLeft;
+  b.battleMem[2]![attOwner]! += 1;
+  if (unitsLeft === attUnits) b.battleMem[3]![attOwner]! += 1;
+  if (cityBattle) {
+    b.battleMem[4]![attOwner]! += 1;
+    if (unitsLeft === attUnits) b.battleMem[5]![attOwner]! += 1;
+  }
+}
+
+/** The fight (FUN_1002d93c for a human mover, FUN_10030490 for a computer one: main.c
+ *  CheckAndResolveCombat). Both: the attacked-by bit, the rounds, the dead removed, the defending
+ *  AI's battle memory, the tower bit, the capture, the medal, the advance on a win. The human's
+ *  result lines roll the fled-garrison line and the Victory choice; the computer's battle at a
+ *  foreign city below War breaks the treaty before the rounds (with Diplomacy on), its lines roll nothing,
+ *  and the city is simply taken (CaptureCityFinish shows View 3800 only to a human).
+ *  Returns whether the attacker won. */
+function fight(
+  s: GameState, w: World, m: ReturnType<typeof pathBuildStack>, to: Point, ci: number, cost: number,
+  ev: GameEvent[], human: boolean,
+): boolean {
   const lead = m.movers[0]!;
   const b = gatherBattle(s, w, lead, to);
   battleValues(s, w, b);                                   // FUN_100ac0cc before the rounds
+  // FUN_10030490: a computer's battle at a city of another side below War breaks the treaty
+  // (FUN_100300e8, its dice) right after FUN_100ac0cc, before the attacked-by bit and the rounds
+  if (!human && b.city >= 0 && s.options.diplomacy && m.owner >= 0 && m.owner < 8) {
+    const co = s.cities[b.city]!.owner;
+    if (co >= 0 && co < 8 && co !== m.owner && (s.diplomacy[m.owner * 8 + co]! & 3) !== 2) breakTreaty(s, m.owner, co);
+  }
   if (b.city >= 0 && m.owner >= 0 && m.owner < 8) s.cities[b.city]!.attackedBy |= 1 << m.owner;
   const won = battleRounds(s, w, b);                       // an empty defender list wins and rolls nothing
   // applyBattle / capture remove dead records and slide the later ones down, so the battle
   // unit's rec is stale afterwards. The name has to be read while the stack is still there.
   const heroName = survivingHeroName(s, b);
+  const heroesLeft = b.att.filter(u => u.hp >= 0 && u.type === HERO).length;
+  const unitsLeft = b.att.filter(u => u.hp >= 0).length;
   let movers = applyBattle(s, w, b, m.movers);
+  // FUN_1000dc4c: the defending side's AI remembers the attack
+  aiBattleMemory(s, b.defOwner, m.owner, heroesLeft, unitsLeft, b.att.length, b.city >= 0 || b.terr === 10);
   if (won) {
     const anchor = b.city >= 0 ? b.anchor : to;
     if ((s.tileFlags[anchor.y * MAP_W + anchor.x]! & 0x20) !== 0)
@@ -148,11 +217,11 @@ function fight(s: GameState, w: World, m: ReturnType<typeof pathBuildStack>, to:
   }
   let loot = 0;
   if (won && b.city >= 0) loot = capture(s, w, b.city, m.owner);
-  const lines = resultLines(s, b, won, loot, heroName);
+  const lines = human ? resultLines(s, b, won, loot, heroName) : computerLines(s, m.owner, won, heroName);
   let medal: MedalAward | null = null;
-  if (won) medal = awardMedal(s, w, b, true);
-  if (medal) ev.push({ type: 'medal', award: medal });
-  if (won && b.city >= 0) {
+  if (won) medal = awardMedal(s, w, b, human);
+  if (medal && human) ev.push({ type: 'medal', award: medal });
+  if (human && won && b.city >= 0) {
     const who = heroName ?? (m.owner >= 0 && m.owner < 8 ? s.players[m.owner]!.name : '');
     const pillage = pillageValue(s, w, b.city), sack = sackValue(s, w, b.city);
     s.decision = {
@@ -178,6 +247,21 @@ function fight(s: GameState, w: World, m: ReturnType<typeof pathBuildStack>, to:
     attSide: m.owner, defSprites: sprites(s, b.def, 0, b.kills), attSprites: sprites(s, b.att, 1, b.kills),
     kills: b.kills, lines, loot,
   });
+  return won;
+}
+
+/** The computer's path attack (main.c PathAttack from AIMoveStack, PPC FUN_100180d0 /
+ *  FUN_10017ddc -> FUN_10030490): the stack fights what holds (to); the cost of the attack is
+ *  the human's max(2, terrain cost) (main.c reads a stale sAttackCost here; the PPC's
+ *  FUN_1002d3ac charges the step). As for the human, the attackers fight from their own tile and
+ *  only a win advances them (FUN_1002d3ac). No MP: no battle. Returns whether it won. */
+export function computerAttack(s: GameState, w: World, movers: number[], to: Point, ev: GameEvent[]): boolean {
+  const m = pathBuildStack(s, w, movers);
+  if (m.movers.length === 0) return false;
+  if (moversMinMP(s, m) <= 0) return false;
+  const type = terrainAt(s, w, to.x, to.y);
+  const cost = Math.max(2, TERRAIN_COST[type]!);
+  return fight(s, w, m, to, cityIndexAt(s, to), cost, ev, false);
 }
 
 /** FUN_1002da54: the chord beep, the treaty question, then the fight. Nothing beeps for no MP. */
@@ -206,7 +290,7 @@ export function directAttack(s: GameState, w: World, movers: number[], to: Point
   if (owner === m.owner) return;
   if (type !== 10 && !armyOn(s, to)) return;
   const cost = Math.max(2, TERRAIN_COST[type]!);           // no road overlay
-  fight(s, w, m, to, ci, cost, ev);
+  fight(s, w, m, to, ci, cost, ev, true);
 }
 
 /** The two Victory-button sums (Task 6 owns them; duplicated here so the buttons can be enabled). */
@@ -247,5 +331,5 @@ handle('answerTreaty', (s, c, w, ev) => {
   if (moversMinMP(s, m) <= 0) return;                     // a spent stack does not beep and does not fight
   const type = terrainAt(s, w, d.to.x, d.to.y);
   const cost = Math.max(2, TERRAIN_COST[type]!);
-  fight(s, w, m, d.to, cityIndexAt(s, d.to), cost, ev);
+  fight(s, w, m, d.to, cityIndexAt(s, d.to), cost, ev, true);
 });
