@@ -13,7 +13,7 @@ export const AI_NB = 6;
 export const NB_ROWS = 140;
 const NB_CANDIDATES = 50;
 const FLOOD_RADIUS = 45, FLOOD_RADIUS_BIG = 60, REACH_CAP = 100, REACH_CAP_BIG = 1000;
-const BLOCK = 30001;
+export const BLOCK = 30001;
 
 /** FUN_10020d88's ring walk from the corner tile: N, E E, S S S, W W W, N N N. */
 const RING_DIRS = [0, 2, 2, 4, 4, 4, 6, 6, 6, 0, 0, 0];
@@ -27,7 +27,7 @@ export const blankNbDist = (): number[] => Array<number>(NB_ROWS * AI_NB).fill(0
  *  computer), no cache, no trace. */
 export function aiFlood(
   s: GameState, w: World, g: Uint8Array, mode: number, flags: number,
-  owner: number, forceAI: boolean, src: Point, radius: number,
+  owner: number, forceAI: boolean, src: Point, radius: number, penalty = 0,
 ): Int16Array {
   const cost = new Int16Array(MAP_W * MAP_H).fill(-1);
   if (src.x < 0 || src.y < 0 || src.x >= MAP_W || src.y >= MAP_H) return cost;
@@ -54,7 +54,7 @@ export function aiFlood(
       const nx = cx + DX[d]!, ny = cy + DY[d]!;
       if (nx < 0 || nx >= MAP_W || ny < 0 || ny >= MAP_H) continue;
       if (cost[ny * MAP_W + nx] === BLOCK) continue;
-      const c = relaxCostOf(m, fc, g[ny * MAP_W + nx]!, false, 0);
+      const c = relaxCostOf(m, fc, g[ny * MAP_W + nx]!, false, penalty);
       if (c < 0) continue;
       const nv = v + c;
       const gv = cost[ny * MAP_W + nx]!;
