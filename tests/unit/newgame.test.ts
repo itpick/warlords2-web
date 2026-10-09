@@ -141,17 +141,19 @@ describe('structure, not seed coincidence', () => {
   test('seed 1 (Heavy Cav. slot not jittered): regression pins', () => {
     const { s, m } = check(TEST_SEED);
     expect(m.income).toBe(38);
-    // 1434 calls: the 256-roll overview hill pool and the vbegin helmet die (Dice(1,30,10)) come
+    // 1472 calls: the 256-roll overview hill pool and the vbegin helmet die (Dice(1,30,10)) come
     // first; was 1370 before the helmet (Task 2), 1362 before the zones' 72 Dice(1,10,-1) (PPC
-    // FUN_1001db60). How many rolls follow depends on the values drawn.
-    expect(s.rngCalls).toBe(1434);
-    expect([m.slotStrength, m.slotTurns, m.slotMove, m.slotCost]).toEqual([[4, 4, 2, 0], [2, 3, 4, 0], [8, 16, 14, 0], [5, 8, 16, 0]]);
+    // FUN_1001db60) and the blocks' 24 personality dice (FUN_1000c67c). How many rolls follow
+    // depends on the values drawn.
+    expect(s.rngCalls).toBe(1472);
+    expect([m.slotStrength, m.slotTurns, m.slotMove, m.slotCost]).toEqual([[3, 3, 2, 0], [2, 3, 4, 0], [8, 16, 16, 0], [5, 8, 16, 0]]);
   });
-  // seed 69 (was 14 before the hill pool moved the stream): cost and moves both jittered
-  test('seed 69: the Heavy Cav. slot is jittered (cost 6, moves 18) and the unit and the gold follow it', () => {
-    const { s, m } = check(69);
-    expect([m.slotCost[CAV_SLOT], m.slotMove[CAV_SLOT]]).toEqual([6, 18]);
-    expect(s.players[0]!.gold).toBe(235);
+  // seed 5 (was 14 before the hill pool moved the stream, 69 before the zones and the blocks'
+  // dice): cost and moves both jittered
+  test('seed 5: the Heavy Cav. slot is jittered (cost 10, moves 18) and the unit and the gold follow it', () => {
+    const { s, m } = check(5);
+    expect([m.slotCost[CAV_SLOT], m.slotMove[CAV_SLOT]]).toEqual([10, 18]);
+    expect(s.players[0]!.gold).toBe(233);
     expect(s.armies[armiesAt(s, 86, 8)[0]!]!.mp).toBe(18);
   });
   test('Quick Start: one pass from the last city to the first (PPC FUN_1002cbbc), each with its Dice(1,4) count', () => {
@@ -161,8 +163,8 @@ describe('structure, not seed coincidence', () => {
     const idx = s.armies.filter(a => a.types[0] !== 0x1c).map(cityOf);
     expect(idx[0]).toBe(s.cityCount - 1);                                  // the last city first
     expect(idx.every((v, i) => i === 0 || v < idx[i - 1]!)).toBe(true);     // strictly descending
-    expect(s.armies.slice(0, 6).map(a => a.types.filter(t => t !== 0xff).length)).toEqual([1, 1, 1, 3, 4, 4]);
-    expect(s.rngCalls).toBe(1578);   // 256 pool + helmet die + 72 zone dice (was 1515 before the helmet, 1506 before the zones)
+    expect(s.armies.slice(0, 6).map(a => a.types.filter(t => t !== 0xff).length)).toEqual([3, 1, 1, 1, 3, 2]);
+    expect(s.rngCalls).toBe(1623);   // 256 pool + helmet die + 24 block dice + 72 zone dice (was 1515 before the helmet, 1506 before the zones and the blocks)
   });
 });
 

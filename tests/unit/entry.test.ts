@@ -107,7 +107,7 @@ describe('hero allies: one record each, each walks on its own (PPC FUN_10032e2c 
 });
 
 describe('the seed point (M2 ledger, M3 entry criterion b)', () => {
-  test("'launch': the 256 pool rolls, the helmet's Dice(1,30,10), then FUN_1003c838's swaps from call 258", () => {
+  test("'launch': the 256 pool rolls, the helmet's Dice(1,30,10), the blocks' 24 dice, then FUN_1003c838's swaps from call 282", () => {
     const { w, setup } = erythea();
     const q = { ...setup, options: { ...setup.options, randomTurns: true } };
     const s = newGame(w, q, 1).state;
@@ -116,6 +116,7 @@ describe('the seed point (M2 ledger, M3 entry criterion b)', () => {
     expect(s.hillPool).toEqual(pool);
     const helmet = dice(r, 1, 30, 10);
     expect(helmet).toBeGreaterThanOrEqual(11);
+    for (let i = 0; i < 24; i++) random(r);     // FUN_1000c67c: three personality dice for each of the 8 blocks
     const order = [0, 1, 2, 3, 4, 5, 6, 7];
     for (let k = 0; k < 20; k++) {
       const a = dice(r, 1, 8, -1), b = dice(r, 1, 8, -1);

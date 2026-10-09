@@ -186,6 +186,14 @@ export function initAIBlock(s: GameState, p: number): void {
   s.ai[p] = b;
 }
 
+/** PPC FUN_1000c67c (Begin Game, FUN_1005a6ac, after the level words and the helmet die and
+ *  before FUN_1003e13c; or FUN_1000c724(1) at step 0 when the blocks were never set up): every
+ *  side's block is reset and given its personality (FUN_10020ae8 -> FUN_10020640), sides 7 down
+ *  to 0, dead and human sides included (a human or Off side: Warlord / Knight as initAIBlock). */
+export function aiInitAllBlocks(s: GameState): void {
+  for (let p = 7; p >= 0; p--) initAIBlock(s, p);
+}
+
 /** main.c AIOrdSync: records that did not exist last time get a cleared order.
  *  Capped at 100 (the record table; 80c0b12 is rejected). Does not shrink. */
 export function syncAIOrders(s: GameState): void {
@@ -2140,7 +2148,11 @@ export function aiStepProductionFull(s: GameState, w: World, p: number): void {
  *  aiTurn first, aiProgress per step, the moves (aiShow / aiStep), the battles, aiTurnEnd. */
 export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   ev.push({ type: 'aiTurn', player: p });
-  if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
+  // FUN_1000c9c8: blocks never set up (a save from before newGame set them up at Begin Game)
+  // -> FUN_1000c724(1) -> FUN_1000c67c: all eight, sides 7..0; a save with some blocks set up
+  // keeps main.c's per-side AIInitBlock for the rest
+  if (s.ai.every(k => !k?.inited)) aiInitAllBlocks(s);
+  else if (!s.ai[p] || !s.ai[p]!.inited) initAIBlock(s, p);
   ensureAIOrig(s, w);
   syncAIOrders(s);
   const b = s.ai[p]!;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { apply } from '../../src/engine/commands';
-import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiDropInvalidRuin, aiItemReachable, aiHeroPickItem, aiHeroChoose, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, aiIdealGarrison, aiGarrisonSurplus, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
+import { aiApplyProduction, aiBuyFlyerSlot, aiChooseProduction, aiCityGoodSlot, aiCityProducing, aiClaimOrphan, aiSetProduction, aiHeroCensus, aiMayAllyHuman, aiPickCityForType, aiPickTypeToBuy, aiStackAt, aiStackAtAny, aiStepHeroCities, aiNewGroup, aiOrderDest, aiSetOrders, aiClearOrders, aiRetarget, aiDisbandUnit, aiDisbandStack, aiGarrisonHold, aiGarrisonList, aiGarrisonThin, aiGroundPickup, aiHeroHandover, aiGarrisonHeroes, aiGarrisonItems, aiNearestEnemy, aiNearestCity, aiCityAttackable, aiSiteAt, aiTempleRank, aiRuinValid, aiDropInvalidRuin, aiItemReachable, aiHeroPickItem, aiHeroChoose, aiGarrisonSort, aiGarrisonStrike, aiStackHasHero, aiStackLead, aiStackMinMP, aiStackUnits, aiStepBuyProduction, aiStep0, aiStep7, aiStepProduction, aiTurn, aiTypeFlag, aiWeakestSlot, aiIdealGarrison, aiGarrisonSurplus, aiInitAllBlocks, blankAIBlocks, blankAIOrig, clearAIOrder, copyAIAllyFlag, ensureAIOrig, initAIBlock, notorietyOnStanceDrop, syncAIOrders } from '../../src/engine/ai';
 import { FOG_BYTES_PER_PLAYER, FOG_MAP_W, fogBit, fogReveal } from '../../src/engine/fog';
 import { terrainAt } from '../../src/engine/terrain';
 import type { World } from '../../src/data/world';
@@ -110,9 +110,11 @@ describe('AIInitBlock (FUN_10020ae8 / FUN_10020640)', () => {
   });
 });
 
-describe('the first computer turns initialise the block once', () => {
-  test('End Turn rolls 21 personality dice on top of the 8 already counted, and does not move', () => {
+describe('the blocks are set up once, at Begin Game (PPC FUN_1005a6ac -> FUN_1000c67c)', () => {
+  test('every side has its block before the first End Turn, which rolls no personality dice and does not move', () => {
     const { w, s } = turn1();
+    for (let p = 0; p < 8; p++) expect(s.ai[p]!.inited).toBe(true);
+    expect(s.ai[0]!.pPersonality).toBe(10);           // the human side's block is a Warlord's
     const placed = s.armies.map(a => [a.x, a.y, a.owner]);
     const r = apply(s, { type: 'endTurn' }, w);
     expect(r.state.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
@@ -142,7 +144,7 @@ describe('the first computer turns initialise the block once', () => {
       }
     }
     expect(r.state.diplomacy[0]).toBe(0x0A);          // the human's self byte is not this step
-    expect(r.state.ai[0]!.inited).toBe(false);
+    expect(r.state.ai[0]!.inited).toBe(true);
     expect(r.state.aiOrders).toHaveLength(r.state.armies.length);
     // no orders on turn 1 (the Knights stay home); a garrisoned record's home is its city
     expect(r.state.aiOrders.every(o => o.type === 0 && o.destX === -1 && o.destY === -1)).toBe(true);
@@ -160,6 +162,18 @@ describe('the first computer turns initialise the block once', () => {
     }
     // (the second End Turn rolls the computer turns' own dice, not the personality again: the
     // biases above are unchanged)
+  });
+
+  test('a save with no block set up gets all eight at the first computer turn (FUN_1000c9c8 -> FUN_1000c724(1)), sides 7..0', () => {
+    const { w, s } = turn1();
+    const t = structuredClone(s);
+    t.ai = blankAIBlocks();
+    const r = apply(t, { type: 'endTurn' }, w).state;
+    for (let p = 0; p < 8; p++) expect(r.ai[p]!.inited).toBe(true);   // the human's too: not per side
+    const u = structuredClone(t);
+    const c = u.rngCalls;
+    aiInitAllBlocks(u);
+    expect(u.rngCalls - c).toBe(24);                   // three personality dice a block
   });
 
   test('removeArmy shifts the order of the records above it', () => {
@@ -4121,6 +4135,12 @@ describe('aiGarrisonSurplus (FUN_1001072c)', () => {
     const out = [{ rec: recB, slot: 0 }, { rec: recB, slot: 1 }, { rec: recA, slot: 0 }];
     b.role[ci] = 4;
     b.turnsOwned[ci] = 9;
+    // the dice the reading below needs (2, 2, then 1, 1), whatever the seed's stream holds here
+    for (let k = 0; k < 10000; k++) {
+      const r = { rng: t.rng, rngCalls: 0 };
+      if ([0, 1, 2, 3].map(() => dice(r, 1, 2, 0)).join() === '2,2,1,1') break;
+      dice(t, 1, 2, 0);
+    }
     const calls = t.rngCalls;
     aiGarrisonSurplus(t, w, 1, ci, out);
     // total 3, ideal 2. Pass 1: the scan walks {B,1} (str 9: skipped, no

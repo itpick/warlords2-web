@@ -84,6 +84,7 @@ describe('the computer\'s battle (FUN_10030490 through PathAttack)', () => {
     aiBattleMemory(t, 2, 0, 0, 1, 2, false);
     const m = t.ai[2]!.battleMem;
     expect([m[0]![0], m[1]![0], m[2]![0], m[3]![0], m[4]![0], m[5]![0]]).toEqual([1, 4, 2, 1, 1, 1]);
+    t.ai[5]!.inited = false;                           // (every block is set up at Begin Game)
     aiBattleMemory(t, 5, 0, 1, 1, 1, true);            // an uninited block remembers nothing
     expect(t.ai[5]!.battleMem.flat().every(v => v === 0)).toBe(true);
   });

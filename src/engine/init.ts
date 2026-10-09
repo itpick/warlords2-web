@@ -18,7 +18,7 @@ import { EMPTY, NEUTRAL, newArmy, recalcArmyStrength } from './armies';
 import { FOG_BYTES_PER_PLAYER, fogAllKnown, fogUpdatePlayer } from './fog';
 import { newPathCache } from './move';
 import { advanceToNextPlayer, beginHumanTurn } from './turn';
-import { blankAIAllyFlag, blankAIBlocks, blankAIOrig } from './ai';
+import { aiInitAllBlocks, blankAIAllyFlag, blankAIBlocks, blankAIOrig } from './ai';
 import { blankNbDist, blankNbIdx } from './aiNb';
 import { ITEM_ST_NONE, ITEM_ST_RUIN } from './heroes';
 import { citySlotStat, slotUpkeep, typeStat } from './production';
@@ -119,6 +119,11 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
     const scratch = { rng: seed, rngCalls: 0 };
     for (let i = 0; i < 256; i++) s.hillPool.push(dice(scratch, 1, 3, 1));
   }
+
+  // --- The computer sides' blocks (PPC FUN_1005a6ac -> FUN_1000c67c, after the helmet die and
+  // before FUN_1003e13c's Begin Game): every side's personality dice, sides 7..0 (main.c sets a
+  // side's block up at its first computer turn). In the game stream with 'begin' too.
+  aiInitAllBlocks(s);
 
   // --- Turn order (PPC FUN_1003c838, before the rest of FUN_1003c368): 0..7, and with Random
   // Turns 20 swaps of two Dice(1,8,-1) picks (main.c uses Random()%8: X-1)

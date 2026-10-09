@@ -188,7 +188,8 @@ export interface GameState extends RngState {
    *  local table), rolled from the game stream when the scenario loads, before Begin Game
    *  (newGame). Kept so the overview replays and survives save/load. */
   hillPool: number[];
-  /** Eight AI blocks (main.c sAIBlocks). Uninited until that side's first computer turn. */
+  /** Eight AI blocks (main.c sAIBlocks), all set up at Begin Game (PPC FUN_1000c67c); a save
+   *  from before that has them uninited until the first computer turn. */
   ai: AIBlock[];
   /** Parallel to armies (main.c sAIOrd). Shifted by removeArmy. */
   aiOrders: AIOrder[];
