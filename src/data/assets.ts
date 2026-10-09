@@ -37,7 +37,7 @@ export type SmoothSet = { meta: SmoothMeta; atlas: Bitmap };
 /** blend.json: per measured fore colour, [dest pltt index][level 0..15] -> pltt index. */
 export type SmoothBlend = { fores: RGB[]; table: number[][][] };
 export type Manifest = { pict: number[]; cicn: number[]; icon?: number[]; fonts?: string[]; smooth?: string[]; blend?: string;
-  bin?: string[]; scenarioDirs?: Record<string, string>; cursors?: number[] };
+  bin?: string[]; scenarioDirs?: Record<string, string>; cursors?: number[]; sounds?: number[] };
 /** The bin/scenarioDir/cursor accessors over loaded data (shared by loadAssets and loadAssetsFs). */
 export function gameDataAccessors(bins: Map<string, Uint8Array>, dirs: Record<string, string>, cursors: Map<number, Cursor>):
   Pick<Assets, 'bin' | 'scenarioDir' | 'cursor'> {
@@ -104,4 +104,40 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
     pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'), icon: id => need(icons, id, 'icon'),
     font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'), smooth: groupSmooth(smooth), blend: blendLookup(blend),
     ...gameDataAccessors(bins, manifest.scenarioDirs ?? {}, cursors) };
+}
+
+/** The original's 'snd ' resources, copied one-time from warlords2-decompile/assets/sounds
+ *  into assets/sounds/<id>-<name>.wav (manifest key "sounds" lists the ids; tools/convert.py
+ *  preserves the key). The numeric prefix is the snd id (main.c's SND_ defines), the name
+ *  the resource's, lowercased. */
+const SOUND_NAMES: Record<number, string> = {
+  1000: 'army', 1001: 'army2', 1002: 'chord', 1003: 'ding', 1004: 'dramatic',
+  1005: 'orch', 1006: 'splash', 1007: 'turn', 1008: 'vbegin', 1009: 'vgold00',
+  1010: 'vgold01', 1011: 'vgold01a', 1012: 'vgreet0', 1013: 'vhero00', 1014: 'vhero01',
+  1015: 'vlose05', 1016: 'vlose10', 1017: 'vlose15', 1018: 'vlose20', 1019: 'vlose25',
+  1020: 'vlose35', 1021: 'vmess00', 1022: 'vmess01', 1023: 'vmess02', 1024: 'vmess03',
+  1025: 'vmoment', 1026: 'vquit', 1027: 'vwin05', 1028: 'vwin05a', 1029: 'vwin10',
+  1030: 'vwin15', 1031: 'vwin20', 1032: 'vwin25', 1033: 'vwin30', 1034: 'vwin35',
+  1035: 'war',
+};
+
+const soundCache = new Map<string, Promise<ArrayBuffer>>();
+
+/** Fetches assets/sounds/<id>-<name>.wav once and caches the bytes; the caller decodes
+ *  them with AudioContext.decodeAudioData (src/audio). Rejects on an unknown id or a
+ *  failed fetch (a missing file is a deployment bug, unlike a silent optional asset). */
+export async function soundFile(base: string, id: number): Promise<ArrayBuffer> {
+  const name = SOUND_NAMES[id];
+  if (!name) throw new Error(`unknown sound ${id}`);
+  const url = `${base}/sounds/${id}-${name}.wav`;
+  let p = soundCache.get(url);
+  if (!p) {
+    p = (async () => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`asset ${url}: HTTP ${r.status}`);
+      return r.arrayBuffer();
+    })();
+    soundCache.set(url, p);
+  }
+  return p;
 }

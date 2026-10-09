@@ -1,6 +1,7 @@
 // Browser entry: loads the assets, runs the App on the 1024x768 canvas at the largest uniform
 // scale that fits the window, maps pointer and keys into game coordinates, and offers full screen.
 import { loadAssets } from './data/assets';
+import { init as initAudio } from './audio';
 import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
 import { App, fitScale, toGame, SCREEN_W, SCREEN_H } from './ui/app';
@@ -139,6 +140,15 @@ async function boot() {
   }, 100);
 
   canvas.style.touchAction = 'none';   // pointer events, not browser panning/zooming, on the desktop
+  // Audio needs a user gesture before browsers allow it: the first click or key unlocks
+  // the sound context (src/audio). Later gestures are cheap no-ops.
+  const audioInit = (): void => {
+    initAudio(`${import.meta.env.BASE_URL}assets`);
+    window.removeEventListener('pointerdown', audioInit, true);
+    window.removeEventListener('keydown', audioInit, true);
+  };
+  window.addEventListener('pointerdown', audioInit, true);
+  window.addEventListener('keydown', audioInit, true);
   const mods = (e: MouseEvent | KeyboardEvent): Mods => ({ shift: e.shiftKey, option: e.altKey, command: e.metaKey || e.ctrlKey });
   const at = (e: PointerEvent): MouseEv => ({ ...toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale), mods: mods(e), when: e.timeStamp });
   canvas.addEventListener('pointerdown', e => {

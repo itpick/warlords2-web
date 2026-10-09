@@ -225,6 +225,10 @@ def main(argv=None):
     manifest['bin'] = bins
     manifest['scenarioDirs'] = dirs
     manifest['cursors'] = curs
+    # 'sounds' is owned by a one-time copy, not this converter: the original's 'snd '
+    # resources were extracted to warlords2-decompile/assets/sounds and copied to
+    # assets/sounds/<id>-<name>.wav (36 files). Preserve the key here so a wholesale
+    # asset regeneration does not drop it; re-add files there if the copy ever changes.
     dump_json(manifest, 'manifest.json')
     if failed:                                     # a decoder regression must not drop assets silently
         sys.exit(1)

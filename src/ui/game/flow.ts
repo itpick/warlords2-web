@@ -8,6 +8,8 @@ import type { Assets } from '../../data/assets';
 import type { GameEvent } from '../../engine/commands';
 import type { Point } from '../../engine/state';
 import { buildStack } from '../../engine/stack';
+import { play as playSnd } from '../../audio';
+import { soundForBeep, soundForCityCaptured, soundForKill, soundForTurnBegin, soundForWarIntro } from '../../audio/events';
 import { speed as currentSpeed, wait, type Speed } from '../speed';
 import type { Win, WindowManager } from '../wm';
 import { BannerWindow } from './banner';
@@ -110,6 +112,8 @@ export class GameFlow {
           c.shortcutsLive = false;
           c.phase = 'banner';
           c.onChange();
+          // the turn banner's bong, as the splash appears (ShowTurnSplash, main.c:32190)
+          playSnd(soundForTurnBegin());
           const b = new BannerWindow(this.a, c.state.players[e.player]?.name ?? '', e.turn);
           await this.modal(b, b.done);
           break;
@@ -292,8 +296,12 @@ export class GameFlow {
     c.phase = 'battle';
     c.onChange();
     const human = c.state.players[battle.attSide]?.human !== false;
+    // the WAR cry over the target tile, held ~2s for a human mover (FUN_1002d93c:
+    // "snd WAR, played synchronously (~2 s), only for a human mover"); fast speed
+    // skips the hold, and the sound with it
     const war = warIntro(human, this.speedMode());
     if (war) {
+      playSnd(soundForWarIntro(human)!);
       c.warAt = battle.at;
       c.onChange();
       await this.pause(war.ticks * TICK_MS);
@@ -302,9 +310,17 @@ export class GameFlow {
     const bw = new BattleWindow(this.a, battle, { speed: this.speedMode() });
     if (this.speedMode() !== 'fast') {
       this.wm.add(bw);
+      let lastKill = -1;
       while (bw.phase().kind !== 'result') {
         await this.pause(TICK_MS);
         bw.elapse(1);
+        // each kill fires its sound once, at its boom step (ShowBattle's kill loop:
+        // PlaySound(attDied ? SND_ARMY : SND_ARMY2), main.c:18227)
+        const ph = bw.phase();
+        if (ph.kind === 'boom' && ph.kill !== lastKill) {
+          lastKill = ph.kill;
+          playSnd(soundForKill(battle.kills[ph.kill]!.side));
+        }
         c.onChange();
       }
     }
@@ -347,6 +363,9 @@ export class GameFlow {
     const c = this.ctl;
     for (const e of events) {
       if (e.type === 'occupy') {
+        // the capture notice's chord (ShowCityCaptureNotification's PlaySound(SND_CHORD),
+        // main.c:17039); occupy is where the notice shows (CaptureCityFinish -> View 3800)
+        playSnd(soundForCityCaptured());
         c.phase = 'city';
         c.controlsLive = true;
         c.onChange();
@@ -438,8 +457,10 @@ export class GameFlow {
   /** Runs a flow started by an event handler; a failure goes to onError. */
   spawn(p: Promise<void>): void { p.catch(err => this.onError(err)); }
 
-  /** SysBeep (sound is milestone 5). */
-  private beep(): void { this.beeps++; }
+  /** SysBeep -> the chord: main.c's invalid-move feedback is PlaySound(SND_CHORD)
+   *  (define 192 "invalid move / error"; DirectAttackStep main.c:16078, no-path
+   *  FUN_10017cb4 main.c:37965). */
+  private beep(): void { this.beeps++; playSnd(soundForBeep()); }
 }
 
 function formatElim(dat: string, name: string): string {
