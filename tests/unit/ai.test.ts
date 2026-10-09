@@ -12,6 +12,8 @@ import { decodeSave, encodeSave } from '../../src/engine/save';
 import { dice } from '../../src/engine/rng';
 import { aiNeighbourEnsure } from '../../src/engine/aiNb';
 import { turn1, END_TURN_T1_CALLS } from '../util/game';
+import { aiSetupZones } from '../../src/engine/init';
+import { razeCity } from '../../src/engine/victory';
 import type { AIOrder, GameState } from '../../src/engine/state';
 
 const biases = (s: GameState, p: number) => {
@@ -255,8 +257,52 @@ test('step 0 clears the self diplomacy nibble and resets roles 13 and 11', () =>
   expect(t.ai[1]!.role[mine]).toBe(5);          // quick+hidden only rewrites on turns 1 and 2
 });
 
-test('the original owner of each city is taken once, on the first computer turn, and rolls nothing', () => {
+test('a new game claims the zones (PPC FUN_1001db60): capitals, then the computer sides round-robin with a Dice(1,10,-1) per city', () => {
   const { w, s } = turn1();
+  expect(s.aiOrigValid).toBe(true);
+  const real = (ci: number) => realCity(s, w, ci);
+  for (let p = 0; p < 8; p++) {
+    const c = s.players[p]!.capital, ci = s.cities.findIndex((k, i) => i < s.cityCount && k.x === c.x && k.y === c.y);
+    if (s.players[p]!.alive) expect(s.aiOrig[ci]).toBe(p);
+  }
+  // the human side (0) is not in the round-robin: only its capital is its own
+  expect(s.aiOrig.filter(o => o === 0)).toHaveLength(1);
+  for (let ci = 0; ci < 140; ci++) if (!real(ci)) expect(s.aiOrig[ci]).toBe(0x0f);
+  const claimed = s.aiOrig.filter((o, ci) => real(ci) && o !== 0x0f).length;
+  expect(claimed).toBe(Array.from({ length: s.cityCount }, (_, ci) => ci).filter(real).length);   // every real city
+  // replayed from blank: the first claim is side 7's city nearest its capital (last index on a tie),
+  // one Dice(1,10,-1) per city claimed (80 cities - 8 capitals)
+  const t = structuredClone(s);
+  const calls = t.rngCalls;
+  aiSetupZones(t, w);
+  expect(t.rngCalls - calls).toBe(claimed - 8);
+  const c7 = t.players[7]!.capital;
+  let first = -1, bd = 1000;
+  for (let ci = t.cityCount - 1; ci >= 0; ci--) {
+    const c = t.cities[ci]!;
+    if (!real(ci) || (c.x === c7.x && c.y === c7.y) || t.players.some(pl => pl.alive && pl.capital.x === c.x && pl.capital.y === c.y)) continue;
+    const d = Math.trunc(Math.hypot(c.x - c7.x, c.y - c7.y));
+    if (d < bd) { bd = d; first = ci; }
+  }
+  expect(t.aiOrig[first]).toBe(7);
+  // no computer side: every living side but the best of one Dice(1,100,0) each claims
+  const h = structuredClone(s);
+  for (const pl of h.players) if (pl.alive) pl.human = true;
+  const hc = h.rngCalls;
+  aiSetupZones(h, w);
+  expect(h.rngCalls - hc).toBe(8 + claimed - 8);
+  const lone = [0, 1, 2, 3, 4, 5, 6, 7].filter(p => h.aiOrig.filter(o => o === p).length === 1);
+  expect(lone).toHaveLength(1);
+  // a raze leaves the city in no one's zone (FUN_1004f438: city+0x2f = 0x0F)
+  const r = structuredClone(s);
+  razeCity(r, first, 7);
+  expect(r.aiOrig[first]).toBe(0x0f);
+});
+
+test('without zones (a save from before them) the original owner of each city is taken once, on the first computer turn, and rolls nothing', () => {
+  const base = turn1(), w = base.w, s = structuredClone(base.s);
+  s.aiOrigValid = false;
+  s.aiOrig = blankAIOrig();
   expect(s.aiOrigValid).toBe(false);
   expect(s.aiOrig).toEqual(blankAIOrig());
   const t = structuredClone(s);

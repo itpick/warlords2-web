@@ -14,7 +14,7 @@ export const TEST_SEED = 1;
  *  cost roll. It was 29 while the computer turn ran only its prelude (7 names, 7 x 3 Knight bias
  *  dice, the cost roll). A regression ratchet of this replica, not a count taken from the
  *  original. */
-export const END_TURN_T1_CALLS = 313;
+export const END_TURN_T1_CALLS = 323;
 export function erythea(): { w: World; setup: SetupState } {
   const a = testAssets();
   const idx = a.scenarios.findIndex(s => s.name === 'Erythea Campaign');

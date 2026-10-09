@@ -45,10 +45,11 @@ function addGold(s: GameState, g: number): void {
 
 /** main.c ClearCityToRuin (PPC FUN_1004f438, one raze routine): the city is no one's and its 2x2
  *  becomes the razer's ruin tiles (0xA0 + 2 * owner + dx + dy * 0x10), owner nibble 0x0F; the
- *  cities vectored to it stop producing. */
+ *  cities vectored to it stop producing; its zone (city+0x2f, aiOrig) is no one's. */
 export function razeCity(s: GameState, ci: number, capturer: number): void {
   const city = s.cities[ci]!;
   city.owner = 0x0f;
+  if (ci < s.aiOrig.length) s.aiOrig[ci] = 0x0f;        // FUN_1004f438: city+0x2f = 0x0F
   // FUN_1004f438: the razed city's vector clears; a city vectored to it stops producing
   city.vector = -1;
   for (const o of s.cities) if (o.vector === ci) { o.progress = 0; o.production = -1; o.vector = -1; }

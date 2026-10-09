@@ -120,7 +120,8 @@ export function copyAIAllyFlag(s: GameState, p: number): void {
   s.aiAllyFlag[p] = s.ai[p]!.allyHumans;
 }
 
-/** main.c AIOrigEnsure. Once per game, not per side. No dice. Not AISetupZones. */
+/** main.c AIOrigEnsure: for a save from before the zones (aiSetupZones, PPC FUN_1001db60, sets
+ *  aiOrigValid at Begin Game), the owners once, on the first computer turn. No dice. */
 export function ensureAIOrig(s: GameState, w: World): void {
   if (s.aiOrigValid) return;
   const out = blankAIOrig();
