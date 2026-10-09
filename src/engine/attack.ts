@@ -176,7 +176,7 @@ export function aiBattleMemory(
  *  CheckAndResolveCombat). Both: the attacked-by bit, the rounds, the dead removed, the defending
  *  AI's battle memory, the tower bit, the capture, the medal, the advance on a win. The human's
  *  result lines roll the fled-garrison line and the Victory choice; the computer's battle at a
- *  foreign city below War breaks the treaty first (with Diplomacy on), its lines roll nothing,
+ *  foreign city below War breaks the treaty before the rounds (with Diplomacy on), its lines roll nothing,
  *  and the city is simply taken (CaptureCityFinish shows View 3800 only to a human).
  *  Returns whether the attacker won. */
 function fight(
@@ -186,6 +186,12 @@ function fight(
   const lead = m.movers[0]!;
   const b = gatherBattle(s, w, lead, to);
   battleValues(s, w, b);                                   // FUN_100ac0cc before the rounds
+  // FUN_10030490: a computer's battle at a city of another side below War breaks the treaty
+  // (FUN_100300e8, its dice) right after FUN_100ac0cc, before the attacked-by bit and the rounds
+  if (!human && b.city >= 0 && s.options.diplomacy && m.owner >= 0 && m.owner < 8) {
+    const co = s.cities[b.city]!.owner;
+    if (co >= 0 && co < 8 && co !== m.owner && (s.diplomacy[m.owner * 8 + co]! & 3) !== 2) breakTreaty(s, m.owner, co);
+  }
   if (b.city >= 0 && m.owner >= 0 && m.owner < 8) s.cities[b.city]!.attackedBy |= 1 << m.owner;
   const won = battleRounds(s, w, b);                       // an empty defender list wins and rolls nothing
   // applyBattle / capture remove dead records and slide the later ones down, so the battle
@@ -194,11 +200,6 @@ function fight(
   const heroesLeft = b.att.filter(u => u.hp >= 0 && u.type === HERO).length;
   const unitsLeft = b.att.filter(u => u.hp >= 0).length;
   let movers = applyBattle(s, w, b, m.movers);
-  // FUN_10030490: a computer's battle at a city of another side below War breaks the treaty
-  if (!human && b.city >= 0 && s.options.diplomacy && m.owner >= 0 && m.owner < 8) {
-    const co = s.cities[b.city]!.owner;
-    if (co >= 0 && co < 8 && co !== m.owner && (s.diplomacy[m.owner * 8 + co]! & 3) !== 2) breakTreaty(s, m.owner, co);
-  }
   // FUN_1000dc4c: the defending side's AI remembers the attack
   aiBattleMemory(s, b.defOwner, m.owner, heroesLeft, unitsLeft, b.att.length, b.city >= 0 || b.terr === 10);
   if (won) {
