@@ -33,7 +33,7 @@
 // yields the real frame timeline (an 812 s capture stayed 812 s where -c:v copy gave 347 s).
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test, type Page } from '@playwright/test';
 
 const envInt = (name: string, dflt: number, min = 0): number => {
@@ -157,10 +157,11 @@ async function installTap(page: Page): Promise<boolean> {
 }
 
 /** Reads every recorded take back in slices (a take blob does not fit one evaluate) and
- *  concatenates the takes' bytes: the takes are one MediaRecorder's restarts, so the webm
- *  streams are self-contained per take and a simple byte join plays as one stream. */
-async function collectAudio(page: Page): Promise<{ mime: string; bytes: number; b64: string } | null> {
-  return page.evaluate(() => new Promise<{ mime: string; bytes: number; b64: string } | null>(resolve => {
+ *  returns the takes' base64 strings apart: they are self-contained webm streams (one per
+ *  MediaRecorder restart) that Node concatenates byte-wise. They must be decoded per take —
+ *  Buffer.from(joined, 'base64') stops at the first take's '=' padding. */
+async function collectAudio(page: Page): Promise<{ mime: string; bytes: number; b64s: string[] } | null> {
+  return page.evaluate(() => new Promise<{ mime: string; bytes: number; b64s: string[] } | null>(resolve => {
     const w = window as unknown as { __wlRecorder?: { takes: Array<{ rec: MediaRecorder; chunks: Blob[]; mime: string }> } };
     const st = w.__wlRecorder;
     if (!st) { resolve(null); return; }
@@ -179,15 +180,16 @@ async function collectAudio(page: Page): Promise<{ mime: string; bytes: number; 
         }
         return b64;
       };
-      let mime = 'audio/webm', bytes = 0, b64 = '';
+      let mime = 'audio/webm', bytes = 0;
+      const b64s: string[] = [];
       for (const take of st.takes) {
         const blob = new Blob(take.chunks, { type: take.mime });
         if (blob.size < 100) continue;                     // a header-only take (or empty)
         mime = take.mime;
         bytes += blob.size;
-        b64 += await b64Of(blob);
+        b64s.push(await b64Of(blob));
       }
-      resolve(st.takes.length ? { mime, bytes, b64 } : null);
+      resolve(st.takes.length ? { mime, bytes, b64s } : null);
     };
     const cur = st.takes[st.takes.length - 1];
     if (!cur || cur.rec.state === 'inactive') { void finish(); return; }
@@ -209,7 +211,7 @@ test('record a full scripted game of the Erythea Campaign (video + audio)', asyn
   const page = await context.newPage();
   await installTap(page);
   const video = page.video();
-  let audio: { mime: string; bytes: number; b64: string } | null = null;
+  let audio: { mime: string; bytes: number; b64s: string[] } | null = null;
   let rounds = 0, over = false, error: string | null = null;
   let battles = 0, aiTurns = 0, lastPhase = '';   // battle windows only appear at original speed
   let last: Awaited<ReturnType<typeof stats>> | null = null;
@@ -312,17 +314,33 @@ test('record a full scripted game of the Erythea Campaign (video + audio)', asyn
   }
 
   const videoPath = video ? await video.path() : null;
-  const audioFile = audio ? join(RAW, 'audio.webm') : null;
-  if (audio && audioFile) writeFileSync(audioFile, Buffer.from(audio.b64, 'base64'));
-  writeFileSync(join(RAW, 'log.txt'), log.join('\n') + '\n');
+  // one file per take: the takes are separate webm streams (each starts with its own EBML
+  // header and its timestamps restart at 0), so a byte join is not decodable past the first
+  // take — ffmpeg's concat demuxer joins them properly.
+  const audioFiles: string[] = [];
+  if (audio) {
+    audio.b64s.forEach((b64, i) => {
+      const f = join(RAW, `audio-${String(i).padStart(3, '0')}.webm`);
+      writeFileSync(f, Buffer.from(b64, 'base64'));
+      audioFiles.push(f);
+    });
+  }  writeFileSync(join(RAW, 'log.txt'), log.join('\n') + '\n');
 
-  // mux video + audio → the deliverable mp4
+  // mux video + the concatenated audio takes → the deliverable mp4
   let muxError: string | null = null;
   if (videoPath && existsSync(videoPath)) {
-    const args = ['-y', '-i', videoPath, ...(audioFile ? ['-i', audioFile] : []),
+    const audioList = join(RAW, 'audio.txt');
+    if (audioFiles.length) {
+      writeFileSync(audioList, audioFiles.map(f => `file '${resolve(f).replace(/'/g, "'\\''")}'`).join('\n') + '\n');
+    }
+    const audioArgs = audioFiles.length
+      ? ['-f', 'concat', '-safe', '0', '-i', audioList, '-c:a', 'aac', '-b:a', '128k']
+      : ['-an'];
+    const args = ['-y', '-i', videoPath, ...audioArgs,
+      '-map', '0:v', ...(audioFiles.length ? ['-map', '1:a'] : []),
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
-      ...(audioFile ? ['-c:a', 'aac', '-b:a', '128k'] : ['-an']), '-shortest', MP4];
-    try { execFileSync(FFMPEG, args, { stdio: ['ignore', 'ignore', 'pipe'] }); }
+      '-shortest', MP4];
+    try { execFileSync(FFMPEG, args, { stdio: ['ignore', 'ignore', 'pipe'], maxBuffer: 64 * 1024 * 1024 }); }
     catch (e) { muxError = String(e); }
     if (muxError === null && existsSync(MP4)) copyFileSync(MP4, join('videos', 'web-fullgame.mp4'));
   }
@@ -333,7 +351,7 @@ test('record a full scripted game of the Erythea Campaign (video + audio)', asyn
     battles, aiTurns, stepsPerTurn: STEPS,
     startedAt: new Date(t0).toISOString(), finishedAt: new Date().toISOString(),
     wallSeconds: Math.round((Date.now() - t0) / 1000),
-    video: videoPath, audio: audioFile, audioMime: audio?.mime ?? null, audioBytes: audio?.bytes ?? 0,
+    video: videoPath, audioTakes: audioFiles, audioMime: audio?.mime ?? null, audioBytes: audio?.bytes ?? 0,
     mp4: MP4, stable: join('videos', 'web-fullgame.mp4'), error, muxError,
   };
   writeFileSync(join(RAW, 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n');
