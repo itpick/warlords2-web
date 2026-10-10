@@ -136,19 +136,47 @@ def write_bin(rel: str, data: bytes, out: list):
     out.append(rel)
 
 
+def overview_indices(pict: bytes, pal: list) -> bytes:
+    """A scenario's PICT 10001 (the prerendered 224x312 overview) as one byte per pixel: the
+    first pltt 1000 entry with the pixel's exact colour (the engine maps that entry's colour
+    through Color2Index, as it does for PICT 1012). Every shipped overview uses pltt colours
+    only; a pixel that does not is an error."""
+    im = pictdec.decode(pict).convert('RGB')
+    first = {}
+    for i, c in enumerate(pal):
+        first.setdefault(tuple(c), i)
+    out, raw = bytearray(), im.tobytes()
+    for i in range(0, len(raw), 3):
+        px = (raw[i], raw[i + 1], raw[i + 2])
+        if px not in first:
+            raise ValueError(f'PICT 10001 colour {px} is not in pltt 1000')
+        out.append(first[px])
+    assert im.size == (224, 312), im.size
+    return bytes(out)
+
+
 def game_data(app: dict, terrain: dict) -> tuple:
     """Raw resources the engine parses (src/data/*.ts): each scenario's SCN/MAP/RD 10000
-    (main.c GameInit copies them raw into gs, gMapTiles and gRoadData), the default terrain
-    set's DAT 30000 (unit table, main.c LoadArmySprites), 30010-30017 (hero names) and 30020
-    (MAPCOLOR) (main.c LoadTerrainSprites), and the app's DAT 1011 (the item list; byte-equal
-    to every scenario's 'ITM ' 10000, which PPC FUN_10039180 reads)."""
+    (main.c GameInit copies them raw into gs, gMapTiles and gRoadData), its 'AI  ' 10000 (the
+    city neighbour table PPC FUN_1001db60 takes as is: AI.bin) and its PICT 10001 (the overview
+    FUN_1002869c draws instead of building one: OV.bin, see overview_indices), the default
+    terrain set's DAT 30000 (unit table, main.c LoadArmySprites), 30010-30017 (hero names) and
+    30020 (MAPCOLOR) (main.c LoadTerrainSprites), and the app's DAT 1011 (the item list;
+    byte-equal to every scenario's 'ITM ' 10000, which PPC FUN_10039180 reads)."""
     bins, dirs = [], {}
+    pltt = app[('pltt', 1000)][1]
+    n = struct.unpack('>H', pltt[:2])[0]
+    pal = [[c >> 8 for c in struct.unpack('>3H', pltt[16 + i * 16:22 + i * 16])] for i in range(n)]
     for sc in scenarios():
         r = read_fork(os.path.join(GAME, sc['file']))
         d = 'scenarios/' + slug(sc['file'])
         dirs[sc['file']] = d
         for t, name in (('SCN ', 'SCN'), ('MAP ', 'MAP'), ('RD  ', 'RD')):
             write_bin(f'{d}/{name}.bin', r[(t, 10000)][1], bins)
+        if ('AI  ', 10000) in r:
+            write_bin(f'{d}/AI.bin', r[('AI  ', 10000)][1], bins)
+        if ('PICT', 10001) in r:
+            write_bin(f'{d}/OV.bin', overview_indices(r[('PICT', 10001)][1], pal), bins)
     for i in [30000, 30020] + list(range(30010, 30018)):
         write_bin(f'terrain/Grasslands/DAT{i}.bin', terrain[('DAT ', i)][1], bins)
     write_bin('data/DAT1011.bin', app[('DAT ', 1011)][1], bins)

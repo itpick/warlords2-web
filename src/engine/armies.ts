@@ -18,6 +18,7 @@ export function newArmy(): Army {
     upkeep: [0, 0, 0, 0], xp: [0, 0, 0, 0], medals: [0, 0, 0, 0], power: 0,
     status: 0, fortify: 0, mp: 0, originOwner: 0, moved: 0, heroLevel: 0, orders: 0,
     dest: { x: -1, y: -1 }, items: [0, 0, 0, 0], visited: false, group: 0, defending: false,
+    uid: [-1, -1, -1, -1],
   };
 }
 

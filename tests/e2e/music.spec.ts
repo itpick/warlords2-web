@@ -1,6 +1,7 @@
 // The background music in a real browser: after the first gesture the AudioContext runs and
-// the title tune (RSTARTUP, 1024) is scheduled on it; Begin Game switches to a human-turn
-// tune (main.c LoadAndPlayMusic MUSIC_STATE_TURN). Nobody listens here: the first tests check
+// the title tune (RSTARTUP, 1024) is scheduled on it; Begin Game's first turn switches to the
+// hero tune of the free offer (PPC FUN_10065d24 phase 0, the engine's 'music' event). Nobody
+// listens here: the first tests check
 // the context, the fetched tune and the scheduled voices; the last measures a render's onsets
 // and pitches against the decoded notes (tests/util/audiocheck.ts).
 import { readFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ type Music = { state: number; track: number | null; name: string | null; playing
 const music = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (window as unknown as { __wl: { music: Music } }).__wl.music);
 
-test('title music after the first click, a turn tune after Begin Game', async ({ page }) => {
+test('title music after the first click, the turn-1 offer\'s hero tune after Begin Game', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto('/');
@@ -36,10 +37,17 @@ test('title music after the first click, a turn tune after Begin Game', async ({
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => (window as any).__wl.screen === 'setup');
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => (window as any).__wl.music.state === 1 && (window as any).__wl.music.scheduled > 0);
-  const turn = await music(page);
-  console.log('turn', JSON.stringify(turn));
-  expect([1000, 1004, 1006, 1009, 1010, 1016, 1017, 1023]).toContain(turn.track);
+  // a new game plays no turn tune (PPC FUN_10029ac0, which does, loads a saved game): the title
+  // tune lasts through the banner; after it, FUN_10065d24 phase 0 shows the free hero offer with
+  // RINT11 (FUN_10092484(4))
+  await page.waitForFunction(() => (window as any).__wl.phase === 'banner' && (window as any).__wl.idle === true);
+  expect((await music(page)).state).toBe(0);
+  const box = (await page.locator('#screen').boundingBox())!;
+  await page.mouse.click(box.x + 510 * box.width / 1024, box.y + 320 * box.width / 1024);
+  await page.waitForFunction(() => (window as any).__wl.music.state === 4 && (window as any).__wl.music.scheduled > 0);
+  const hero = await music(page);
+  console.log('hero', JSON.stringify(hero));
+  expect(hero.track).toBe(1011);
 
   // the music switch: off stops the voices, on restarts the state's music
   await page.evaluate(() => (window as any).__wl.setMusic(false));

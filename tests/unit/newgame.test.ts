@@ -17,7 +17,9 @@ describe('newGame (Erythea, Sirians, Beginner)', () => {
   test('turn 1, Sirians first, the banner then the free hero offer', () => {
     expect([s.turn, s.current]).toEqual([1, 0]);
     expect(g.events[0]).toEqual({ type: 'turnBegins', player: 0, turn: 1 });
-    expect(g.events[1]).toMatchObject({ type: 'heroOffer', offer: { player: 0, city: MIREA, cost: 0, initial: true } });
+    // the offer's hero tune (FUN_10065d24 phase 0: FUN_10092484(4), no roll) goes before it
+    expect(g.events[1]).toEqual({ type: 'music', state: 4, tune: 1011 });
+    expect(g.events[2]).toMatchObject({ type: 'heroOffer', offer: { player: 0, city: MIREA, cost: 0, initial: true } });
     expect(s.pending?.initial).toBe(true);
   });
   test('the offered name is one of the first 8 Sirian names (turn 1 caps the pick at 8)', () => {
@@ -45,8 +47,8 @@ describe('newGame (Erythea, Sirians, Beginner)', () => {
     expect(at).toHaveLength(1);
     expect([at[0]!.types[0], at[0]!.owner, at[0]!.mp]).toEqual([4, 0, 16]);
   });
-  test('the other capitals get the remake\'s picks (docs/RE_starting_armies.md; Starfire differs from the original)', () => {
-    const caps: [number, number, number][] = [[48, 121, 22], [42, 86, 9], [14, 137, 7], [103, 64, 26], [41, 48, 4], [85, 70, 4], [18, 20, 24]];
+  test('the other capitals: the best of the city\'s own (jittered) slots, FUN_1001e794 set 3 (Starfire: Pegasi; the SCN\'s stats picked Heavy Cav.)', () => {
+    const caps: [number, number, number][] = [[48, 121, 22], [42, 86, 9], [14, 137, 7], [103, 64, 26], [41, 48, 4], [85, 70, 8], [18, 20, 24]];
     for (const [x, y, t] of caps) expect(s.armies[armiesAt(s, x, y)[0]!]!.types[0]).toBe(t);
   });
   test('72 neutral garrisons of Scouts, fortified', () => {
@@ -141,15 +143,17 @@ describe('structure, not seed coincidence', () => {
   test('seed 1 (Heavy Cav. slot not jittered): regression pins', () => {
     const { s, m } = check(TEST_SEED);
     expect(m.income).toBe(38);
-    // 1434 calls: the 256-roll overview hill pool and the vbegin helmet die (Dice(1,30,10)) come
-    // first; was 1370 before the helmet (Task 2), 1362 before the zones' 72 Dice(1,10,-1) (PPC
-    // FUN_1001db60). How many rolls follow depends on the values drawn.
-    expect(s.rngCalls).toBe(1434);
-    expect([m.slotStrength, m.slotTurns, m.slotMove, m.slotCost]).toEqual([[4, 4, 2, 0], [2, 3, 4, 0], [8, 16, 14, 0], [5, 8, 16, 0]]);
+    // 1210 calls: the vbegin helmet die (Dice(1,30,10)) and the 24 personality dice of Begin
+    // Game's computer blocks come first (no overview hill pool: Erythea has its PICT 10001); was
+    // 1434 with the pool and without the blocks, 1370 before the helmet (Task 2), 1362 before the
+    // zones' 72 Dice(1,10,-1) (PPC FUN_1001db60). How many rolls follow depends on the values drawn.
+    expect(s.rngCalls).toBe(1210);
+    expect([m.slotStrength, m.slotTurns, m.slotMove, m.slotCost]).toEqual([[3, 4, 2, 0], [2, 3, 4, 0], [8, 16, 16, 0], [6, 8, 16, 0]]);
   });
-  // seed 69 (was 14 before the hill pool moved the stream): cost and moves both jittered
-  test('seed 69: the Heavy Cav. slot is jittered (cost 6, moves 18) and the unit and the gold follow it', () => {
-    const { s, m } = check(69);
+  // seed 7 (69 before the Begin Game blocks and the PICT overview moved the stream, 14 before the
+  // hill pool): cost and moves both jittered
+  test('seed 7: the Heavy Cav. slot is jittered (cost 6, moves 18) and the unit and the gold follow it', () => {
+    const { s, m } = check(7);
     expect([m.slotCost[CAV_SLOT], m.slotMove[CAV_SLOT]]).toEqual([6, 18]);
     expect(s.players[0]!.gold).toBe(235);
     expect(s.armies[armiesAt(s, 86, 8)[0]!]!.mp).toBe(18);
@@ -161,8 +165,10 @@ describe('structure, not seed coincidence', () => {
     const idx = s.armies.filter(a => a.types[0] !== 0x1c).map(cityOf);
     expect(idx[0]).toBe(s.cityCount - 1);                                  // the last city first
     expect(idx.every((v, i) => i === 0 || v < idx[i - 1]!)).toBe(true);     // strictly descending
-    expect(s.armies.slice(0, 6).map(a => a.types.filter(t => t !== 0xff).length)).toEqual([1, 1, 1, 3, 4, 4]);
-    expect(s.rngCalls).toBe(1578);   // 256 pool + helmet die + 72 zone dice (was 1515 before the helmet, 1506 before the zones)
+    expect(s.armies.slice(0, 6).map(a => a.types.filter(t => t !== 0xff).length)).toEqual([1, 2, 2, 1, 4, 4]);
+    // helmet die + 24 personality dice + 72 zone dice (1578 with the 256-roll pool and without
+    // the blocks, 1515 before the helmet, 1506 before the zones)
+    expect(s.rngCalls).toBe(1362);
   });
 });
 
@@ -173,6 +179,8 @@ describe('the start side (PPC FUN_1003d4dc, main.c BeginNewGame): the first livi
     const g = newGame(w, q, TEST_SEED), s = g.state;
     const ge = turnEvents(g.events);
     expect(ge.map(e => e.type)).toEqual(['aiTurn', 'aiTurn', 'aiTurn', 'turnBegins', 'heroOffer']);
+    // the computer turns' tune first (one pick for the three), then the offer's hero tune
+    expect(g.events.filter(e => e.type === 'music').map(e => (e as { state: number }).state)).toEqual([2, 4]);
     expect(ge.slice(0, 3)).toEqual([0, 1, 2].map(player => ({ type: 'aiTurn', player })));
     expect(ge[3]).toEqual({ type: 'turnBegins', player: 3, turn: 1 });
     expect(ge[4]).toMatchObject({ type: 'heroOffer', offer: { player: 3, cost: 0, initial: true } });

@@ -105,9 +105,11 @@ test('at the original pacing a computer stack is shown with the halo while it mo
   }
 });
 
-test('a computer stack boards a boat out of a port and is drawn as the boat (fast speed, seed 2)', async ({ page }) => {
+// seed 1 (2 before the Begin Game computer blocks moved the stream): a record is embarked at the
+// turn-7 start
+test('a computer stack boards a boat out of a port and is drawn as the boat (fast speed, seed 1)', async ({ page }) => {
   test.setTimeout(400000);
-  await toPlay(page, '?speed=fast&scale=1&seed=2');
+  await toPlay(page, '?speed=fast&scale=1&seed=1');
   mkdirSync(OUT, { recursive: true });
   type R = Rec & { embarked: boolean };
   let boat: R | undefined, turn = 0;

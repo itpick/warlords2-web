@@ -133,6 +133,15 @@ def test_every_scenario_has_a_dir():
         for f in ('SCN', 'MAP', 'RD'):
             assert f'{d}/{f}.bin' in m['bin']
 
+def test_every_scenario_carries_its_ai_table_and_overview():
+    # 'AI  ' 10000 (100 x 6 neighbour indices, then 100 x 6 distances: PPC FUN_1001db60) and
+    # PICT 10001 as one pltt 1000 index per pixel of the 224x312 overview (FUN_1002869c)
+    m = json.load(open(MANIFEST))
+    for d in m['scenarioDirs'].values():
+        for f, size in (('AI', 1200), ('OV', 224 * 312)):
+            assert f'{d}/{f}.bin' in m['bin']
+            assert os.path.getsize(os.path.join(A, d, f'{f}.bin')) == size
+
 def test_cursors_have_hotspots():
     from PIL import Image
     m = json.load(open(MANIFEST))

@@ -95,18 +95,18 @@ describe('the flood (FUN_100448e4)', () => {
   });
 });
 
-describe('aiNeighbourBuild (FUN_1001d66c / FUN_1001d27c)', () => {
+describe('aiNeighbourBuild (FUN_1001d66c / FUN_1001d27c): the table of a map without its own', () => {
   test('building rolls nothing and marks nbValid', () => {
     const { w, s } = turn1();
     const calls = s.rngCalls;
-    aiNeighbourEnsure(s, w);
+    aiNeighbourBuild(s, w);
     expect(s.nbValid).toBe(true);
     expect(s.rngCalls).toBe(calls);
   });
 
   test('every listed neighbour is a real city within the big flood radius', () => {
     const { w, s } = turn1();
-    aiNeighbourEnsure(s, w);
+    aiNeighbourBuild(s, w);
     const n = Math.min(s.cityCount, NB_ROWS);
     let filled = 0;
     for (let ci = 0; ci < n; ci++) {
@@ -129,7 +129,8 @@ describe('aiNeighbourBuild (FUN_1001d66c / FUN_1001d27c)', () => {
   });
 
   test('two close cities list each other; a rebuild is a no-op', () => {
-    const { w, s } = turn1();
+    const { w: w0, s } = turn1();
+    const w = { ...w0, aiNb: undefined };                // no 'AI  ' 10000: Ensure builds it
     aiNeighbourEnsure(s, w);
     let found = false;
     for (let ci = 0; ci < s.cityCount && !found; ci++) {

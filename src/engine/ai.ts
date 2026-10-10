@@ -64,6 +64,7 @@ import { citySlotStat } from './production';
 import { aiNeutralNeighbours, aiNeighbourEnsure, aiNeighbours, AI_NB } from './aiNb';
 import { HERO, S } from '../data/units';
 import { playerIncome, playerUpkeep, techFlag } from './turnstart';
+import { recsAtDesc, unitsInDesc } from './unitTable';
 
 export const AI_CITIES = 140;
 
@@ -785,22 +786,19 @@ export function aiRecMaxMoves(a: { types: number[]; baseMove: number[] }): numbe
   return m === 127 ? 0 : m;
 }
 
-/** main.c AIStackAt (the gather before FUN_1001e014). Own records on (x, y)
- *  whose order front and type match, from the last record down, at most
- *  eight records and eight units. A record that would put the unit count
- *  past 8 is skipped, and the scan continues. minMoves 0 does not test
- *  moves; otherwise the record's minimum base-move byte must be at least
- *  that. A lead slot of 0xFF, an x below 0, or another owner is not ours.
- *  The scan stops at 100 records (80c0b12 is rejected). A missing order
- *  word is not front 0 / type 0. Writes nothing. No dice. Not called from
- *  aiTurn. */
+/** main.c AIStackAt (PPC FUN_1001ee88, the gather before FUN_1001e014). Own records on (x, y)
+ *  whose order front and type match, in the original's unit-table order (the tile's units from
+ *  the highest index down: recsAtDesc), at most eight records and eight units. A record that
+ *  would put the unit count past 8 is skipped, and the scan continues. minMoves 0 does not test
+ *  moves; otherwise the record's minimum base-move byte must be at least that. A lead slot of
+ *  0xFF, an x below 0, or another owner is not ours. Only records below 100 count (80c0b12 is
+ *  rejected). A missing order word is not front 0 / type 0. Writes nothing. No dice. */
 export function aiStackAt(s: GameState, p: number, x: number, y: number, front: number, type: number, minMoves: number): { recs: number[]; units: number } {
-  const n = Math.min(s.armies.length, 100);
   const recs: number[] = [];
   let units = 0;
-  for (let i = n - 1; i >= 0 && recs.length < 8; i--) {
+  for (const i of recsAtDesc(s, p, x, y)) {
+    if (recs.length >= 8) break;
     const a = s.armies[i]!;
-    if (!aiRecMine(s, p, i) || a.x !== x || a.y !== y) continue;
     const o = s.aiOrders[i];
     if (!o || o.front !== front || o.type !== type) continue;
     if (minMoves !== 0 && aiRecMaxMoves(a) < minMoves) continue;
@@ -813,18 +811,15 @@ export function aiStackAt(s: GameState, p: number, x: number, y: number, front: 
   return { recs, units };
 }
 
-/** main.c AIStackAtAny (FUN_1001ed3c). The same gather as AIStackAt with no
- *  order test. minMP 0 does not read MP; otherwise the record's mp low byte
- *  must be at least that. A record that would pass eight units is skipped.
- *  The scan stops at 100 records. Writes nothing. No dice. Not called from
- *  aiTurn. */
+/** main.c AIStackAtAny (FUN_1001ed3c). The same gather as AIStackAt (the unit-table order) with
+ *  no order test. minMP 0 does not read MP; otherwise the record's mp low byte must be at least
+ *  that. A record that would pass eight units is skipped. Writes nothing. No dice. */
 export function aiStackAtAny(s: GameState, p: number, x: number, y: number, minMP: number): { recs: number[]; units: number } {
-  const n = Math.min(s.armies.length, 100);
   const recs: number[] = [];
   let units = 0;
-  for (let i = n - 1; i >= 0 && recs.length < 8; i--) {
+  for (const i of recsAtDesc(s, p, x, y)) {
+    if (recs.length >= 8) break;
     const a = s.armies[i]!;
-    if (!aiRecMine(s, p, i) || a.x !== x || a.y !== y) continue;
     if (minMP !== 0 && (a.mp & 0xff) < minMP) continue;
     const u = aiRecUnits(a);
     if (units + u > 8) continue;
@@ -1036,6 +1031,7 @@ export function aiDisbandUnit(s: GameState, w: World, rec: number, slot: number)
   a.upkeep[slot] = 0;
   a.xp[slot] = 0;
   a.medals[slot] = 0;
+  if (a.uid) a.uid[slot] = -1;       // main.c UidKill
   const live = [0, 1, 2, 3].filter(k => a.types[k] !== 0xff);
   if (live.length === 0) return;
   if (live.length !== 4 && !live.every((k, i) => k === i)) {
@@ -1050,6 +1046,7 @@ export function aiDisbandUnit(s: GameState, w: World, rec: number, slot: number)
     a.upkeep = take(a.upkeep, 0);
     a.xp = take(a.xp, 0);
     a.medals = take(a.medals, 0);
+    if (a.uid) a.uid = take(a.uid, -1);   // main.c UidMove: the units keep their indices
   }
   a.sprite = a.types[0]!;
   recalcArmyStrength(a);
@@ -1281,9 +1278,9 @@ export function aiGarrisonSort(
  *  the emptied unit, whose type byte is then 0xFF) and `disbanded` is set,
  *  so the emptied record is compacted with the rest. unitCount is an unsigned byte, added before
  *  any overflow disband. A type-1 order aimed at this city loses type and
- *  target and nothing else. The first 32 slots are the list. A later slot
- *  is disbanded and the index is retried, so a unit that slides down is
- *  counted too. The record stays. cflags bit 2 is set, bits 0x30 are
+ *  target and nothing else. The side's units in the 2x2, in the original's
+ *  unit-table order (highest index first), are the list; past 32 they are
+ *  disbanded. The record stays. cflags bit 2 is set, bits 0x30 are
  *  cleared, and the hero and spec bits follow the counts. No pickup, no
  *  handover, no dice. Not called from aiTurn. Not a move. */
 export function aiGarrisonList(
@@ -1330,20 +1327,26 @@ export function aiGarrisonList(
     const o = s.aiOrders[i];
     if (o && o.type === 1 && o.target === ci) { o.type = 0; o.target = 0; }
     if (o && o.type !== 0) ordered += units;
-    for (let k = 0; k < 4; k++) {
-      const t = a.types[k] ?? 0xff;
-      if (t === 0xff) continue;
-      if (t === 0x1c) { heroes++; heroRec = i; }
-      if (aiTypeFlag(w, t, 0) !== 0) flyers++;
-      if (aiTypeFlag(w, t, 4) !== 0) spec++;
-      if (list.length < 32) list.push({ rec: i, slot: k });
-      else {
-        aiDisbandUnit(s, w, i, k);
-        disbanded = true;
-        k--;
-      }
-    }
   }
+  // the units in the order FUN_10010b30 walks the unit table: from the last index down; every one
+  // past the 32nd is disbanded, from the highest slot of each record down so the later entries'
+  // slots stay valid (main.c AIUnitsInDesc, whose 64-unit array the original does not have)
+  const drop: { rec: number; slot: number }[] = [];
+  for (const u of unitsInDesc(s, p, cx, cy, cx + 1, cy + 1)) {
+    const t = s.armies[u.rec]!.types[u.slot] ?? 0xff;
+    if (t === 0x1c) { heroes++; heroRec = u.rec; }
+    if (aiTypeFlag(w, t, 0) !== 0) flyers++;
+    if (aiTypeFlag(w, t, 4) !== 0) spec++;
+    if (list.length < 32) list.push(u);
+    else drop.push(u);
+  }
+  for (let q = 0; q < drop.length; q++) {
+    let best = q;
+    for (let j = q + 1; j < drop.length; j++)
+      if (drop[j]!.rec === drop[best]!.rec && drop[j]!.slot > drop[best]!.slot) best = j;
+    if (best !== q) { const tmp = drop[q]!; drop[q] = drop[best]!; drop[best] = tmp; }
+  }
+  for (const u of drop) { aiDisbandUnit(s, w, u.rec, u.slot); disbanded = true; }
   let flags = (b.cflags[ci] ?? 0) & ~0x30;
   if (heroes !== 0) flags |= 0x20;
   if (spec !== 0) flags |= 0x10;

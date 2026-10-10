@@ -47,6 +47,12 @@ export interface Army {
    *  TryTempleBlessing's ext+0x3500 short). Absent = none. The computer's blessings stay in its
    *  order word (aiRoam aiBlessedAt). */
   blessed?: number;
+  /** The original's unit-table index of each slot's unit (-1 for an empty slot). The original keeps
+   *  one entry per unit in a 1000-entry table and a new unit takes the lowest free index (PPC
+   *  FUN_10021434); its computer player walks a tile's units from the highest index down
+   *  (FUN_10018b14, FUN_1001a470, FUN_10010b30, FUN_10014e44, FUN_1001ee88, FUN_1001ed3c). A unit
+   *  keeps its index when it moves between records and slots; a dead unit frees it (unitTable.ts). */
+  uid: number[];
 }
 
 /** sCityData (stride 0x20) + the ext city record (ext+0x24C + i*0x5C): cities first, then sites. */
@@ -192,13 +198,15 @@ export interface GameState extends RngState {
   pathCache: PathCacheEntry[];
   /** The overview's hill/mountain pixel pool: 256 x Dice(1,3,1) values 2..4 (PPC FUN_10063af8's
    *  local table), rolled from the game stream when the scenario loads, before Begin Game
-   *  (newGame). Kept so the overview replays and survives save/load. */
+   *  (newGame), only for a map without its own overview (PICT 10001; every shipped scenario has
+   *  one, and its pool is empty). Kept so the overview replays and survives save/load. */
   hillPool: number[];
   /** gs+0x1422: each side's history lines of the round (PPC FUN_10038c60; history.ts). */
   historyLines: HistorySide[];
   /** The rounds' history records (PPC FUN_10038890; history.ts). */
   history: HistoryRound[];
-  /** Eight AI blocks (main.c sAIBlocks). Uninited until that side's first computer turn. */
+  /** Eight AI blocks (main.c sAIBlocks), every side's (a human's too) built at Begin Game (PPC
+   *  FUN_1000c67c); an older save's uninited block is built at that side's first computer turn. */
   ai: AIBlock[];
   /** Parallel to armies (main.c sAIOrd). Shifted by removeArmy. */
   aiOrders: AIOrder[];
@@ -227,6 +235,17 @@ export interface GameState extends RngState {
   /** gs+0x1142 + p*0xC, the quest records (src/engine/quests.ts); absent until a side first
    *  takes a quest (older saves load without it). */
   quests?: QuestRec[];
+  /** The music state the engine last chose and its tune (PPC FUN_10092484 / main.c
+   *  LoadAndPlayMusic: the same state again keeps its tune and rolls nothing; a new one rolls its
+   *  pick from the game stream). Absent before the first choice (and in older saves). */
+  music?: { state: number; tune: number };
+  /** The voice advisor's switch (the original's voice preference, FUN_1002772c): the helmet's
+   *  rolls (FUN_10092c5c) are made only with it on. Absent = on. */
+  voice?: boolean;
+  /** gs+0x108 + p: the city count, a multiple of 5, the helmet last spoke about (signed byte);
+   *  gs+0x100 + p: 1 after a winning line, 2 after a losing one (FUN_10092c5c mode 5). Absent = 0. */
+  voiceLevel?: number[];
+  voiceMood?: number[];
   /** The game has stopped: 'noHuman' when the last human side fell (the original lets the
    *  computer sides play on: milestone 4). */
   over: 'noHuman' | null;

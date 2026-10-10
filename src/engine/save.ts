@@ -8,6 +8,7 @@ import { blankAIAllyFlag, blankAIBlocks, blankAIOrig } from './ai';
 import { blankNbDist, blankNbIdx } from './aiNb';
 import { blankHistoryLines } from './history';
 import { HERO } from '../data/units';
+import { unitTableSync } from './unitTable';
 
 /** JSON has no typed arrays: a Uint8Array rides as `{ u8: base64 }`. */
 function encodeValue(_k: string, val: unknown): unknown {
@@ -54,6 +55,12 @@ export function decodeSave(text: string, w: World): GameState {
   if (!Array.isArray(s.history)) s.history = [];
   // saves from before the fix drew a female hero with sprite 0x1D (the side's Standard)
   for (const a of s.armies) if (a.types[0] === HERO && a.sprite === 0x1d) a.sprite = HERO;
+  // saves from before the unit-table indices: every unit takes one in record and slot order
+  // (main.c LoadGameFromFile: UidReset + UidSync)
+  if (s.armies.some(a => !Array.isArray(a.uid) || a.uid.length !== 4)) {
+    for (const a of s.armies) a.uid = [-1, -1, -1, -1];
+  }
+  unitTableSync(s);
   s.pathCache = newPathCache();
   if (s.scenario !== w.scenario.file) throw new Error('save: different scenario');
   return s;

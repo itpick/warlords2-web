@@ -28,7 +28,11 @@ export function isHillTile(w: World, x: number, y: number, tiles: Uint8Array = s
   return (w.scenario.roads[y * MAP_W + x]! & 0x1f) === 0 && idx >= HILL_FIRST && idx <= HILL_LAST;
 }
 
-/** main.c BuildOverviewBase / PPC FUN_10063af8: 224x312 pltt 1000 indices. PICT 1012 (the ocean
+/** The overview base, 224x312 pltt 1000 indices. A scenario with its own overview (PICT 10001,
+ *  World.overview: every shipped one) has it drawn as is (PPC FUN_1002869c); a tile whose map
+ *  tile has changed since (a razed city) is repainted from MAPCOLOR as below (FUN_10064498
+ *  repaints the changed tiles; a ruin is not a hill tile, so no pool is read). A map without
+ *  one: main.c BuildOverviewBase / PPC FUN_10063af8. PICT 1012 (the ocean
  *  gradient) under, then each tile's four quadrant pixels (TL, TR, BL, BR) from MAPCOLOR
  *  (DAT 30020): road tiles `[1120 + q*20 + rd-1]`, others `[q*256 + idx]`; values < 16 remap
  *  through the little-endian short at `[1024 + col*2]`; non-road water (5) keeps the gradient;
@@ -37,7 +41,31 @@ export function isHillTile(w: World, x: number, y: number, tiles: Uint8Array = s
  *  never touches the RNG) in order; the 4th read can land one past the pool (0, white). */
 export function buildOverviewBase(a: Assets, w: World, hillPool: readonly number[], tiles: Uint8Array = scenarioTiles(w.scenario)): Uint8Array {
   const out = new Uint8Array(OV_W * OV_H);
-  const clut = new Clut(a.pal), ocean = a.pict(1012);
+  const clut = new Clut(a.pal);
+  if (w.overview) {
+    const map = a.pal.map(c => clut.color2Index(c));
+    for (let i = 0; i < OV_W * OV_H; i++) out[i] = map[w.overview[i]!] ?? 0;
+    const orig = scenarioTiles(w.scenario), mc = w.mapColor, sc = w.scenario;
+    let ocean: ReturnType<Assets['pict']> | null = null;
+    for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+      if (tiles[y * MAP_W + x] === orig[y * MAP_W + x]) continue;
+      const rd = sc.roads[y * MAP_W + x]! & 0x1f;
+      const idx = rd ? rd - 1 : tiles[y * MAP_W + x]!;
+      for (let q = 0; q < 4; q++) {
+        const px = x * 2 + (q & 1), py = y * 2 + (q >> 1);
+        let col = rd ? mc[1120 + q * 20 + idx]! : mc[q * 256 + idx]!;
+        if (col < 16) col = mc[1024 + col * 2]!;
+        if (!rd && col === WATER) {                  // water shows the ocean gradient (PICT 1012)
+          ocean ??= a.pict(1012);
+          const o = (py * ocean.width + px) * 4;
+          col = clut.color2Index([ocean.rgba[o]!, ocean.rgba[o + 1]!, ocean.rgba[o + 2]!]);
+        } else if (col === PLACEHOLDER) col = WHITE;
+        out[py * OV_W + px] = col;
+      }
+    }
+    return out;
+  }
+  const ocean = a.pict(1012);
   for (let y = 0; y < OV_H; y++) for (let x = 0; x < OV_W; x++) {
     const o = (y * ocean.width + x) * 4;
     out[y * OV_W + x] = clut.color2Index([ocean.rgba[o]!, ocean.rgba[o + 1]!, ocean.rgba[o + 2]!]);

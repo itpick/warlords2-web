@@ -31,12 +31,17 @@ export function rnd(s: RngState, n: number): number {
   return (random(s) & 0xffff) % n;
 }
 
+/** A tap on every dice() call (n, sides, add, the call count before it): same-seed comparisons
+ *  against the original's Random() log (tests/unit/samegame.test.ts). Null in play. */
+export const diceTrace: { log: ((n: number, sides: number, add: number, calls: number) => void) | null } = { log: null };
+
 /** PPC FUN_1005f230 (main.c Dice): n dice of `sides`, each trunc(|Random()| / 32767 * sides + 1),
  *  summed plus `add` and clamped to [add + n, add + n * sides]; sides 0 returns `add` with no
  *  Random() call. Plain double maths equals the original's fused multiply-add for every
  *  |r| <= 32767 and sides 1..1000 (verified by the reviewer). */
 export function dice(s: RngState, n: number, sides: number, add = 0): number {
   if (sides === 0) return add;
+  diceTrace.log?.(n, sides, add, s.rngCalls);
   let sum = 0;
   for (let i = 0; i < n; i++) sum += Math.trunc((Math.abs(random(s)) / 32767) * sides + 1);
   sum += add;

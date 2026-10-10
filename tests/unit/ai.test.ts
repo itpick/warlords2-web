@@ -110,9 +110,11 @@ describe('AIInitBlock (FUN_10020ae8 / FUN_10020640)', () => {
   });
 });
 
-describe('the first computer turns initialise the block once', () => {
-  test('End Turn rolls 21 personality dice on top of the 8 already counted, and does not move', () => {
+describe('the computer blocks are Begin Game\'s; the first computer turns do not initialise them again', () => {
+  test('every side has its block at turn 1 (the human\'s too); End Turn rolls no personality die and does not move', () => {
     const { w, s } = turn1();
+    for (let p = 0; p < 8; p++) expect(s.ai[p]!.inited).toBe(true);
+    const before = [1, 2, 3, 4, 5, 6, 7].map(p => biases(s, p));
     const placed = s.armies.map(a => [a.x, a.y, a.owner]);
     const r = apply(s, { type: 'endTurn' }, w);
     expect(r.state.rngCalls - s.rngCalls).toBe(END_TURN_T1_CALLS);
@@ -142,7 +144,8 @@ describe('the first computer turns initialise the block once', () => {
       }
     }
     expect(r.state.diplomacy[0]).toBe(0x0A);          // the human's self byte is not this step
-    expect(r.state.ai[0]!.inited).toBe(false);
+    expect(r.state.ai[0]!.pPersonality).toBe(10);      // the human's block is a Warlord's (FUN_10020640)
+    expect([1, 2, 3, 4, 5, 6, 7].map(p => biases(r.state, p))).toEqual(before);
     expect(r.state.aiOrders).toHaveLength(r.state.armies.length);
     // no orders on turn 1 (the Knights stay home); a garrisoned record's home is its city
     expect(r.state.aiOrders.every(o => o.type === 0 && o.destX === -1 && o.destY === -1)).toBe(true);
@@ -154,7 +157,8 @@ describe('the first computer turns initialise the block once', () => {
       expect(again.state.ai[p]!.rolesPassCount).toBe(r.state.ai[p]!.rolesPassCount + (ownedReal(again.state, p) > 0 ? 1 : 0));
       for (let ci = 0; ci < again.state.cityCount; ci++) {
         const c = again.state.cities[ci]!;
-        if (c.sType < 2 && terrainAt(again.state, w, c.x, c.y) === 10 && c.owner === p)
+        // a city held through both rounds (a city taken in round 2 starts its count again)
+        if (c.sType < 2 && terrainAt(again.state, w, c.x, c.y) === 10 && c.owner === p && r.state.cities[ci]!.owner === p)
           expect(again.state.ai[p]!.turnsOwned[ci]).toBe(2);
       }
     }
@@ -2159,10 +2163,12 @@ test('listing a city does not move its units', () => {
   b.role[ci] = 5; b.turnsOwned[ci] = 4; b.poolCount[ci] = 6;
   const listed = aiGarrisonList(t, w, 1, ci);
   expect(listed.ok).toBe(true);
+  // the unit-table order, highest index first (FUN_10010b30): the cloned records take fresh
+  // indices in record and slot order, so a record's later slot is walked before its first
   expect(listed.list).toEqual([
-    { rec: base + 7, slot: 0 }, { rec: base + 7, slot: 1 },
-    { rec: base + 6, slot: 0 }, { rec: base + 6, slot: 1 },
-    { rec: base + 5, slot: 0 }, { rec: base + 5, slot: 1 },
+    { rec: base + 7, slot: 1 }, { rec: base + 7, slot: 0 },
+    { rec: base + 6, slot: 1 }, { rec: base + 6, slot: 0 },
+    { rec: base + 5, slot: 1 }, { rec: base + 5, slot: 0 },
     { rec: base + 4, slot: 0 },
     { rec: base + 3, slot: 0 },
   ]);
@@ -2225,7 +2231,7 @@ test('listing a city does not move its units', () => {
   const nBefore = t.armies.length;
   const overflow = aiGarrisonList(t, w, 1, over);
   expect(overflow.list).toHaveLength(32);
-  expect(overflow.list[0]).toEqual({ rec: nBefore - 1, slot: 0 });
+  expect(overflow.list[0]).toEqual({ rec: nBefore - 1, slot: 3 });   // the highest unit-table index first
   expect(overflow.list.every(u => u.rec !== doomAt)).toBe(true);
   expect(overflow.ordered).toBe(2);                       // counted before the disband
   expect(overflow.heroes).toBe(1);                        // the slid hero is seen, then disbanded
@@ -2264,12 +2270,13 @@ test('listing a city does not move its units', () => {
   syncAIOrders(wrap);
   const wrapped = aiGarrisonList(wrap, w, 1, wci);
   expect(wrapped.list).toHaveLength(32);
-  expect(wrapped.list[0]).toEqual({ rec: 64, slot: 0 });
-  expect(wrapped.list[31]).toEqual({ rec: 57, slot: 3 });
+  expect(wrapped.list[0]).toEqual({ rec: 64, slot: 3 });   // the unit-table order: the last unit made first
+  expect(wrapped.list[31]).toEqual({ rec: 57, slot: 0 });
   expect(wb.unitCount[wci]).toBe(0);                      // 256 as an unsigned byte
   expect(wrapped.disbanded).toBe(true);
   expect(wrapped.heroes).toBe(0);
   expect(wrap.armies[56]!.types[0]).toBe(0xff);
+  expect(wrap.armies[1]!.types[0]).toBe(0xff);            // every unit past the 32nd goes
   expect(wrap.armies[56]!.x).toBe(wc.x);                  // emptied, not moved, not removed
   expect(wrap.armies.length).toBe(65);
   expect(wrap.armies[0]!.x).toBe(wc.x + 4);
@@ -4121,6 +4128,7 @@ describe('aiGarrisonSurplus (FUN_1001072c)', () => {
     const out = [{ rec: recB, slot: 0 }, { rec: recB, slot: 1 }, { rec: recA, slot: 0 }];
     b.role[ci] = 4;
     b.turnsOwned[ci] = 9;
+    t.rng = 1400258743;                                   // the stream these dice were pinned on
     const calls = t.rngCalls;
     aiGarrisonSurplus(t, w, 1, ci, out);
     // total 3, ideal 2. Pass 1: the scan walks {B,1} (str 9: skipped, no

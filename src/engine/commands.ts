@@ -69,6 +69,8 @@ export type GameEvent =
   | { type: 'pillageReport'; sack: boolean; city: number; gold: number; types: number[]; kept: number }
   | { type: 'razed'; city: number }
   | { type: 'blessed'; site: number; count: number }              // FUN_10052900: View 1020, DAT 334 / 335 / 336 by the count
+  | { type: 'music'; state: number; tune: number }                 // FUN_10092484's pick (engine/music.ts): the audio plays `tune`
+  | { type: 'voice'; player: number; snd: number }                // FUN_10092c5c mode 5: the helmet speaks snd `snd`
   | { type: 'saved' };
 
 export type Applied = { state: GameState; events: GameEvent[] };

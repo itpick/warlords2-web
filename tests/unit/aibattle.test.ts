@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { computerAttack, aiBattleMemory, breakTreaty } from '../../src/engine/attack';
 import { aiBattleGather, aiFloodForStack, aiReach, aiWinEstimate } from '../../src/engine/aiBattle';
-import { initAIBlock, syncAIOrders } from '../../src/engine/ai';
+import { blankAIBlock, initAIBlock, syncAIOrders } from '../../src/engine/ai';
 import { apply, type GameEvent } from '../../src/engine/commands';
 import { terrainAt } from '../../src/engine/terrain';
 import { turn1, addRecord } from '../util/game';
@@ -76,16 +76,35 @@ describe('the computer\'s battle (FUN_10030490 through PathAttack)', () => {
     expect([t.diplomacy[3 * 8 + 4]! & 0x0f, t.diplomacy[4 * 8 + 3]! & 0x0f]).toEqual([0x0a, 0x0a]);
   });
 
-  test('the defending computer remembers the attack (FUN_1000dc4c): heroes and units kept, battles, clean wins, city fights', () => {
+  test('the defender remembers its own losses (FUN_1000dc4c): heroes and units killed, battles, battles lost outright, city fights', () => {
     const { s } = turn1();
     const t = structuredClone(s);
     initAIBlock(t, 2);
-    aiBattleMemory(t, 2, 0, 1, 3, 3, true);
-    aiBattleMemory(t, 2, 0, 0, 1, 2, false);
+    aiBattleMemory(t, 2, 0, 1, 3, 3, true);             // a city battle: all 3 defenders dead, a hero among them
+    aiBattleMemory(t, 2, 0, 0, 1, 2, false);            // in the field: 1 of 2 dead
     const m = t.ai[2]!.battleMem;
     expect([m[0]![0], m[1]![0], m[2]![0], m[3]![0], m[4]![0], m[5]![0]]).toEqual([1, 4, 2, 1, 1, 1]);
-    aiBattleMemory(t, 5, 0, 1, 1, 1, true);            // an uninited block remembers nothing
+    t.ai[5] = blankAIBlock();
+    aiBattleMemory(t, 5, 0, 1, 1, 1, true);            // an uninited block (an older save's) remembers nothing
     expect(t.ai[5]!.battleMem.flat().every(v => v === 0)).toBe(true);
+  });
+
+  test('a real battle counts the defender\'s dead, not the attacker\'s survivors: a lost city fight is [5] (FUN_10018b14\'s reserve)', () => {
+    const { w, s } = turn1();
+    // side 1 attacks a side-2 city held by two weak units: both die
+    const { t, ci, rec, at } = besiege(w, s, [4, 4, 4, 4], [9, 9, 9, 9]);
+    const c = t.cities[ci]!;
+    c.owner = 2;
+    for (const a of t.armies) if (a.x >= c.x && a.x <= c.x + 1 && a.y >= c.y && a.y <= c.y + 1) a.x = c.x + 5;
+    addRecord(t, w, 2, c.x, c.y, [2], [1]);
+    addRecord(t, w, 2, c.x + 1, c.y, [0x1c], [1]);
+    syncAIOrders(t);
+    const ev: GameEvent[] = [];
+    expect(computerAttack(t, w, [rec], at, ev)).toBe(true);
+    const m = t.ai[2]!.battleMem;
+    // heroes killed 1, units killed 2, one battle, lost outright, one city battle, lost outright
+    expect([m[0]![1], m[1]![1], m[2]![1], m[3]![1], m[4]![1], m[5]![1]]).toEqual([1, 2, 1, 1, 1, 1]);
+    expect(t.ai[1]!.battleMem.flat().every(v => v === 0)).toBe(true);   // the attacker's own block keeps nothing
   });
 });
 
@@ -132,8 +151,30 @@ test('the human\'s battle feeds the defending computer\'s memory too', () => {
   const h = t.armies[hero]!;
   addRecord(t, w, 1, h.x + 1, h.y, [2], [1]);
   const r = apply(t, { type: 'move', armies: [hero], to: { x: h.x + 1, y: h.y } }, w);
-  expect(r.events.some(e => e.type === 'battle')).toBe(true);
-  expect(r.state.ai[1]!.battleMem[2]![0]).toBe(1);
+  const b = r.events.find(e => e.type === 'battle') as { won: boolean } | undefined;
+  expect(b).toBeDefined();
+  const m = r.state.ai[1]!.battleMem;
+  expect(m[2]![0]).toBe(1);
+  expect([m[1]![0], m[3]![0]]).toEqual(b!.won ? [1, 1] : [0, 0]);   // its one unit killed, or not
+});
+
+test('a human side has a block from Begin Game, so a computer\'s attack on it is remembered there (FUN_1000dc4c)', () => {
+  const { w, s } = turn1();
+  const t = structuredClone(s);
+  expect(t.ai[0]!.inited).toBe(true);
+  const hero = t.armies.findIndex(a => a.owner === 0 && a.types[0] === 0x1c);
+  const h = t.armies[hero]!;
+  const rec = addRecord(t, w, 1, h.x + 1, h.y, [4, 4, 4, 4], [9, 9, 9, 9]);
+  t.armies[rec]!.mp = 20;
+  syncAIOrders(t);
+  const defenders = t.armies.filter(a => a.owner === 0 && a.x === h.x && a.y === h.y).reduce((n, a) => n + a.types.filter(u => u !== 0xff).length, 0);
+  const ev: GameEvent[] = [];
+  const won = computerAttack(t, w, [rec], { x: h.x, y: h.y }, ev);
+  const m = t.ai[0]!.battleMem;
+  expect(m[2]![1]).toBe(1);
+  expect(won).toBe(true);
+  expect([m[1]![1], m[3]![1]]).toEqual([defenders, 1]);
+  expect(m[0]![1]).toBe(1);                             // the human's hero among the dead
 });
 
 test('the battle units follow the records the dead leave (the medal reads the survivor, not its neighbour)', async () => {

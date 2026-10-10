@@ -1,8 +1,8 @@
 // The original's step scripts (tools/infinitemac/devloop/scripts in $DEC) replayed in the browser
 // and compared with the original's screenshots of one run each: full_t1_t3 = the 8:43-8:44 PM run,
-// screens2 = the 11:45-11:48 AM run (tests/golden/README.md). Masked: Mac OS parts, the cursor, the
-// overview's hill pixels (hillMask: the original rolls them from its live seed, M2 Task 12) and the
-// random hero name; nothing else.
+// screens2 = the 11:45-11:48 AM run (tests/golden/README.md). Masked: Mac OS parts, the cursor and
+// the random hero name; nothing else. (The overview's hill pixels were masked while the replica
+// rolled its own pool; it draws Erythea's PICT 10001 now, as the original does, and they match.)
 import { expect, test, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -10,17 +10,31 @@ import { loadAssetsFs } from '../util/loadpng';
 import { loadWorld } from '../../src/data/world';
 import { newGame } from '../../src/engine/init';
 import { newSetup } from '../../src/engine/setup';
-import { inGameMasks, cursorBox, hillMask } from '../util/masks';
+import { inGameMasks, cursorBox } from '../util/masks';
 import { diffFraction } from '../util/pixdiff';
 import { rect, type Rect } from '../../src/gfx/bitmap';
 
 type Step = { click?: [number, number]; down?: [number, number]; up?: [number, number]; move?: [number, number]; wait?: number; shot?: string; up_hold?: number; rec?: string; audio?: string };
 
-/** The smallest seed whose turn-1 Sirian hero offer is male (the original's shots offer Sir Gregor). */
+/** The original's runs were made with seeds nobody recorded, so the replay takes the smallest seed
+ *  whose random outcomes the shots show agree with them: the turn-1 Sirian hero offer is male (the
+ *  original's shots offer Sir Gregor); the treasury shows 234 and Mirea's Heavy Cav. 16 moves
+ *  (the slot jitter, FUN_1003b9f8); and the sites around Mirea that the shots show are hidden
+ *  (FUN_10038fb8; a hidden site is drawn as an intact building) as they are there: The Old Cave
+ *  (89,20), Vallandar's Tomb (92,33) and Old Gwindhor (107,37) hidden, Old Marspray (99,14) and the
+ *  Statue of War (89,27) not (drag_test.minidrag_end shows the Statue as a plain ruin). Seed 1 met
+ *  all of it until the Begin Game computer blocks (FUN_1000c67c's 24 dice) moved the setup stream. */
+const SHOWN_SITES: [number, boolean][] = [[82, false], [83, true], [84, false], [87, true], [88, true]];
 function replaySeed(): number {
   const a = loadAssetsFs('assets'), w = loadWorld(a, 'Erythea Campaign');
   const idx = a.scenarios.findIndex(s => s.name === 'Erythea Campaign');
-  for (let seed = 1; ; seed++) if (!newGame(w, newSetup(a.scenarios[idx]!, idx), seed).state.pending!.female) return seed;
+  for (let seed = 1; ; seed++) {
+    const s = newGame(w, newSetup(a.scenarios[idx]!, idx), seed).state;
+    if (s.pending!.female || s.players[0]!.gold !== 234) continue;
+    const cav = s.armies.find(r => r.owner === 0 && r.x === 86 && r.y === 8);
+    if (cav?.mp !== 16) continue;
+    if (SHOWN_SITES.every(([i, hidden]) => !!s.cities[i]!.site.hard === hidden)) return seed;
+  }
 }
 /** shot name -> [golden, the most differing pixels allowed, in % of the unmasked screen]; shots not
  *  listed are skipped (with the reason). Each limit is the shot's measured value (the largest of
@@ -99,7 +113,6 @@ function dump(name: string, ours: ReturnType<typeof asBitmap>, gold: ReturnType<
   w(`tests/out/replay-${name}-ours.png`, ours); w(`tests/out/replay-${name}-golden.png`, gold); w(`tests/out/replay-${name}-diff.png`, d);
 }
 
-const world = loadWorld(loadAssetsFs('assets'), 'Erythea Campaign');
 
 async function replay(page: Page, script: string, shots: Record<string, [string, number]>) {
   await page.goto(`/?scale=1&seed=${replaySeed()}`);
@@ -128,12 +141,10 @@ async function replay(page: Page, script: string, shots: Record<string, [string,
     if (st.shot && shots[st.shot]) {
       const [golden, maxPct] = shots[st.shot]!;
       const gold = asBitmap(PNG.sync.read(readFileSync(`tests/golden/${golden}`)));
-      const masks = [...inGameMasks(), cursorBox(mouse[0], mouse[1]), ...hillMask(world)];
+      const masks = [...inGameMasks(), cursorBox(mouse[0], mouse[1])];
       if (st.shot.endsWith('hero')) {
         masks.push(rect(257 + 266 + 3, 150 + 241 + 3, 257 + 266 + 207, 150 + 241 + 19));   // the random hero name
-        masks.push(...hillMask(world, 277, 170));                                            // the hero window's overview
       }
-      if (st.shot.endsWith('city')) masks.push(...hillMask(world, 269, 170));               // the city window's overview
       if (st.shot === 'battle.victory') {
         // the result text names Sir Roger where the original names Sir Gregor
         // (tests/golden/README.md, turn-3 battle shots) — mask the two name lines

@@ -18,7 +18,8 @@ import { EMPTY, NEUTRAL, newArmy, recalcArmyStrength } from './armies';
 import { FOG_BYTES_PER_PLAYER, fogAllKnown, fogUpdatePlayer } from './fog';
 import { newPathCache } from './move';
 import { advanceToNextPlayer, beginHumanTurn } from './turn';
-import { blankAIAllyFlag, blankAIBlocks, blankAIOrig } from './ai';
+import { blankAIAllyFlag, blankAIBlocks, blankAIOrig, initAIBlock } from './ai';
+import { unitTableSync } from './unitTable';
 import { blankNbDist, blankNbIdx } from './aiNb';
 import { blankHistoryLines } from './history';
 import { ITEM_ST_NONE, ITEM_ST_RUIN } from './heroes';
@@ -31,10 +32,6 @@ export const SITE_EMPTY = 0, SITE_TEMPLE = 1, SITE_ITEM = 2, SITE_SAGE = 3, SITE
 const ITEM_TYPE_COMMAND = 2, ITEM_TYPE_FLYING = 5, ITEM_TYPE_MOVEMENT = 6, ITEM_TYPE_FLAT_PLUS = 8;
 const GAME_ITEM_COUNT = 22;
 const FIGHT_ORDER_OFS = 0x60b;       // gs+0x60C = SCN+0x60B (the 1-byte SCN/gs shift): 9 rows x 29
-
-/** One SCN slot with the SCN's own stats (main.c sScnSlotStats: turns, strength, moves), used only
- *  by the starting-unit choice. */
-type ScnSlot = { t: number; turns: number; str: number; move: number };
 
 /** FUN_1000a884: the Euclidean distance, truncated. */
 function dist(x1: number, y1: number, x2: number, y2: number): number {
@@ -61,10 +58,12 @@ function newCity(x: number, y: number, name: string): City {
 }
 
 /** Where `seed` is taken (M2 ledger, M3 entry criterion b). 'launch' (the app): randSeed when the
- *  scenario loads; the overview's hill pool (PPC FUN_10063af8) and, with the voice on, the
- *  helmet's 'vbegin' blink counter (FUN_10092c5c(1) from FUN_1005a6ac: Dice(1,30,10)) come first.
- *  'begin' (the lockstep against the C remake): randSeed at the remake's BeginNewGame entry, after
- *  both; the pool comes from a scratch stream with the same seed (overview pixels only). */
+ *  scenario loads; with the voice on, the helmet's 'vbegin' blink counter (FUN_10092c5c(1) from
+ *  FUN_1005a6ac: Dice(1,30,10)) comes first, and on a map without its own overview (PICT 10001)
+ *  the overview's hill pool (PPC FUN_10063af8) before it. 'begin' (the lockstep against the C
+ *  remake): randSeed at the remake's BeginNewGame entry, after both; a pool comes from a scratch
+ *  stream with the same seed (overview pixels only). `voice` also gates the helmet's turn
+ *  comments (GameState.voice). */
 export type NewGameOptions = { from?: 'launch' | 'begin'; voice?: boolean };
 
 /** Builds the new game and runs the first turn up to the free hero offer. Events: the turn-1
@@ -84,6 +83,7 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
     nbIdx: blankNbIdx(), nbDist: blankNbDist(), nbValid: false,
     historyLines: blankHistoryLines(), history: [],
     tiles: scenarioTiles(w.scenario),
+    voice: opts.voice ?? true, voiceLevel: Array<number>(8).fill(0), voiceMood: Array<number>(8).fill(0),
   };
   // main.c:8240 (68k CODE_117 FUN_00000ad2): every pair at Peace with Diplomacy on, else at War;
   // bits 2-3 the state, bits 0-1 its copy
@@ -107,20 +107,26 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
     s.players.push(pl);
   }
 
-  // --- The overview's hill pool (PPC FUN_10063af8: 256 x Dice(1,3,1) before its tile loop).
-  // The original builds the overview base when the setup window loads the scenario (PPC_0003
-  // view 0xBD0 -> FUN_1005887c -> FUN_10057448 -> FUN_1002869c -> FUN_100641d0 ->
-  // FUN_10063af8), i.e. before Begin Game (FUN_1005a6ac -> FUN_1003e13c(0,1) -> FUN_1003c838
-  // turn order, FUN_1003d4dc, FUN_1003c368). With 'launch', FUN_10092c5c(1)'s Dice(1,30,10)
-  // helmet blink counter (FUN_1005a6ac, voice advisor) follows; with 'begin' the pool is from a
-  // scratch stream so the game RNG starts at BeginNewGame entry.
-  if ((opts.from ?? 'launch') === 'launch') {
-    for (let i = 0; i < 256; i++) s.hillPool.push(dice(s, 1, 3, 1));
-    if (opts.voice ?? true) dice(s, 1, 30, 10);        // FUN_10092c5c(1): the helmet's blink counter
-  } else {
-    const scratch = { rng: seed, rngCalls: 0 };
-    for (let i = 0; i < 256; i++) s.hillPool.push(dice(scratch, 1, 3, 1));
+  // --- The overview. The setup window draws it when it loads the scenario (PPC_0003 view 0xBD0
+  // -> FUN_1005887c -> FUN_10057448 -> FUN_1002869c), before Begin Game. FUN_1002869c draws the
+  // scenario's own PICT 10001 (every shipped scenario has one: World.overview) and rolls
+  // nothing; only a map without one is built by FUN_100641d0 -> FUN_10063af8, whose hill pool
+  // is 256 x Dice(1,3,1) before its tile loop (the original's Random() log of an Erythea game has
+  // no FUN_10063af8 call: docs/2026-10-09-same-seed-ai.md in the decompile, fix 1). With 'begin'
+  // a pool is from a scratch stream so the game RNG starts at BeginNewGame entry.
+  const launch = (opts.from ?? 'launch') === 'launch';
+  if (!w.overview) {
+    const src = launch ? s : { rng: seed, rngCalls: 0 };
+    for (let i = 0; i < 256; i++) s.hillPool.push(dice(src, 1, 3, 1));
   }
+  if (launch && s.voice) dice(s, 1, 30, 10);           // FUN_10092c5c(1): the helmet's blink counter
+
+  // --- The Start button (FUN_1005a6ac -> FUN_1000c67c): every side's computer block, sides 7..0
+  // (FUN_10020ae8 -> FUN_10020640's three personality dice: a Knight 1d4 1d4 1d4, a Lord 1d4 1d4
+  // 1d8, a Warlord and a human side 1d10 1d8 1d6), before the turn order and the sites: the
+  // original's rolls 1-24 of an Erythea game. A human side gets a block too (the battle memory
+  // FUN_1000dc4c keeps for every defender).
+  for (let p = 7; p >= 0; p--) initAIBlock(s, p);
 
   // --- Turn order (PPC FUN_1003c838, before the rest of FUN_1003c368): 0..7, and with Random
   // Turns 20 swaps of two Dice(1,8,-1) picks (main.c uses Random()%8: X-1)
@@ -149,7 +155,6 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
   // --- Cities (main.c GameInit "Rebuild city records"; owners as FUN_1003c068 sets them: a living
   // side's capital is its own, every other city neutral)
   const scnC = scnCities(scn);
-  const scnSlots: ScnSlot[][] = [];
   s.cityCount = scnC.length;
   for (let i = 0; i < scnC.length; i++) {
     const c = scnC[i]!, city = newCity(c.x, c.y, c.name);
@@ -168,14 +173,6 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
       sl[3] = -1;
     }
     city.slots = sl;                                                            // ext+0x06
-    // main.c sScnSlotStats: the SCN's turns/strength/moves travel with their slot (packed)
-    const packed: ScnSlot[] = [];
-    for (let k = 0; k < 4; k++) {
-      const t = c.slots[k]!;
-      if (t < 0 || t === NAVY) continue;
-      packed.push({ t, turns: c.turns[k]!, str: c.strength[k]!, move: c.move[k]! });
-    }
-    scnSlots.push(packed);
     // 68k CODE_072 / PPC FUN_10048c90: defence from the filled slot count
     city.defence = sl.filter(t => t >= 0).length >= 3 ? 2 : 1;
     // ports: a Water (2) or Sea (9) tile among the 8 neighbours (ext+0x5A 0x08)
@@ -216,7 +213,8 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
   if (s.options.quickStart) quickStart(s);
   finalizeCitySlots(s, w);
   aiSetupZones(s, w);
-  startingArmies(s, w, scnSlots);
+  startingArmies(s, w);
+  unitTableSync(s);                  // the starting units' unit-table indices, in creation order (FUN_1002cbbc)
   mapFlags(s, w);
 
   // --- Notoriety (PPC FUN_1003c368): Dice(1,8), +400 for a human side under "I am the Greatest"
@@ -360,7 +358,7 @@ function ruinsAndItems(s: GameState, w: World): void {
     if (c.sType === 2) continue;                                 // temple: none
     if (c.site.kind === SITE_ALLIES) {
       if (!c.site.hard) {
-        if (siteFar(s, c)) c.site.allyRank = 3 + dice(s, 1, 3, 0);
+        if (siteFar(s, c)) c.site.allyRank = 4 + dice(s, 1, 3, -1);   // FUN_1003956c: Dice(1,3,-1) into the far list
         else { dice(s, 1, 2, -1); c.site.allyRank = 0xff; }
       } else c.site.allyRank = dice(s, 1, 4, -1);
     } else c.site.guardian = dice(s, 1, 9, 0);
@@ -530,23 +528,32 @@ function finalizeCitySlots(s: GameState, w: World): void {
   }
 }
 
-/** main.c BestCitySlotTypeW (PPC FUN_1001e794, 68k CODE_117 FUN_00000db4) over the SCN's own slot
- *  stats, weight set `set` (data+0xadd0/0xade0/0xadf0): score = str*sW + tW*(10 - min(turns',10))
- *  + move*mW/2 with str capped at 9 and turns' = turns+1 below strength 3 (not for set 6); slots
- *  3..0, strict '>' (ties keep the later slot). Set 3 = 10/5/1. -1: none. */
-function bestCitySlotTypeW(slots: ScnSlot[], set: number): number {
+/** main.c BestCitySlotTypeW (PPC FUN_1001e794, 68k CODE_117 FUN_00000db4), weight set `set`
+ *  (data+0xadd0/0xade0/0xadf0), over the city's OWN slot values (city+0x161a types, +0x161e turns,
+ *  +0x1622 strength, +0x1626 moves), which at a new game are the army set's stats after
+ *  FUN_1003b9f8's sort and jitter: str' = min(str + 2 with the current side's flag gs+0xF0, 9),
+ *  +2 more when the type's stat 15 is 1; turns' = turns+1 below strength 3 (not for set 6), capped
+ *  at 10; score = str'*sW + tW*(10 - turns') + move*mW/2; set 4 needs the flying flag (stat 16);
+ *  slots 3..0, strict '>' (ties keep the later slot). Set 3 = 10/5/1. -1: none. (It read the
+ *  SCN's own slot stats, which picked Light Cav. for Starfire where the original has Dwarves: the
+ *  C remake's chooser, verified 8/8 on an original Erythea turn-1 save, reads the city's.) */
+function bestCitySlotTypeW(s: GameState, w: World, ci: number, set: number): number {
   const kMoveW = [0, 1, 1, 1, 1, 1, 10, 0], kStrW = [0, 4, 10, 10, 10, 10, 1, 0], kTurnW = [0, 10, 10, 5, 5, 5, 10, 0];
   if (set < 0 || set > 7) return -1;
+  const c = s.cities[ci]!, tech = techFlag(w, s.current & 7);
   let best = 0, type = -1;
   for (let k = 3; k >= 0; k--) {
-    const sl = slots[k];
-    if (!sl || sl.t >= 29) continue;
-    let { turns, str } = sl;
+    const t = c.slots[k]!;
+    if (t < 0 || t >= 29) continue;
+    let turns = (c.slotTurns[k]! << 24) >> 24, str = ((c.slotStrength[k]! << 24) >> 24) + (tech ? 2 : 0);
+    const move = (c.slotMove[k]! << 24) >> 24;
     if (str > 9) str = 9;
+    if ((typeStat(w, t, S.SPECIAL) & 0xff) === 1) str += 2;
     if (set !== 6 && str < 3) turns++;
     if (turns > 10) turns = 10;
-    const score = ((str * kStrW[set]! + kTurnW[set]! * (10 - turns) + Math.trunc((sl.move * kMoveW[set]!) / 2)) << 16) >> 16;
-    if (score > best) { best = score; type = sl.t; }
+    if (set === 4 && (typeStat(w, t, S.FLY) & 0xff) === 0) continue;
+    const score = ((str * kStrW[set]! + kTurnW[set]! * (10 - turns) + Math.trunc((move * kMoveW[set]!) / 2)) << 16) >> 16;
+    if (score > best) { best = score; type = t; }
   }
   return type;
 }
@@ -586,7 +593,7 @@ function spawnCityUnits(s: GameState, w: World, ci: number, owner: number, type:
  *  then n = Dice(1,4,0) units with Quick Start (gs+0x128), else 1, of the city's best slot under
  *  weight set {1,6,2,3}[k] (FUN_1001e794); no scoring slot -> the 0x0B garrison instead.
  *  Stats as RefreshInitialArmyStats and StartingUnitsFromSlots leave them once the slots are final. */
-function startingArmies(s: GameState, w: World, scnSlots: ScnSlot[][]): void {
+function startingArmies(s: GameState, w: World): void {
   const kWeightSet = [1, 6, 2, 3];
   const ns = s.options.neutral;                                  // gs+0x11A
   for (let ci = Math.min(s.cityCount, 139) - 1; ci >= 0 && s.armies.length < 100; ci--) {
@@ -601,7 +608,7 @@ function startingArmies(s: GameState, w: World, scnSlots: ScnSlot[][]): void {
     }
     if (!garrison) {
       const n = s.options.quickStart ? dice(s, 1, 4, 0) : 1;
-      const t = k >= 0 && k < 4 ? bestCitySlotTypeW(scnSlots[ci]!, kWeightSet[k]!) : -1;
+      const t = k >= 0 && k < 4 ? bestCitySlotTypeW(s, w, ci, kWeightSet[k]!) : -1;
       if (t < 0) garrison = true;
       else spawnCityUnits(s, w, ci, o, t, n);
     }

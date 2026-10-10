@@ -10,6 +10,7 @@ import { EMPTY, newArmy, recalcArmyStrength, removeArmy } from './armies';
 import { ITEM_ST_CARRIED } from './heroes';
 import { clearAIOrder, syncAIOrders } from './ai';
 import { questTrackBegin, questTrackEnd, questTrackMoved } from './quests';
+import { uidOf } from './unitTable';
 
 /** One unit: a record and a slot (main.c AIUnit), the record held by identity. */
 export type AIUnitRef = { army: Army | null; slot: number };
@@ -19,6 +20,8 @@ export type AIUnitSnap = {
   type: number; moves: number; str: number; upkeep: number; xp: number; medals: number;
   mp: number; name: string; level: number; fromRec: Army; qx: number; qy: number;
   fortify: number; items: number[]; sprite: number;
+  /** The unit's index in the original's unit table (main.c AIUnitSnap.uid): it goes along. */
+  uid: number;
 };
 
 /** The record index of a unit ref, -1 when its record left the table. */
@@ -37,7 +40,7 @@ export function aiSnapUnit(s: GameState, rec: number, slot: number): AIUnitSnap 
   return {
     type: t, moves: a.baseMove[slot]!, str: a.strength[slot]!, upkeep: a.upkeep[slot]!, xp: a.xp[slot]!,
     medals: a.medals[slot]!, mp: a.mp & 0xff, name: a.name, level: a.heroLevel, fromRec: a,
-    qx: a.x, qy: a.y, fortify: a.fortify, sprite: a.sprite,
+    qx: a.x, qy: a.y, fortify: a.fortify, sprite: a.sprite, uid: uidOf(a, slot),
     items: t === 0x1c ? s.items.map((it, i) => (it.status === ITEM_ST_CARRIED && it.carrier === rec ? i + 1 : 0)).filter(i => i > 0) : [],
   };
 }
@@ -53,6 +56,7 @@ export function aiFillRecord(s: GameState, w: World, p: number, rec: number, uni
   units.forEach((u, k) => {
     a.types[k] = u.type; a.baseMove[k] = u.moves; a.strength[k] = u.str; a.upkeep[k] = u.upkeep; a.xp[k] = u.xp;
     a.medals[k] = u.medals;
+    a.uid[k] = u.uid;                                    // the units keep their table index
     if (u.mp < mp) mp = u.mp;
     if (u.type === 0x1c) hero = k;
     if (u.fortify > fort) fort = u.fortify;
@@ -104,6 +108,7 @@ export function aiRegroup(s: GameState, w: World, p: number, units: AIUnitSnap[]
     if (i < 0) continue;
     const a = s.armies[i]!;
     for (let k = 0; k < 4; k++) { a.types[k] = EMPTY; a.baseMove[k] = 0; a.strength[k] = 0; a.upkeep[k] = 0; a.xp[k] = 0; a.medals[k] = 0; }
+    a.uid = [-1, -1, -1, -1];
     a.items = [0, 0, 0, 0];
   }
   let i = 0, nextInv = 0, ok = true;
@@ -140,6 +145,7 @@ export function aiRegroup(s: GameState, w: World, p: number, units: AIUnitSnap[]
         if (k < 0) break;
         const u = units[i]!;
         a.types[k] = u.type; a.baseMove[k] = u.moves; a.strength[k] = u.str; a.upkeep[k] = u.upkeep; a.xp[k] = u.xp;
+        a.uid[k] = u.uid;
         i++;
       }
       recalcArmyStrength(a);

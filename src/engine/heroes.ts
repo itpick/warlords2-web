@@ -11,6 +11,7 @@ import { dice } from './rng';
 import { EMPTY, capitalOf, capitalXY, cityAt, clearBlessed, newArmy, recalcArmyStrength } from './armies';
 import { addHistoryLine } from './history';
 import { typeStat } from './production';
+import { giveUid } from './unitTable';
 
 export const ITEM_ST_NONE = 0, ITEM_ST_GROUND = 1, ITEM_ST_RUIN = 2, ITEM_ST_CARRIED = 3;
 
@@ -57,6 +58,7 @@ export function createHero(s: GameState, w: World, p: number, name: string, fema
   a.mp = a.baseMove[0]!;                         // +0x2E
   a.heroLevel = 1;                               // +0x31
   s.armies.push(a);
+  giveUid(s, a, 0);                              // FUN_10021434: the lowest free unit-table index
   s.players[p]!.heroGender = female ? 1 : 0;     // gs+0x594
   addHistoryLine(s, p, 0, cityAt(s, x, y), 0, a.name);   // FUN_10033280 -> FUN_10038c60: the hero's city
   return s.armies.length - 1;
@@ -194,6 +196,7 @@ export function addAlliesToStack(s: GameState, w: World, armyIdx: number, type: 
     dst.upkeep[ds] = 0;                                   // +0x22+k
     dst.xp[ds] = 0;                                       // +0x26+k
     dst.medals[ds] = 0;
+    giveUid(s, dst, ds);                                  // FUN_10021434
     clearBlessed(dst, ds);
     if (ds === 0) { dst.sprite = w.units[type]?.id ?? type; dst.mp = mv; }   // FUN_10053838: cur = moves
     recalcArmyStrength(dst);
