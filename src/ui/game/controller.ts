@@ -13,7 +13,7 @@ import { capitalXY } from '../../engine/armies';
 import { previewPath } from '../../engine/move';
 import { wait } from '../speed';
 import type { WindowManager } from '../wm';
-import { MAP_CONTENT, MAP_VIEW_H, MAP_VIEW_W } from './layout';
+import { CLASSIC_LAYOUT, tileScale, type Layout } from './layout';
 import { MapWindow } from './mapwin';
 import { OverviewWindow } from './overview';
 import { ControlWindow } from './controlwin';
@@ -42,8 +42,13 @@ const REVEAL_BOX = 280;
 
 export class GameController {
   state: GameState;
-  /** Map origin in pixels (sViewportX*40 + sViewPixX, ...). */
+  /** Map origin in view pixels at the current zoom (classic: map pixels, sViewportX*40 +
+   *  sViewPixX; the zoom scales the tiles, so the origin scrolls in view px). */
   view: Point = { x: 0, y: 0 };
+  /** The map zoom (1 = the original's 40 px tiles, 2 = 30, 3 = 20); 1 unless wide mode sets it. */
+  zoom: 1 | 2 | 3 = 1;
+  /** The layout the windows draw (the classic constants unless wide mode installs one). */
+  layout: Layout = CLASSIC_LAYOUT;
   selection: Selection | null = null;
   /** Drag or hover path preview (main.c:9260 sDragPreview / sPreviewCum): the steps after the
    *  lead's tile and the cumulative cost of each. */
@@ -99,15 +104,47 @@ export class GameController {
   }
 
   private clampView(px: number, py: number): Point {
-    const maxX = MAP_W * TILE - MAP_VIEW_W, maxY = MAP_H * TILE - MAP_VIEW_H;
-    return { x: Math.max(0, Math.min(px, maxX)), y: Math.max(0, Math.min(py, maxY)) };
+    // the map spans MAP*TILE view px at scale 1, MAP*TILE*sc at the zoom; the origin clamps to
+    // it (no tile quantisation: the original keeps sViewportX + sViewPixX, a within-tile offset)
+    const sc = this.tile(), L = this.layout;
+    const maxX = Math.trunc(MAP_W * TILE * sc) - L.mapViewW, maxY = Math.trunc(MAP_H * TILE * sc) - L.mapViewH;
+    return { x: Math.max(0, Math.min(Math.round(px), maxX)), y: Math.max(0, Math.min(Math.round(py), maxY)) };
   }
 
   /** main.c:1872 CenterViewportOn: the tile's centre to the middle of the view, clamped to the map
-   *  (measured on the original: Erythea, Mirea (86,8) -> origin (3072,0)). */
+   *  (measured on the original: Erythea, Mirea (86,8) -> origin (3072,0); the zoomed view centres
+   *  on the same tile through the scaled size). */
   centerOn(tx: number, ty: number): void {
-    const px = tx * TILE + TILE / 2 - Math.trunc(MAP_VIEW_W / 2), py = ty * TILE + TILE / 2 - Math.trunc(MAP_VIEW_H / 2);
+    const sc = this.tile(), L = this.layout;
+    const px = tx * TILE * sc + (TILE * sc - L.mapViewW) / 2, py = ty * TILE * sc + (TILE * sc - L.mapViewH) / 2;
     this.view = this.clampView(px, py);
+  }
+
+  /** The zoom's tile scale: 1, 3/4 or 1/2 (40 / 30 / 20 px tiles on screen). */
+  tile(): number { return tileScale(this.zoom); }
+
+  /** Sets the zoom level, keeping the map point at the view's centre centred. */
+  setZoom(z: 1 | 2 | 3): void {
+    this.zoomAt(z, { x: Math.trunc(this.layout.mapViewW / 2), y: Math.trunc(this.layout.mapViewH / 2) });
+  }
+
+  /** Zooms to level `z` (1..3), keeping the map point under the view-local `focus` under it. */
+  zoomAt(z: 1 | 2 | 3, focus: Point): void {
+    const old = this.tile(), sc = tileScale(z);
+    this.zoom = z;
+    // the map pixel under the focus (v/old + f/old tiles) keeps its screen spot: the view origin
+    // moves from v to (v + f) * sc/old - f, then clamps (which may pull the focus point)
+    const k = sc / old;
+    this.view = this.clampView((this.view.x + focus.x) * k - focus.x, (this.view.y + focus.y) * k - focus.y);
+  }
+
+  /** Zooms one step in / out around the view-local `focus` (or the view centre). True when the
+   *  level changed (already at the end: nothing moves). */
+  zoomStep(dir: 1 | -1, focus?: Point | null): boolean {
+    const z = Math.max(1, Math.min(3, this.zoom + dir)) as 1 | 2 | 3;
+    if (z === this.zoom) return false;
+    this.zoomAt(z, focus ?? { x: Math.trunc(this.layout.mapViewW / 2), y: Math.trunc(this.layout.mapViewH / 2) });
+    return true;
   }
 
   /** Sets the view origin in pixels, clamped to the map. */
@@ -279,10 +316,10 @@ export class GameController {
   centreToggle(): void {
     const sel = this.selection, a = sel ? this.state.armies[sel.lead] : undefined;
     if (!a) return;
-    const v = this.view;
-    const l = Math.trunc(v.x / TILE), t = Math.trunc(v.y / TILE);
-    const r = Math.trunc((v.x + MAP_VIEW_W - 1) / TILE), b = Math.trunc((v.y + MAP_VIEW_H - 1) / TILE);
-    const cx = Math.trunc((v.x + Math.trunc(MAP_VIEW_W / 2)) / TILE), cy = Math.trunc((v.y + Math.trunc(MAP_VIEW_H / 2)) / TILE);
+    const sc = this.tile(), v = this.view, L = this.layout;
+    const l = Math.trunc(v.x / sc / TILE), t = Math.trunc(v.y / sc / TILE);
+    const r = Math.trunc((v.x + L.mapViewW - 1) / sc / TILE), b = Math.trunc((v.y + L.mapViewH - 1) / sc / TILE);
+    const cx = Math.trunc((v.x + Math.trunc(L.mapViewW / 2)) / sc / TILE), cy = Math.trunc((v.y + Math.trunc(L.mapViewH / 2)) / sc / TILE);
     if (a.dest.x < 0 || a.dest.y < 0 || a.x < l || a.x > r || a.y < t || a.y > b) this.centerOn(a.x, a.y);
     else if (cx === a.dest.x && cy === a.dest.y) this.centerOn(a.x, a.y);
     else this.centerOn(a.dest.x, a.dest.y);
@@ -306,17 +343,19 @@ export class GameController {
 
   /** main.c:1903 RevealTile (PPC FUN_100836dc / 68k CODE_067 FUN_00000340): keep a <=280px box
    *  centred on the tile visible. Nothing scrolls when the box is already in view; a tile off
-   *  screen is centred; otherwise the view scrolls the minimum (MacApp TScroller::RevealRect). */
+   *  screen is centred; otherwise the view scrolls the minimum (MacApp TScroller::RevealRect).
+   *  The box and the view size are view px at the current zoom (the box keeps its tile count). */
   reveal(tx: number, ty: number): void {
-    const viewW = MAP_VIEW_W, viewH = MAP_VIEW_H;
+    const sc = this.tile(), viewW = this.layout.mapViewW, viewH = this.layout.mapViewH;
+    const box = Math.round(REVEAL_BOX * sc);
     let vl = this.view.x, vt = this.view.y;
-    const bw = Math.min(viewW, REVEAL_BOX), bh = Math.min(viewH, REVEAL_BOX);
-    const tl = tx * TILE, tt = ty * TILE;
-    const bl = tl + Math.trunc((TILE - bw) / 2), bt = tt + Math.trunc((TILE - bh) / 2);
+    const bw = Math.min(viewW, box), bh = Math.min(viewH, box);
+    const tl = tx * TILE * sc, tt = ty * TILE * sc;                       // the tile in view px
+    const bl = tl + Math.trunc((TILE * sc - bw) / 2), bt = tt + Math.trunc((TILE * sc - bh) / 2);
     if (bl >= vl && bt >= vt && bl + bw <= vl + viewW && bt + bh <= vt + viewH) return;
-    if (!(tl >= vl && tt >= vt && tl + TILE <= vl + viewW && tt + TILE <= vt + viewH)) {
-      vl = tl + Math.trunc((TILE - viewW) / 2);
-      vt = tt + Math.trunc((TILE - viewH) / 2);
+    if (!(tl >= vl && tt >= vt && tl + TILE * sc <= vl + viewW && tt + TILE * sc <= vt + viewH)) {
+      vl = tl + Math.trunc((TILE * sc - viewW) / 2);
+      vt = tt + Math.trunc((TILE * sc - viewH) / 2);
     } else {
       let d = bl + bw - (vl + viewW);
       if (d < 1) { d = bl - vl; if (d > 0) d = 0; }
@@ -328,11 +367,20 @@ export class GameController {
     this.view = this.clampView(vl, vt);
   }
 
-  /** Screen point -> tile, or null outside the map view (main.c:33900). */
+  /** Screen point -> tile, or null outside the map view (main.c:33900). The zoom: the view's
+   *  pixels are TILE*sc, so the view-local point and the origin both divide by the scale. */
   tileAt(x: number, y: number): Point | null {
-    const lx = x - MAP_CONTENT.left, ly = y - MAP_CONTENT.top;
-    if (lx < 0 || ly < 0 || lx >= MAP_VIEW_W || ly >= MAP_VIEW_H) return null;
-    return { x: Math.trunc((lx + this.view.x) / TILE), y: Math.trunc((ly + this.view.y) / TILE) };
+    const sc = this.tile(), L = this.layout;
+    const lx = x - L.mapContent.left, ly = y - L.mapContent.top;
+    if (lx < 0 || ly < 0 || lx >= L.mapViewW || ly >= L.mapViewH) return null;
+    return { x: Math.trunc((lx + this.view.x) / sc / TILE), y: Math.trunc((ly + this.view.y) / sc / TILE) };
+  }
+
+  /** The tile's screen top-left inside the map view at the current zoom (the inverse of
+   *  tileAt's mapping; the map window's drawing and the preview go through it). */
+  tileScreen(tx: number, ty: number): Point {
+    const sc = this.tile();
+    return { x: Math.trunc(tx * TILE * sc - this.view.x), y: Math.trunc(ty * TILE * sc - this.view.y) };
   }
 
   /** The selected records (selected slots of the selection, lead first). */
