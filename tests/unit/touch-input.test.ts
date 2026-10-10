@@ -11,14 +11,20 @@ import { NO_MODS, type MouseEv } from '../../src/ui/events';
 function host() {
   const calls: string[] = [];
   let view = { x: 3000, y: 0 };
+  let zoom = 1;
   const h: TouchHost = {
     viewOf: () => ({ ...view }),
     setView: (x, y) => { view = { x, y }; calls.push(`view ${x} ${y}`); },
     mouseDown: e => { calls.push(`down ${e.x} ${e.y}`); },
     mouseUp: e => { calls.push(`up ${e.x} ${e.y}`); },
     invalidate: () => { calls.push('invalidate'); },
+    zoomStep: (dir, focus) => {
+      zoom = Math.max(1, Math.min(3, zoom + dir));
+      calls.push(`zoom ${zoom} ${focus.x} ${focus.y}`);
+      return zoom;
+    },
   };
-  return { h, calls, view: () => view };
+  return { h, calls, view: () => view, zoom: () => zoom };
 }
 
 const ev = (x: number, y: number, when: number): MouseEv => ({ x, y, mods: NO_MODS, when });

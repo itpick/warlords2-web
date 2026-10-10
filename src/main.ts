@@ -1,5 +1,9 @@
-// Browser entry: loads the assets, runs the App on the 1024x768 canvas at the largest uniform
-// scale that fits the window, maps pointer and keys into game coordinates, and offers full screen.
+// Browser entry: loads the assets, runs the App on the game canvas at the largest uniform
+// scale that fits the window, maps pointer and keys into game coordinates, and offers full
+// screen. Wide mode (docs/superpowers/plans/2026-10-10-wide-mode.md): the canvas is the
+// viewport's size (a fresh App.setViewport on resize; ?scale=N pins classic 1024x768 for the
+// pixel-pinned e2e suite), the letterbox hosts the zoom and the Wide/Classic toggles, and the
+// map zooms with +/-, ctrl+wheel or a two-finger pinch (src/ui/touch.ts's second finger).
 import { loadAssets } from './data/assets';
 import { audioContext, init as initAudio } from './audio';
 import { musicStatus, setMusicEnabled } from './audio/music';
@@ -8,25 +12,36 @@ import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
 import { App, fitScale, toGame, SCREEN_W, SCREEN_H } from './ui/app';
 import { IdbSaveStore } from './idbstore';
-import { MAP_CONTENT } from './ui/game/layout';
 import { setSpeed, speed, type Speed } from './ui/speed';
+import { setWide, setZoomLevel, wideOn, zoomLevelSaved, type ZoomLevel } from './ui/game/wide';
 import type { Mods, MouseEv } from './ui/events';
 
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
 ctx.fillStyle = '#000';
 ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
-const fsButton = document.getElementById('fullscreen') as HTMLButtonElement | null;
-const params = new URLSearchParams(location.search);
-/** ?scale=N pins an integer scale (tests); otherwise the largest uniform scale that fits. */
+const fsButton = document.getElementById('fullscreen') as HTMLButtonElement | null;const params = new URLSearchParams(location.search);
+/** ?scale=N pins an integer scale (tests); otherwise the largest uniform scale that fits.
+ *  A pinned scale keeps the classic 1024x768 desktop (the pixel-pinned e2e suite drives it). */
 const pinnedScale = Number(params.get('scale')) || 0;
+/** Wide mode: the saved choice (?wide= wins for the page load), with a pinned scale forcing
+ *  classic — the tests' coordinates assume the original's fixed screen. */
+const wide = pinnedScale > 0 ? false : wideOn();
 let scale = 1;
 const wrap = document.getElementById('wrap') as HTMLElement | null;
 
+/** The game desktop's size: the viewport in wide mode, 1024x768 classic (the CSS px the
+ *  canvas covers at scale 1; ?wide= / wl.wide decide, a pinned scale forces classic). */
+function desktopSize(): { w: number; h: number } {
+  if (!wide) return { w: SCREEN_W, h: SCREEN_H };
+  return { w: Math.max(SCREEN_W, window.innerWidth), h: Math.max(SCREEN_H, window.innerHeight) };
+}
+
 /** Dev speed toggle and Full screen sit in the letterbox, never on the game canvas. */
 function layoutChrome() {
-  const mx = Math.max(0, (window.innerWidth - SCREEN_W * scale) / 2);
-  const my = Math.max(0, (window.innerHeight - SCREEN_H * scale) / 2);
+  const { w: dw, h: dh } = desktopSize();
+  const mx = Math.max(0, (window.innerWidth - dw * scale) / 2);
+  const my = Math.max(0, (window.innerHeight - dh * scale) / 2);
   const gap = 6;
   const place = (el: HTMLElement | null, side: 'left' | 'right') => {
     if (!el) return;
@@ -46,15 +61,26 @@ function layoutChrome() {
   };
   place(fsButton, 'right');
   place(document.getElementById('speed'), 'left');
+  place(document.getElementById('wide'), 'left');
+  // the zoom/wide box stacks above the speed box when both landed on the left pillar
+  const sp = document.getElementById('speed'), wd = document.getElementById('wide');
+  if (sp && wd) {
+    const sr = sp.getBoundingClientRect(), wr = wd.getBoundingClientRect();
+    if (sr.left === wr.left && !(wr.bottom < sr.top || sr.bottom < wr.top)) {
+      wd.style.bottom = `${parseFloat(wd.style.bottom || '6') + (sr.bottom <= wr.bottom ? sr.height + 3 : 0)}px`;
+    }
+  }
 }
-
 function rescale() {
-  scale = pinnedScale > 0 ? Math.trunc(pinnedScale) : fitScale(window.innerWidth, window.innerHeight);
-  canvas.style.width = `${SCREEN_W * scale}px`;
-  canvas.style.height = `${SCREEN_H * scale}px`;
+  const { w: dw, h: dh } = desktopSize();
+  scale = pinnedScale > 0 ? Math.trunc(pinnedScale) : fitScale(window.innerWidth, window.innerHeight, dw, dh);
+  canvas.width = dw; canvas.height = dh;
+  canvas.style.width = `${dw * scale}px`;
+  canvas.style.height = `${dh * scale}px`;
   // Unpinned fit stays inside the window. A pinned test scale may be larger, so it can still scroll.
   if (wrap) wrap.style.overflow = pinnedScale > 0 ? 'auto' : 'hidden';
   if (fsButton) fsButton.hidden = !!document.fullscreenElement;
+  appRef?.setViewport(dw, dh);
   layoutChrome();
 }
 function toggleFullScreen() {
@@ -67,6 +93,51 @@ document.addEventListener('fullscreenchange', rescale);
 fsButton?.addEventListener('click', toggleFullScreen);
 
 mountSpeedToggle();
+mountWideToggle();
+
+/** The zoom control (the plan's ask 6) next to the speed toggle: +, − and reset, persisted in
+ *  wl.zoom (src/ui/game/wide.ts); the +/− keys and ctrl+wheel do the same on the game. */
+function mountWideToggle(): void {
+  const box = document.createElement('div');
+  box.id = 'wide';
+  const zoomOut = document.createElement('button');
+  const zoomIn = document.createElement('button');
+  const zoomFit = document.createElement('button');
+  const wideBtn = document.createElement('button');
+  zoomOut.type = zoomIn.type = zoomFit.type = wideBtn.type = 'button';
+  zoomOut.textContent = 'Zoom −';
+  zoomIn.textContent = 'Zoom +';
+  zoomFit.textContent = 'Zoom 1:1';
+  zoomOut.title = zoomOut.ariaLabel = 'Zoom the map out (also the − key): 40 → 30 → 20 px tiles';
+  zoomIn.title = zoomIn.ariaLabel = 'Zoom the map in (also the + key): 20 → 30 → 40 px tiles';
+  zoomFit.title = zoomFit.ariaLabel = 'Reset the map zoom to the original\'s 40 px tiles';
+  wideBtn.title = wideBtn.ariaLabel = 'Wide screen: the windows fill the browser window (Classic keeps the original\'s 1024x768)';
+  // mousedown preventDefault keeps focus on the game (Space/Enter must not activate the buttons)
+  for (const b of [zoomOut, zoomIn, zoomFit, wideBtn]) b.addEventListener('mousedown', e => e.preventDefault());
+  zoomOut.addEventListener('click', () => { appRef?.zoomStep(-1); paint(); });
+  zoomIn.addEventListener('click', () => { appRef?.zoomStep(1); paint(); });
+  zoomFit.addEventListener('click', () => { appRef?.setZoom(1); paint(); });
+  wideBtn.addEventListener('click', () => {
+    setWide(!wideOn());   // the choice persists; a reload brings the other geometry up
+    location.reload();
+  });
+  const paint = () => {
+    const z = appRef?.zoom ?? 1;
+    zoomIn.setAttribute('aria-pressed', z > 1 ? 'true' : 'false');
+    zoomOut.setAttribute('aria-pressed', z > 1 ? 'true' : 'false');
+    zoomFit.setAttribute('aria-pressed', z === 1 ? 'true' : 'false');
+    wideBtn.setAttribute('aria-pressed', wide ? 'true' : 'false');
+    wideBtn.textContent = wide ? 'Wide screen' : 'Classic screen';
+  };
+  // the app does not exist yet (mount runs before boot): the paint polls nothing — the buttons
+  // act through appRef once boot() sets it, and paint() runs again on every zoom change below
+  for (const b of [zoomOut, zoomIn, zoomFit, wideBtn]) box.appendChild(b);
+  paint();
+  document.body.appendChild(box);
+  layoutChrome();
+  widePaint = paint;
+}
+let widePaint: () => void = () => {};
 
 /** Two labelled buttons in the letterbox, outside the game port. */
 function mountSpeedToggle(): void {
@@ -94,6 +165,9 @@ function mountSpeedToggle(): void {
   layoutChrome();
 }
 
+/** The app once boot() made it (the letterbox buttons act through it; null before). */
+let appRef: App | null = null;
+
 async function boot() {
   const assets = await loadAssets(`${import.meta.env.BASE_URL}assets`);
   setVoiceBase(`${import.meta.env.BASE_URL}assets`);   // the voice fetches from the same tree
@@ -103,6 +177,11 @@ async function boot() {
     store: new IdbSaveStore(),
     ...(seedParam !== null && /^\d+$/.test(seedParam) ? { seed: Number(seedParam) & 0x7fffffff } : {}),
   });
+  appRef = app;
+  app.zoom = zoomLevelSaved();   // the persisted zoom (wl.zoom) before any game starts
+  const size = desktopSize();
+  app.setViewport(size.w, size.h);
+  widePaint();
   const lut = displayLut();
   const frame = () => { app.render(); present(app.port, ctx, lut); };
   let pending = false;
@@ -197,6 +276,19 @@ async function boot() {
     app.touch.up(at(e), e.pointerId);
   });
   canvas.addEventListener('pointercancel', e => app.touch.cancel(e.pointerId));
+  // Ctrl+wheel zooms on the desktop (the plan's ask 7); plain wheel scrolls nothing (the page
+  // does not scroll), so only the ctrl gesture is taken. The focus is the pointer in game px.
+  canvas.addEventListener('wheel', e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const g = toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale);
+    const L = app.game?.ctl.layout;
+    if (!L) return;
+    const f = { x: g.x - L.mapContent.left, y: g.y - L.mapContent.top };
+    app.zoomStep(e.deltaY < 0 ? 1 : -1, (f.x >= 0 && f.x < L.mapViewW && f.y >= 0 && f.y < L.mapViewH) ? f : null);
+    setZoomLevel(app.zoom);
+    widePaint();
+  }, { passive: false });
   // modifier keys alone change the map cursor (Shift: advisor/select, Option: pan, Command: set path)
   const MOD_KEYS = ['Shift', 'Alt', 'Meta', 'Control'];
   window.addEventListener('keyup', e => { if (MOD_KEYS.includes(e.key)) app.modifiers(mods(e)); });
@@ -205,6 +297,22 @@ async function boot() {
     // F toggles full screen, except as a menu-key equivalent or while a text field owns the keyboard
     if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !app.takesText()) {
       if (!e.repeat) toggleFullScreen();
+      e.preventDefault();
+      return;
+    }
+    // the map zoom (wide mode): +/- (and = as the unshifted +), reset on 0 — not while a text
+    // field owns the keyboard; the choice persists (wl.zoom)
+    if ((e.key === '+' || e.key === '=' || e.key === '-' || e.key === '_') && !e.metaKey && !app.takesText()) {
+      if (!e.repeat) {
+        app.zoomStep(e.key === '+' || e.key === '=' ? 1 : -1);
+        setZoomLevel(app.zoom);
+        widePaint();
+      }
+      e.preventDefault();
+      return;
+    }
+    if (e.key === '0' && !e.metaKey && !e.ctrlKey && !app.takesText()) {
+      if (!e.repeat) { app.setZoom(1); setZoomLevel(1); widePaint(); }
       e.preventDefault();
       return;
     }
@@ -281,8 +389,9 @@ async function boot() {
       tileCentre(x: number, y: number) {
         const ctl = app.game?.ctl;
         if (!ctl) return null;
+        const L = ctl.layout, t = 40 * ctl.tile();
         ctl.centerOn(x, y); frame();
-        return { x: MAP_CONTENT.left + x * 40 - ctl.view.x + 20, y: MAP_CONTENT.top + y * 40 - ctl.view.y + 20 };
+        return { x: L.mapContent.left + x * t - ctl.view.x + t / 2, y: L.mapContent.top + y * t - ctl.view.y + t / 2 };
       },
       /** The sound layer: the AudioContext's state (null before the first gesture) and the
        *  music player's track, scheduled note count and live voices (src/audio/music). */

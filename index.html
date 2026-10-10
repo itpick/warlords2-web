@@ -13,6 +13,12 @@
     padding:2px 6px;opacity:.55;cursor:pointer;text-align:left;}
   #speed button[aria-pressed="true"]{opacity:1;color:#eee;border-color:#888;}
   #speed button:hover{opacity:1;}
+  /* Zoom + Wide/Classic control (created from main.ts). Letterbox only, next to the speed one. */
+  #wide{position:fixed;left:6px;bottom:6px;z-index:1;display:flex;flex-direction:column;gap:3px;}
+  #wide button{font:11px sans-serif;color:#aaa;background:#222;border:1px solid #444;border-radius:3px;
+    padding:2px 6px;opacity:.55;cursor:pointer;text-align:left;}
+  #wide button[aria-pressed="true"]{opacity:1;color:#eee;border-color:#888;}
+  #wide button:hover{opacity:1;}
 </style></head>
 <body><div id="wrap"><canvas id="screen" width="1024" height="768"></canvas></div>
 <button id="fullscreen" title="Full screen (F)">Full screen</button>

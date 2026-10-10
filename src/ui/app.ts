@@ -13,6 +13,7 @@ import { newSetup, type SetupState } from '../engine/setup';
 import { loadWorld } from '../data/world';
 import { newGame } from '../engine/init';
 import { GameController, openGameWindows } from './game/controller';
+import { gameLayout } from './game/layout';
 import { GameFlow } from './game/flow';
 import { commandEnabled as gameCommandEnabled, menuTitles } from './game/menus';
 import { MenuBar } from './menubar';
@@ -81,11 +82,11 @@ function withClearCacheItem(menus: MenuDef[]): MenuDef[] {
   });
 }
 
-/** Largest uniform scale that keeps the 1024×768 screen inside the viewport.
+/** Largest uniform scale that keeps the desktop inside the viewport.
  *  Fractional, so a window that is not a multiple of the screen does not letterbox down
  *  to the next integer. Aspect ratio is preserved (the tighter axis wins). */
-export function fitScale(viewW: number, viewH: number): number {
-  return Math.min(viewW / SCREEN_W, viewH / SCREEN_H);
+export function fitScale(viewW: number, viewH: number, screenW = SCREEN_W, screenH = SCREEN_H): number {
+  return Math.min(viewW / screenW, viewH / screenH);
 }
 
 /** A client (CSS pixel) position on the scaled canvas back to game coordinates. */
@@ -111,7 +112,7 @@ export function gameSeed(n: number): number {
 export type AppOptions = { seed?: number; store?: SaveStore; pickOpen?: PickOpen };
 
 export class App {
-  readonly port: Port;
+  port: Port;
   readonly menuBar: MenuBar;
   readonly wm = new WindowManager();
   readonly menus: MenuTracker;
@@ -143,14 +144,57 @@ export class App {
   /** The save-file deps (the share sheet / download and the import file input; the tests and
    *  main.ts override the DOM bits). */
   saveFileDeps: Partial<SaveFileDeps> = {};
-  /** The touch adapter (ui/touch.ts): one-finger pans, taps through the pad (main.ts feeds
-   *  it the canvas's touch pointer stream; the mouse stream is untouched). */
+  /** The wide mode's state: the game desktop's viewport (the classic 1024x768 unless the page
+   *  resizes it) and the map zoom (1 = the original's 40 px tiles). main.ts sets them from the
+   *  persisted choices and the window; the running controller follows (the layout, the zoom). */
+  viewport: { width: number; height: number } = { width: SCREEN_W, height: SCREEN_H };
+  zoom: 1 | 2 | 3 = 1;
+  /** Resizes the game desktop (wide mode): a fresh Port, the running controller relaid out with
+   *  the zoom kept. No-op when the size is unchanged. */
+  setViewport(width: number, height: number): void {
+    if (width === this.viewport.width && height === this.viewport.height) return;
+    this.viewport = { width, height };
+    this.port = makeGamePort(this.a, width, height);
+    const ctl = this.game?.ctl;
+    if (ctl) { ctl.layout = gameLayout(this.viewport, this.zoom); }
+    this.menuBarLaidOut = false;
+    this.onInvalidate();
+  }
+
+  /** Sets the map zoom (the +/− control, a wheel or a pinch): the running controller follows. */
+  setZoom(z: 1 | 2 | 3): void {
+    if (z === this.zoom) return;
+    this.zoom = z;
+    const ctl = this.game?.ctl;
+    if (ctl) { ctl.setZoom(z); }
+    this.onInvalidate();
+  }
+
+  /** Zooms one step in / out around the view-local focus (a pinch's centre or the wheel). */
+  zoomStep(dir: 1 | -1, focus?: { x: number; y: number } | null): void {
+    const ctl = this.game?.ctl;
+    if (!ctl || !ctl.zoomStep(dir, focus ?? null)) return;
+    this.zoom = ctl.zoom;
+    this.onInvalidate();
+  }
+
+  /** A resized port needs the menu bar's StringWidth pass again (its laid-out flag is sticky). */
+  private menuBarLaidOut = false;
+  /** The touch adapter (ui/touch.ts): one-finger pans, taps through the pad, the pinch zooms
+   *  (main.ts feeds it the canvas's touch pointer stream; the mouse stream is untouched). */
   readonly touch = new TouchAdapter({
     viewOf: () => (this.game ? { ...this.game.ctl.view } : { x: 0, y: 0 }),
     setView: (x, y) => { this.game?.ctl.setView(x, y); },
     mouseDown: e => { this.mouseDown(e); },
     mouseUp: e => { this.mouseUp(e); },
     invalidate: () => this.onInvalidate(),
+    zoomStep: (dir, focus) => {
+      const ctl = this.game?.ctl;
+      if (!ctl) return this.zoom;
+      ctl.zoomStep(dir, focus);
+      this.zoom = ctl.zoom;
+      return this.zoom;
+    },
   });
   /** File menu flows against `store`. */
   readonly files: Files;
@@ -226,7 +270,8 @@ export class App {
    *  blink reads it; the flow's pause drives the timing, the render only samples it). */
   private helmetTicks = 0;
   /** Begin Game: GameInit with the chosen options (newGame), the game windows, then turn 1's
-   *  events (banner, hero offer, production windows) play. */
+   *  events (banner, hero offer, production windows) play. The new controller takes the wide
+   *  mode's state: the layout of the current viewport and the persisted zoom level. */
   private startGame(st: SetupState): void {
     const info = this.a.scenarios[st.scenario]!;
     const world = loadWorld(this.a, info.file);
@@ -235,6 +280,8 @@ export class App {
     this.saveName = null;
     const start = newGame(world, st, seed);
     const ctl = new GameController(this.a, world, start.state);
+    ctl.layout = gameLayout(this.viewport, this.zoom);
+    ctl.zoom = this.zoom;
     ctl.onChange = () => this.onInvalidate();
     ctl.onCursor = id => this.setCursor(id);
     openGameWindows(this.wm, ctl);
@@ -308,6 +355,7 @@ export class App {
     // the menu bar after the windows: it stays in front of them, as on the Mac (its black bottom
     // line, row 19, over the inactive map window's top frame line: banner_t1_full.png)
     p.origin = { x: 0, y: 0 }; p.clip = screen;
+    if (!this.menuBarLaidOut) { this.menuBar.layout(p); this.menuBarLaidOut = true; }
     this.menuBar.draw(p);
     p.origin = { x: 0, y: 0 }; p.clip = null;
     this.menus.draw(p);

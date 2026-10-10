@@ -10,8 +10,8 @@
 //   the map cursor does not repaint under the finger (ask 2's suppression).
 // - Tap: a release within 10 px and 400 ms of the down. The pad-widened point (ask 3) is
 //   dispatched as an ordinary mouse down/up pair, so menus, windows and the map all behave.
-// - A second finger (the pinch, wide-mode's task) or a pointercancel: the sequence ends with
-//   no pan and no tap.
+// - Two fingers: the pinch zoom (wide mode's ask 7). The distance ratio between moves steps
+//   the zoom out / in around the pinch centre; the one-finger pan suspends for the sequence.
 //
 // The host is the narrow face of the App the adapter needs, so the unit tests run it without
 // the DOM and without a full App.
@@ -35,30 +35,42 @@ export type TouchHost = {
   mouseUp(e: MouseEv): void;
   /** The port needs a draw after a pan or a tap. */
   invalidate(): void;
+  /** The pinch (wide mode): zoom one step in (`dir` 1) or out (-1) around the view-local
+   *  `focus`, returning the new zoom level (the adapter compares against its last step). */
+  zoomStep(dir: 1 | -1, focus: Point): number;
 };
 
 type Gesture = { id: number; x: number; y: number; when: number; startView: Point };
+type Pinch = { a: number; b: number; ax: number; ay: number; bx: number; by: number; last: number };
 
 export class TouchAdapter {
   /** The one-finger gesture in progress, null with the finger up. */
   private g: Gesture | null = null;
-  /** A second finger arrived: the sequence is a pinch (not this task's); no pans, no taps. */
+  /** The second finger arrived: the sequence is a pinch (wide mode's ask 7); no pans, no taps. */
   private multi = false;
+  /** The pinch state while both fingers are down (the ids, the last distance and centre). */
+  private pinch: Pinch | null = null;
 
   constructor(private readonly host: TouchHost) {}
 
   /** True while a one-finger drag pans (main.ts may use it to skip hover work). */
   get panning(): boolean { return this.g !== null && !this.multi; }
 
-  /** A touch pointerdown. A second concurrent finger marks the sequence a pinch. */
+  /** A touch pointerdown. A second concurrent finger starts the pinch. */
   down(e: MouseEv, id: number): void {
-    if (this.g) { this.multi = true; return; }
+    if (this.g) {
+      this.multi = true;
+      // the pinch's two pointers: the tracked finger plus this one
+      if (this.pinch === null) this.pinch = { a: this.g.id, b: id, ax: this.g.x, ay: this.g.y, bx: e.x, by: e.y, last: Math.hypot(e.x - this.g.x, e.y - this.g.y) };
+      return;
+    }
     this.g = { id, x: e.x, y: e.y, when: e.when, startView: { ...this.host.viewOf() } };
   }
 
-  /** A touch pointermove of the tracked finger. Pans once past the slop; inside it nothing
-   *  happens (no pan, and no hover: the cursor must not follow the finger). */
+  /** A touch pointermove of one finger. The pinch tracks both pointers' moves; a one-finger
+   *  drag pans once past the slop (inside it nothing happens: no pan, no hover). */
   move(e: MouseEv, id: number): void {
+    if (this.multi && this.pinch) { this.pinchMove(id, e.x, e.y); return; }
     const d = this.g;
     if (!d || this.multi || id !== d.id) return;
     const dx = e.x - d.x, dy = e.y - d.y;
@@ -69,13 +81,32 @@ export class TouchAdapter {
     this.host.invalidate();
   }
 
-  /** A touch pointerup (or pointercancel with `cancelled`). A quick, small release taps. */
+  /** The pinch's move: a distance ratio of 3/4 or more against the last step zooms out / in
+   *  around the pinch's centre (the midpoint in view px; the host keeps that map point put). */
+  private pinchMove(id: number, x: number, y: number): void {
+    const p = this.pinch!;
+    if (id === p.a) { p.ax = x; p.ay = y; } else if (id === p.b) { p.bx = x; p.by = y; } else return;
+    const dist = Math.hypot(p.bx - p.ax, p.by - p.ay);
+    if (dist <= 0) return;
+    const ratio = dist / p.last;
+    if (ratio >= 4 / 3) {
+      this.host.zoomStep(1, { x: Math.trunc((p.ax + p.bx) / 2), y: Math.trunc((p.ay + p.by) / 2) });
+      p.last = dist;
+    } else if (ratio <= 3 / 4) {
+      this.host.zoomStep(-1, { x: Math.trunc((p.ax + p.bx) / 2), y: Math.trunc((p.ay + p.by) / 2) });
+      p.last = dist;
+    }
+  }
+
+  /** A touch pointerup (or pointercancel with `cancelled`). A quick, small release taps; the
+   *  pinch ends when one of its fingers lifts. */
   up(e: MouseEv, id: number, cancelled = false): void {
-    const d = this.g;
     if (this.multi) {
+      if (this.pinch && (id === this.pinch.a || id === this.pinch.b)) this.pinch = null;
       if (this.g === null || id === this.g.id) { this.multi = false; this.g = null; }
       return;
     }
+    const d = this.g;
     this.g = null;
     if (!d || cancelled || id !== d.id) return;
     const dt = e.when - d.when;
@@ -88,8 +119,10 @@ export class TouchAdapter {
     this.host.invalidate();
   }
 
-  /** The system took the pointer (a browser scroll, a system gesture): no pan, no tap. */
+  /** The system took the pointer (a browser scroll, a system gesture): no pan, no tap, no pinch. */
   cancel(id: number): void {
+    if (this.pinch && (id === this.pinch.a || id === this.pinch.b)) { this.pinch = null; this.multi = false; }
     if (this.g === null || this.g.id === id) { this.g = null; this.multi = false; }
   }
 }
+
