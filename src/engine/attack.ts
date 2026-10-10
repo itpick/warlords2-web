@@ -165,22 +165,24 @@ export function breakTreaty(s: GameState, me: number, them: number): void {
 }
 
 /** main.c AIBattleMemory (PPC FUN_1000dc4c), after every battle: the defending side's AI block
- *  (when inited) counts, per attacker, the heroes and units the attacker kept, the battle, a
- *  win without losses, and the same two for a city battle. No dice. */
+ *  (when inited; every side's is from Begin Game, a human's too) counts, per attacker, its own
+ *  losses: the heroes killed, the units killed, the battle, a battle lost outright (every
+ *  defender dead), and the same two for a city battle (FUN_10018b14's reserve reads the last).
+ *  (It used to count the attacker's survivors and "the attacker lost nothing".) No dice. */
 export function aiBattleMemory(
-  s: GameState, defOwner: number, attOwner: number, heroesLeft: number, unitsLeft: number,
-  attUnits: number, cityBattle: boolean,
+  s: GameState, defOwner: number, attOwner: number, heroesKilled: number, unitsKilled: number,
+  defUnits: number, cityBattle: boolean,
 ): void {
   if (defOwner < 0 || defOwner > 7 || attOwner < 0 || attOwner > 7) return;
   const b = s.ai[defOwner];
   if (!b || !b.inited) return;
-  b.battleMem[0]![attOwner]! += heroesLeft;
-  b.battleMem[1]![attOwner]! += unitsLeft;
+  b.battleMem[0]![attOwner]! += heroesKilled;
+  b.battleMem[1]![attOwner]! += unitsKilled;
   b.battleMem[2]![attOwner]! += 1;
-  if (unitsLeft === attUnits) b.battleMem[3]![attOwner]! += 1;
+  if (unitsKilled === defUnits) b.battleMem[3]![attOwner]! += 1;
   if (cityBattle) {
     b.battleMem[4]![attOwner]! += 1;
-    if (unitsLeft === attUnits) b.battleMem[5]![attOwner]! += 1;
+    if (unitsKilled === defUnits) b.battleMem[5]![attOwner]! += 1;
   }
 }
 
@@ -210,11 +212,12 @@ function fight(
   // applyBattle / capture remove dead records and slide the later ones down, so the battle
   // unit's rec is stale afterwards. The name has to be read while the stack is still there.
   const heroName = survivingHeroName(s, b);
-  const heroesLeft = b.att.filter(u => u.hp >= 0 && u.type === HERO).length;
-  const unitsLeft = b.att.filter(u => u.hp >= 0).length;
+  // FUN_1000dc4c's counts: the defenders FUN_1002d654 marked dead (hp < 0)
+  const heroesKilled = b.def.filter(u => u.hp < 0 && u.type === HERO).length;
+  const unitsKilled = b.def.filter(u => u.hp < 0).length;
   let movers = applyBattle(s, w, b, m.movers);
   // FUN_1000dc4c: the defending side's AI remembers the attack
-  aiBattleMemory(s, b.defOwner, m.owner, heroesLeft, unitsLeft, b.att.length, b.city >= 0 || b.terr === 10);
+  aiBattleMemory(s, b.defOwner, m.owner, heroesKilled, unitsKilled, b.def.length, b.city >= 0 || b.terr === 10);
   if (won) {
     const anchor = b.city >= 0 ? b.anchor : to;
     if ((s.tileFlags[anchor.y * MAP_W + anchor.x]! & 0x20) !== 0)
