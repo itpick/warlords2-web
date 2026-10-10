@@ -95,6 +95,9 @@ fsButton?.addEventListener('click', toggleFullScreen);
 mountSpeedToggle();
 mountWideToggle();
 
+/** The letterbox's zoom/wide buttons repaint through this (set by mountWideToggle below). */
+let widePaint: () => void = () => {};
+
 /** The zoom control (the plan's ask 6) next to the speed toggle: +, − and reset, persisted in
  *  wl.zoom (src/ui/game/wide.ts); the +/− keys and ctrl+wheel do the same on the game. */
 function mountWideToggle(): void {
@@ -137,7 +140,6 @@ function mountWideToggle(): void {
   layoutChrome();
   widePaint = paint;
 }
-let widePaint: () => void = () => {};
 
 /** Two labelled buttons in the letterbox, outside the game port. */
 function mountSpeedToggle(): void {
@@ -429,6 +431,20 @@ async function boot() {
       exportSave() { return app.files.exportText(); },
       importSave(text: string) { return app.files.importText(text).then(() => frame()); },
       openSaveFile() { fileIn.click(); },
+      /** The wide mode (dev/tests): the layout rects the windows draw, the zoom level, the
+       *  zoom and wide setters (persisting), and the tile's on-screen width in px. */
+      layout() {
+        const L = app.game?.ctl.layout;
+        return L ? { ...L } : null;
+      },
+      zoom() { return app.zoom; },
+      setZoom(z: 1 | 2 | 3) { app.setZoom(z); setZoomLevel(z); frame(); },
+      tileDistance(tx: number, ty: number) {
+        const ctl = app.game?.ctl;
+        if (!ctl) return null;
+        return Math.trunc(tx * 40 * ctl.tile()) - Math.trunc((tx - 1) * 40 * ctl.tile());
+      },
+      setWide(on: boolean) { setWide(on); },
     };
   }
   console.info(`Warlords II: speed ${speed()}`);

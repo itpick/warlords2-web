@@ -233,7 +233,7 @@ test('record a full scripted game of the Erythea Campaign (video + audio)', asyn
   try {
     await page.goto(`/?scale=1&speed=${SPEED}&seed=${SEED}`);
     await page.waitForFunction(() => (window as unknown as { __wl?: { screen: string } }).__wl?.screen === 'picker');
-    await page.addStyleTag({ content: '#speed,#fullscreen{display:none!important}' });
+    await page.addStyleTag({ content: '#speed,#wide,#fullscreen{display:none!important}' });
     say(`picker up (scale 1, seed ${SEED}, speed ${SPEED})`);
 
     // A keyboard gesture unlocks the audio context (a click would land on the picker); the
