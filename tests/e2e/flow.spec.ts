@@ -34,8 +34,9 @@ test('boot → picker → setup → game, canvas matches the original at picker 
 });
 
 test('clicks land at scale 2 (2200×1600 viewport)', async ({ page }) => {
+  // classic (the fit-scale geometry this test measures; wide would fill the viewport at 1:1)
   await page.setViewportSize({ width: 2200, height: 1600 });
-  await page.goto('/');
+  await page.goto('/?wide=off');
   await page.waitForFunction(() => (window as any).__wl?.screen === 'picker');
   const box = (await page.locator('#screen').boundingBox())!;
   const s = box.width / 1024;

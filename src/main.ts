@@ -27,6 +27,8 @@ const pinnedScale = Number(params.get('scale')) || 0;
 /** Wide mode: the saved choice (?wide= wins for the page load), with a pinned scale forcing
  *  classic — the tests' coordinates assume the original's fixed screen. */
 const wide = pinnedScale > 0 ? false : wideOn();
+/** The app once boot() made it (rescale and the letterbox buttons act through it; null before). */
+let appRef: App | null = null;
 let scale = 1;
 const wrap = document.getElementById('wrap') as HTMLElement | null;
 
@@ -92,11 +94,11 @@ window.addEventListener('resize', rescale);
 document.addEventListener('fullscreenchange', rescale);
 fsButton?.addEventListener('click', toggleFullScreen);
 
-mountSpeedToggle();
-mountWideToggle();
-
 /** The letterbox's zoom/wide buttons repaint through this (set by mountWideToggle below). */
 let widePaint: () => void = () => {};
+
+mountSpeedToggle();
+mountWideToggle();
 
 /** The zoom control (the plan's ask 6) next to the speed toggle: +, − and reset, persisted in
  *  wl.zoom (src/ui/game/wide.ts); the +/− keys and ctrl+wheel do the same on the game. */
@@ -166,9 +168,6 @@ function mountSpeedToggle(): void {
   document.body.appendChild(box);
   layoutChrome();
 }
-
-/** The app once boot() made it (the letterbox buttons act through it; null before). */
-let appRef: App | null = null;
 
 async function boot() {
   const assets = await loadAssets(`${import.meta.env.BASE_URL}assets`);
