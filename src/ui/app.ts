@@ -37,7 +37,11 @@ const MENU_IDS_DISABLED_MODAL = [3, 4, 5, 6, 7, 8];
  *  Its text says what choosing it does, as the original's own toggles do ("Hide Strategy Map
  *  Window"). The choice persists (wl.music, src/audio/music.ts). */
 export const CMD_MUSIC = 1909;
-const GAME_MENU = 9, CMD_SOUND_VOLUMES = 1908;
+/** The web-only Clear Cache & Reload (the original has no such item): drops this
+ *  game's caches (the browser HTTP caches and the audio decode cache) and reloads
+ *  the page, so a stale asset fix reaches the running game. */
+export const CMD_CLEAR_CACHE = 3610;
+const GAME_MENU = 9, FILE_MENU = 2, CMD_SOUND_VOLUMES = 1908;
 
 /** The app's menus with the music switch after Sound Volumes… (the assets' menus are not changed). */
 function withMusicItem(menus: MenuDef[]): MenuDef[] {
@@ -49,6 +53,18 @@ function withMusicItem(menus: MenuDef[]): MenuDef[] {
       get text() { return musicEnabled() ? 'Turn Music Off' : 'Turn Music On'; },
       key: '', enabled: true, command: CMD_MUSIC, mark: 0, style: 0,
     };
+    items.splice(at < 0 ? items.length : at + 1, 0, item);
+    return { ...m, items };
+  });
+}
+
+/** The app's File menu with Clear Cache & Reload after Quit (web-only, the assets are unchanged). */
+function withClearCacheItem(menus: MenuDef[]): MenuDef[] {
+  return menus.map(m => {
+    if (m.id !== FILE_MENU) return m;
+    const items = [...m.items];
+    const at = items.findIndex(it => it.command === 36);   // Quit
+    const item: MenuItemDef = { text: 'Clear Cache & Reload', key: '', enabled: true, command: CMD_CLEAR_CACHE, mark: 0, style: 0 };
     items.splice(at < 0 ? items.length : at + 1, 0, item);
     return { ...m, items };
   });
@@ -119,7 +135,7 @@ export class App {
 
   constructor(private readonly a: Assets, private readonly opts: AppOptions = {}) {
     this.port = makeGamePort(a, SCREEN_W, SCREEN_H);
-    this.menuBar = new MenuBar(withMusicItem(a.menus));
+    this.menuBar = new MenuBar(withClearCacheItem(withMusicItem(a.menus)));
     for (const id of MENU_IDS_DISABLED_MODAL) this.menuBar.setEnabled(id, false);
     this.wm.onInvalidate = () => this.onInvalidate();
     this.helmetDeps = { head: () => a.pict(1050), blink: () => a.pict(1051) };
@@ -144,11 +160,13 @@ export class App {
    *  game the phase rules (ui/game/menus.ts); before one, none. */
   commandEnabled(cmd: number): boolean {
     if (cmd === CMD_MUSIC) return true;          // whenever the Game menu is enabled
+    if (cmd === CMD_CLEAR_CACHE) return !!this.menuBar.isEnabled(FILE_MENU);
     return this.game ? gameCommandEnabled(this.game.ctl, cmd) : false;
   }
   /** A chosen menu command (mouse or Command key): file commands go to Files, the rest to the flow. */
   command(cmd: number): void {
     if (cmd === CMD_MUSIC) { setMusicEnabled(!musicEnabled()); this.onInvalidate(); return; }
+    if (cmd === CMD_CLEAR_CACHE) { clearCachesAndReload(); return; }
     if (!this.game) return;
     if (cmd === 20 || cmd === 30 || cmd === 32 || cmd === 34 || cmd === 1907) {
       this.files.command(cmd);
@@ -316,4 +334,13 @@ export class App {
     while (s.selected < i) s.key({ key: 'ArrowDown', repeat: false, mods: NO_MODS });
     this.onInvalidate();
   }
+}
+
+/** Clear Cache & Reload: the browser's Cache Storage and HTTP cache for this origin, then a page
+ *  reload (the running game is lost — the item's purpose is picking up a stale-asset fix). The
+ *  audio module's decoded-buffer cache dies with the page. */
+function clearCachesAndReload(): void {
+  if (typeof caches !== 'undefined')
+    void caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k))));
+  location.reload();   // the audio decode cache dies with the page
 }
