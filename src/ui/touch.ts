@@ -81,29 +81,30 @@ export class TouchAdapter {
     this.host.invalidate();
   }
 
-  /** The pinch's move: a distance ratio of 3/4 or more against the last step zooms out / in
-   *  around the pinch's centre (the midpoint in view px; the host keeps that map point put). */
+  /** The pinch's move: a distance ratio of 4/3 (spread) or 3/4 (close) against the previous
+   *  move zooms in / out around the pinch's centre (the midpoint in view px; the host keeps
+   *  that map point put). The reference distance re-arms on every move, so a slow close
+   *  accumulates instead of sticking above the threshold. */
   private pinchMove(id: number, x: number, y: number): void {
     const p = this.pinch!;
     if (id === p.a) { p.ax = x; p.ay = y; } else if (id === p.b) { p.bx = x; p.by = y; } else return;
     const dist = Math.hypot(p.bx - p.ax, p.by - p.ay);
     if (dist <= 0) return;
     const ratio = dist / p.last;
-    if (ratio >= 4 / 3) {
-      this.host.zoomStep(1, { x: Math.trunc((p.ax + p.bx) / 2), y: Math.trunc((p.ay + p.by) / 2) });
-      p.last = dist;
-    } else if (ratio <= 3 / 4) {
-      this.host.zoomStep(-1, { x: Math.trunc((p.ax + p.bx) / 2), y: Math.trunc((p.ay + p.by) / 2) });
-      p.last = dist;
-    }
+    if (ratio >= 4 / 3) this.host.zoomStep(1, { x: Math.trunc((p.ax + p.bx) / 2), y: Math.trunc((p.ay + p.by) / 2) });
+    else if (ratio <= 3 / 4) this.host.zoomStep(-1, { x: Math.trunc((p.ax + p.bx) / 2), y: Math.trunc((p.ay + p.by) / 2) });
+    p.last = dist;
   }
 
   /** A touch pointerup (or pointercancel with `cancelled`). A quick, small release taps; the
-   *  pinch ends when one of its fingers lifts. */
+   *  pinch ends when either finger lifts — the tracked finger's lift ends the whole sequence,
+   *  the second one's returns the first to its one-finger pan (the pan is start-relative and
+   *  never ran during the pinch, so the next move continues from the start view). */
   up(e: MouseEv, id: number, cancelled = false): void {
     if (this.multi) {
       if (this.pinch && (id === this.pinch.a || id === this.pinch.b)) this.pinch = null;
-      if (this.g === null || id === this.g.id) { this.multi = false; this.g = null; }
+      if (this.g === null || id === this.g.id) { this.multi = false; this.g = null; return; }
+      this.multi = false;   // the second finger lifted: the tracked finger pans again
       return;
     }
     const d = this.g;
