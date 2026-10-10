@@ -103,12 +103,10 @@ ports of `main.c` (lines ~26700-31690) not yet re-read against the PPC.
    side's Next Group reference (`players[p].nextRef`, the capital at turn start), not `main.c`'s
    single `sAILastX/Y`. The temple blessing bits are the status word's 2 / 4 / 8 / 0x10 (PPC
    `FUN_10052900` / `FUN_10015980`), kept in the same order flags (main.c: ext+0x3500).
-4. **Not modelled:** the Begin Game set-up of all eight AI blocks (PPC `FUN_1005a6ac` ->
-   `FUN_1000c67c`, sides 7..0 with their personality dice right after the helmet die): ported on
-   `backup/ai-todos-with-blocks` but left out, because its 24 early dice shift the hidden-site
-   rolls and `full_t1_t3 drag_test.minidrag_end` then shows a hidden site where the original's shot
-   has a ruin (0.19 % against a 0.067 % limit) - the user decides; the blocks still start at each
-   side's first computer turn (main.c). The human's boats (the human's move still stops before
+4. **Not modelled:** (the Begin Game set-up of all eight AI blocks, PPC `FUN_1005a6ac` ->
+   `FUN_1000c67c`, is modelled since feat/ai-same-seed: the original's own Random() log puts its
+   24 dice right after the helmet die; the replay picks the seed whose hidden sites match the
+   shots instead of seed 1.) The human's boats (the human's move still stops before
    boarding), the human's quest (no Quest button, View 4110 / 4200), the History windows, the
    game-won flag gs+0x15c and the Offer of Peace (View 4500), the diplomacy convergence
    `FUN_10027150` (`TODO(M4)` in turnstart: proposed War / Peace never becomes effective), the hero

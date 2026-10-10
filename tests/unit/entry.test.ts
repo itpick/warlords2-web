@@ -107,15 +107,17 @@ describe('hero allies: one record each, each walks on its own (PPC FUN_10032e2c 
 });
 
 describe('the seed point (M2 ledger, M3 entry criterion b)', () => {
-  test("'launch': the 256 pool rolls, the helmet's Dice(1,30,10), then FUN_1003c838's swaps from call 258", () => {
+  test("'launch': the helmet's Dice(1,30,10), the 24 personality dice (sides 7..0), then FUN_1003c838's swaps from call 25; no hill pool (PICT 10001)", () => {
     const { w, setup } = erythea();
     const q = { ...setup, options: { ...setup.options, randomTurns: true } };
     const s = newGame(w, q, 1).state;
+    expect(s.hillPool).toEqual([]);
     const r = { rng: 1, rngCalls: 0 };
-    const pool = Array.from({ length: 256 }, () => dice(r, 1, 3, 1));
-    expect(s.hillPool).toEqual(pool);
     const helmet = dice(r, 1, 30, 10);
     expect(helmet).toBeGreaterThanOrEqual(11);
+    for (let p = 7; p >= 1; p--) expect([dice(r, 1, 4, 0), dice(r, 1, 4, 0), dice(r, 1, 4, 0)])
+      .toEqual([s.ai[p]!.biasA, s.ai[p]!.biasD, s.ai[p]!.biasB]);   // the Knights
+    expect([dice(r, 1, 10, 0), dice(r, 1, 8, 0), dice(r, 1, 6, 0)]).toEqual([s.ai[0]!.biasA, s.ai[0]!.biasB, s.ai[0]!.biasC]);   // the human as a Warlord
     const order = [0, 1, 2, 3, 4, 5, 6, 7];
     for (let k = 0; k < 20; k++) {
       const a = dice(r, 1, 8, -1), b = dice(r, 1, 8, -1);
@@ -123,24 +125,31 @@ describe('the seed point (M2 ledger, M3 entry criterion b)', () => {
     }
     expect(s.order).toEqual(order);
   });
-  test("'begin' starts the game stream at the seed: the 'launch' game from the stream 257 calls on", () => {
+  test("'begin' starts the game stream at the seed: the 'launch' game from the stream 1 call on (the helmet)", () => {
     const { w, setup } = erythea();
     const launch = newGame(w, setup, 1).state;
     const r = { rng: 1, rngCalls: 0 };
-    for (let i = 0; i < 257; i++) random(r);
+    random(r);
     const begin = newGame(w, setup, r.rng, { from: 'begin' }).state;
-    expect(launch.rngCalls - begin.rngCalls).toBe(257);
-    expect({ ...begin, hillPool: [], rngCalls: 0 }).toEqual({ ...launch, hillPool: [], rngCalls: 0 });
-    expect(begin.hillPool).toHaveLength(256);
+    expect(launch.rngCalls - begin.rngCalls).toBe(1);
+    expect({ ...begin, rngCalls: 0 }).toEqual({ ...launch, rngCalls: 0 });
   });
-  test('voice off: no helmet die', () => {
+  test('voice off: no helmet die (and the helmet stays quiet at the turn starts)', () => {
     const { w, setup } = erythea();
     const off = newGame(w, setup, 1, { voice: false }).state;
+    const begin = newGame(w, setup, 1, { from: 'begin' }).state;
+    expect(off.rngCalls).toBe(begin.rngCalls);
+    expect({ ...begin, voice: false }).toEqual(off);
+  });
+  test('a map without its own overview rolls the 256-value hill pool first (FUN_10063af8), before the helmet', () => {
+    const { w, setup } = erythea();
+    const bare = { ...w, overview: undefined };
+    const s = newGame(bare, setup, 1).state;
     const r = { rng: 1, rngCalls: 0 };
-    for (let i = 0; i < 256; i++) random(r);
-    const begin = newGame(w, setup, r.rng, { from: 'begin' }).state;
-    expect(off.rngCalls - begin.rngCalls).toBe(256);
-    expect({ ...begin, hillPool: [], rngCalls: 0 }).toEqual({ ...off, hillPool: [], rngCalls: 0 });
+    const pool = Array.from({ length: 256 }, () => dice(r, 1, 3, 1));
+    expect(s.hillPool).toEqual(pool);
+    const begin = newGame(bare, setup, r.rng, { from: 'begin', voice: false }).state;
+    expect(begin.hillPool).toHaveLength(256);
   });
 });
 

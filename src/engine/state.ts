@@ -198,13 +198,15 @@ export interface GameState extends RngState {
   pathCache: PathCacheEntry[];
   /** The overview's hill/mountain pixel pool: 256 x Dice(1,3,1) values 2..4 (PPC FUN_10063af8's
    *  local table), rolled from the game stream when the scenario loads, before Begin Game
-   *  (newGame). Kept so the overview replays and survives save/load. */
+   *  (newGame), only for a map without its own overview (PICT 10001; every shipped scenario has
+   *  one, and its pool is empty). Kept so the overview replays and survives save/load. */
   hillPool: number[];
   /** gs+0x1422: each side's history lines of the round (PPC FUN_10038c60; history.ts). */
   historyLines: HistorySide[];
   /** The rounds' history records (PPC FUN_10038890; history.ts). */
   history: HistoryRound[];
-  /** Eight AI blocks (main.c sAIBlocks). Uninited until that side's first computer turn. */
+  /** Eight AI blocks (main.c sAIBlocks), every side's (a human's too) built at Begin Game (PPC
+   *  FUN_1000c67c); an older save's uninited block is built at that side's first computer turn. */
   ai: AIBlock[];
   /** Parallel to armies (main.c sAIOrd). Shifted by removeArmy. */
   aiOrders: AIOrder[];

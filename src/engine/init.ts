@@ -18,7 +18,7 @@ import { EMPTY, NEUTRAL, newArmy, recalcArmyStrength } from './armies';
 import { FOG_BYTES_PER_PLAYER, fogAllKnown, fogUpdatePlayer } from './fog';
 import { newPathCache } from './move';
 import { advanceToNextPlayer, beginHumanTurn } from './turn';
-import { blankAIAllyFlag, blankAIBlocks, blankAIOrig } from './ai';
+import { blankAIAllyFlag, blankAIBlocks, blankAIOrig, initAIBlock } from './ai';
 import { unitTableSync } from './unitTable';
 import { blankNbDist, blankNbIdx } from './aiNb';
 import { blankHistoryLines } from './history';
@@ -62,10 +62,11 @@ function newCity(x: number, y: number, name: string): City {
 }
 
 /** Where `seed` is taken (M2 ledger, M3 entry criterion b). 'launch' (the app): randSeed when the
- *  scenario loads; the overview's hill pool (PPC FUN_10063af8) and, with the voice on, the
- *  helmet's 'vbegin' blink counter (FUN_10092c5c(1) from FUN_1005a6ac: Dice(1,30,10)) come first.
- *  'begin' (the lockstep against the C remake): randSeed at the remake's BeginNewGame entry, after
- *  both; the pool comes from a scratch stream with the same seed (overview pixels only). */
+ *  scenario loads; with the voice on, the helmet's 'vbegin' blink counter (FUN_10092c5c(1) from
+ *  FUN_1005a6ac: Dice(1,30,10)) comes first, and on a map without its own overview (PICT 10001)
+ *  the overview's hill pool (PPC FUN_10063af8) before it. 'begin' (the lockstep against the C
+ *  remake): randSeed at the remake's BeginNewGame entry, after both; a pool comes from a scratch
+ *  stream with the same seed (overview pixels only). */
 export type NewGameOptions = { from?: 'launch' | 'begin'; voice?: boolean };
 
 /** Builds the new game and runs the first turn up to the free hero offer. Events: the turn-1
@@ -108,20 +109,26 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
     s.players.push(pl);
   }
 
-  // --- The overview's hill pool (PPC FUN_10063af8: 256 x Dice(1,3,1) before its tile loop).
-  // The original builds the overview base when the setup window loads the scenario (PPC_0003
-  // view 0xBD0 -> FUN_1005887c -> FUN_10057448 -> FUN_1002869c -> FUN_100641d0 ->
-  // FUN_10063af8), i.e. before Begin Game (FUN_1005a6ac -> FUN_1003e13c(0,1) -> FUN_1003c838
-  // turn order, FUN_1003d4dc, FUN_1003c368). With 'launch', FUN_10092c5c(1)'s Dice(1,30,10)
-  // helmet blink counter (FUN_1005a6ac, voice advisor) follows; with 'begin' the pool is from a
-  // scratch stream so the game RNG starts at BeginNewGame entry.
-  if ((opts.from ?? 'launch') === 'launch') {
-    for (let i = 0; i < 256; i++) s.hillPool.push(dice(s, 1, 3, 1));
-    if (opts.voice ?? true) dice(s, 1, 30, 10);        // FUN_10092c5c(1): the helmet's blink counter
-  } else {
-    const scratch = { rng: seed, rngCalls: 0 };
-    for (let i = 0; i < 256; i++) s.hillPool.push(dice(scratch, 1, 3, 1));
+  // --- The overview. The setup window draws it when it loads the scenario (PPC_0003 view 0xBD0
+  // -> FUN_1005887c -> FUN_10057448 -> FUN_1002869c), before Begin Game. FUN_1002869c draws the
+  // scenario's own PICT 10001 (every shipped scenario has one: World.overview) and rolls
+  // nothing; only a map without one is built by FUN_100641d0 -> FUN_10063af8, whose hill pool
+  // is 256 x Dice(1,3,1) before its tile loop (the original's Random() log of an Erythea game has
+  // no FUN_10063af8 call: docs/2026-10-09-same-seed-ai.md in the decompile, fix 1). With 'begin'
+  // a pool is from a scratch stream so the game RNG starts at BeginNewGame entry.
+  const launch = (opts.from ?? 'launch') === 'launch';
+  if (!w.overview) {
+    const src = launch ? s : { rng: seed, rngCalls: 0 };
+    for (let i = 0; i < 256; i++) s.hillPool.push(dice(src, 1, 3, 1));
   }
+  if (launch && (opts.voice ?? true)) dice(s, 1, 30, 10);           // FUN_10092c5c(1): the helmet's blink counter
+
+  // --- The Start button (FUN_1005a6ac -> FUN_1000c67c): every side's computer block, sides 7..0
+  // (FUN_10020ae8 -> FUN_10020640's three personality dice: a Knight 1d4 1d4 1d4, a Lord 1d4 1d4
+  // 1d8, a Warlord and a human side 1d10 1d8 1d6), before the turn order and the sites: the
+  // original's rolls 1-24 of an Erythea game. A human side gets a block too (the battle memory
+  // FUN_1000dc4c keeps for every defender).
+  for (let p = 7; p >= 0; p--) initAIBlock(s, p);
 
   // --- Turn order (PPC FUN_1003c838, before the rest of FUN_1003c368): 0..7, and with Random
   // Turns 20 swaps of two Dice(1,8,-1) picks (main.c uses Random()%8: X-1)
@@ -362,7 +369,7 @@ function ruinsAndItems(s: GameState, w: World): void {
     if (c.sType === 2) continue;                                 // temple: none
     if (c.site.kind === SITE_ALLIES) {
       if (!c.site.hard) {
-        if (siteFar(s, c)) c.site.allyRank = 3 + dice(s, 1, 3, 0);
+        if (siteFar(s, c)) c.site.allyRank = 4 + dice(s, 1, 3, -1);   // FUN_1003956c: Dice(1,3,-1) into the far list
         else { dice(s, 1, 2, -1); c.site.allyRank = 0xff; }
       } else c.site.allyRank = dice(s, 1, 4, -1);
     } else c.site.guardian = dice(s, 1, 9, 0);
