@@ -44,7 +44,9 @@ captures in `warlords2-decompile/.devloop/movies/`.*
    the real output and a `MediaStreamAudioDestinationNode`. After the first keypress unlocks
    the context (the app inits audio on the first gesture), the harness mutes the speaker
    branch (recording stays silent on the machine) and starts an in-page `MediaRecorder`
-   (Opus in WebM) on the tap's stream. The blob comes back in 4 MB slices at the end.
+   (Opus in WebM) on the tap's stream, restarted every 4 minutes (one long take loses its
+   tail in Chromium, see the limits) and the takes are concatenated. The blobs come back in
+   4 MB slices at the end.
 3. **Drive** — the game is played through the dev hooks (`src/main.ts` `__wl`), the same
    pattern as `tests/e2e/aimove.spec.ts`: `selectScenario('Erythea Campaign')` → Enter (Begin
    Game) → per round `__wl.command(1900)` (Game ▸ End Turn) → a dispatcher that answers every
@@ -94,7 +96,7 @@ computer sides, 6 hero steps per own turn; authoritative numbers in each
 | battle windows shown | 0 (fast skips them) | 47 |
 | AI turn episodes | — (too fast to sample) | 87 |
 | AI cities at the end | 47 (from 7) | 47 (from 7) |
-| audio | AAC from the tap, −20 dB mean | AAC from the tap, −20 dB mean |
+| audio | AAC from the tap, −20 dB mean, full length | AAC from the tap, −20 dB mean, first ~347 s (see the limits) |
 
 The player does not play to victory in these captures (the original's `orig_wingame.mp4`
 did); the point is a long, comparable record of the turn loop, AI turns, expansion and
@@ -150,6 +152,7 @@ and the sound against `.devloop/audio/3200/*.wav`. Per item: web / original.
   original's MIDI file playback — compare the tunes' structure, not their timbre.
 - **Chromium's MediaRecorder stopped delivering Opus packets at ~347 s** in the 828 s
   original-speed session (5,780 packets, densely packed 0–346.7 s, then nothing; the fast
-  capture's 88 s audio is complete). So the original-speed mp4 carries sound for its first
-  ~5.8 min; the rest is video. For long captures collect the audio in restarts (stop +
-  start the MediaRecorder every 5 min and concatenate) if full-length sound matters.
+  capture's 88 s audio is complete). The harness now restarts the recorder every 4 min and
+  concatenates the takes, so recordings made after this fix keep sound throughout; the two
+  2026-10-10 captures predate it, and the original-speed mp4 carries sound for its first
+  ~5.8 min only.
