@@ -19,7 +19,7 @@ import { aiMoveStack, aiCityOwner, aiAtWar } from './aiMove';
 import { aiWinEstimate } from './aiBattle';
 import { aiGarrisonCity } from './aiExpand';
 import { aiBlessedAt, aiFreeRoam, aiSearchSite } from './aiRoam';
-import { heroTrack } from './aiRecords';
+import { aiSplitSlots, heroTrack } from './aiRecords';
 import { QUEST_OCCUPY, QUEST_RAZE, questActive, questCheck, questHeroAttacked, questRec } from './quests';
 import { aiRaze } from './aiFront';
 import { uidOf, unitTableSync } from './unitTable';
@@ -209,8 +209,20 @@ function heroPickCity(s: GameState, w: World, p: number, idx: number, h: HeroInf
   h.cityT = best; h.cityDist = bestD;
 }
 
+/** The hero of record `rec` alone in its record: the original's units are separate (one per
+ *  unit-table entry), so a hero sent alone never takes along the units a replica record packs
+ *  with it; those are split off into a record of their own on the same tile (aiSplitSlots, the
+ *  orders kept). The hero stays in `rec`. */
+export function aiHeroAlone(s: GameState, w: World, p: number, rec: number): void {
+  const a = s.armies[rec];
+  if (!a) return;
+  const others = [0, 1, 2, 3].filter(k => a.types[k] !== 0xff && a.types[k] !== HERO);
+  if (others.length > 0 && a.types.includes(HERO)) aiSplitSlots(s, w, p, rec, others);
+}
+
 /** main.c AIHeroGoSite (FUN_10015554(idx, kind, heroes, which)): the hero goes to the temple / ruin
- *  / item with one flyer, or alone when no enemy is near; true on arrival. */
+ *  / item with one flyer, or alone when no enemy is near; true on arrival. "Alone" and "with one
+ *  flyer" are units: the hero leaves the units its record packs (aiHeroAlone). */
 function heroGoSite(s: GameState, w: World, p: number, idx: number, kind: number, h: HeroInfo, temple: boolean, ev: GameEvent[]): boolean {
   const b = s.ai[p]!;
   const rec = h.rec[idx]!;
@@ -235,10 +247,12 @@ function heroGoSite(s: GameState, w: World, p: number, idx: number, kind: number
     const d = aiNearestEnemy(s, p, a.x, a.y);
     let fly = -1;
     for (let i = st.recs.length - 1; i >= 0; i--) if (st.recs[i] !== rec && aiRecHasFlyer(w, s.armies[st.recs[i]!]!)) fly = st.recs[i]!;
-    if (fly === -1) { if (d > 14) { go = [rec]; n = 1; } }
-    else { go = [rec, fly]; n = 2; }
+    let alone = false;
+    if (fly === -1) { if (d > 14) { go = [rec]; n = 1; alone = true; } }
+    else { go = [rec, fly]; n = 2; alone = true; }
     if (n === b.unitCount[city] && n < 3 && d < 15) return false;
-    if (n === 3) go = [rec];
+    if (n === 3) { go = [rec]; alone = true; }
+    if (alone) aiHeroAlone(s, w, p, rec);                    // the hero (and its flyer) only
   }
   let r: number;
   if (target < 1000) {

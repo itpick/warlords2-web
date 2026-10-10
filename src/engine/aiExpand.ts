@@ -25,12 +25,13 @@ const QDX = [1, 0, 0, 1], QDY = [0, 0, 1, 1];
 
 /** The garrison's placement (FUN_10010b30's tail): the original moves each unit to its quadrant
  *  tile and resets its orders as the garrison does (type / target kept; destination, front, stuck
- *  and group cleared; home the city). The replica's records are the original's units (one unit
- *  each, as production makes them), so a record is placed whole (x / y set: PPC FUN_10010b30
- *  writes the unit's coordinates, no MP, the army bit of the tile); a record holding units bound for
- *  different tiles is split (aiSplitSlots) so that each tile gets its own record. (main.c's
- *  AIRegroup repacks the units four to a record instead, which merges a computer's hero into its
- *  garrison's record: a remake artifact.) */
+ *  and group cleared; home the city). The original's units are separate entries of its unit
+ *  table, so every placed unit stands as a record of its own (x / y set: PPC FUN_10010b30 writes
+ *  the unit's coordinates, no MP, the army bit of the tile): a record holding more than one unit
+ *  is split (aiSplitSlots), one unit per record, as main.c's AIRegroup now does. A packed record
+ *  made the hero step move (and its win estimate fight) a hero with the units it shared a record
+ *  with, where the original's FUN_100161fc fights the hero alone (decompile
+ *  docs/2026-10-09-same-seed-ai.md, fix 5). */
 function placeUnits(s: GameState, w: World, p: number, ci: number, placed: { army: Army; slot: number; x: number; y: number }[]): void {
   const recs: Army[] = [];
   for (const u of placed) if (!recs.includes(u.army)) recs.push(u.army);
@@ -42,21 +43,16 @@ function placeUnits(s: GameState, w: World, p: number, ci: number, placed: { arm
     const live = [0, 1, 2, 3].filter(k => a.types[k] !== EMPTY);
     const tiles = live.map((_, j) => mine[Math.min(j, mine.length - 1)]!);
     const first = tiles[0]!;
-    const others: { slots: number[]; x: number; y: number }[] = [];
-    live.forEach((k, j) => {
-      const t = tiles[j]!;
-      if (t.x === first.x && t.y === first.y) return;
-      const g = others.find(o => o.x === t.x && o.y === t.y);
-      if (g) g.slots.push(k); else others.push({ slots: [k], x: t.x, y: t.y });
-    });
-    const moves: { rec: number; x: number; y: number }[] = [];
-    // split the other tiles' units off, last group first (the slots of the earlier ones stay)
-    for (const g of [...others].reverse()) {
+    const moves: { rec: number; x: number; y: number }[] = [{ rec: idx, x: first.x, y: first.y }];
+    // one unit per record: the second unit is split off while there is one (the rest slides
+    // down, so the units leave in slot order and their new records follow in that order)
+    for (let j = 1; j < live.length; j++) {
       idx = s.armies.indexOf(a);
-      const nr = aiSplitSlots(s, w, p, idx, g.slots);
-      if (nr >= 0) moves.push({ rec: nr, x: g.x, y: g.y });
+      const nr = aiSplitSlots(s, w, p, idx, [1]);
+      if (nr < 0) break;                            // the record table is full: the rest stay packed
+      moves.push({ rec: nr, x: tiles[j]!.x, y: tiles[j]!.y });
     }
-    moves.push({ rec: s.armies.indexOf(a), x: first.x, y: first.y });
+    moves[0]!.rec = s.armies.indexOf(a);
     for (const m of moves) {
       const r = s.armies[m.rec];
       if (!r) continue;
