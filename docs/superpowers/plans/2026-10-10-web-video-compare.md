@@ -148,3 +148,8 @@ and the sound against `.devloop/audio/3200/*.wav`. Per item: web / original.
 - The sound differs from the original's in one structural way: the web's music is a General
   MIDI/SoundFont rendering (or the QuickTime instruments) of the original's tunes, not the
   original's MIDI file playback — compare the tunes' structure, not their timbre.
+- **Chromium's MediaRecorder stopped delivering Opus packets at ~347 s** in the 828 s
+  original-speed session (5,780 packets, densely packed 0–346.7 s, then nothing; the fast
+  capture's 88 s audio is complete). So the original-speed mp4 carries sound for its first
+  ~5.8 min; the rest is video. For long captures collect the audio in restarts (stop +
+  start the MediaRecorder every 5 min and concatenate) if full-length sound matters.

@@ -156,30 +156,43 @@ async function installTap(page: Page): Promise<boolean> {
   }).then(() => true);
 }
 
-/** Reads the recorded audio back in slices (a 75-minute blob does not fit one evaluate). */
+/** Reads every recorded take back in slices (a take blob does not fit one evaluate) and
+ *  concatenates the takes' bytes: the takes are one MediaRecorder's restarts, so the webm
+ *  streams are self-contained per take and a simple byte join plays as one stream. */
 async function collectAudio(page: Page): Promise<{ mime: string; bytes: number; b64: string } | null> {
   return page.evaluate(() => new Promise<{ mime: string; bytes: number; b64: string } | null>(resolve => {
-    const w = window as unknown as { __wlRecorder?: { rec: MediaRecorder; chunks: Blob[]; mime: string } };
+    const w = window as unknown as { __wlRecorder?: { takes: Array<{ rec: MediaRecorder; chunks: Blob[]; mime: string }> } };
     const st = w.__wlRecorder;
     if (!st) { resolve(null); return; }
     const finish = async () => {
-      const blob = new Blob(st.chunks, { type: st.mime });
-      const CHUNK = 4 * 1024 * 1024;
-      let b64 = '';
-      for (let off = 0; off < blob.size; off += CHUNK) {
-        const buf = await blob.slice(off, off + CHUNK).arrayBuffer();
-        let bin = '';
-        const bytes = new Uint8Array(buf);
-        for (let i = 0; i < bytes.length; i += 0x8000) {
-          bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const b64Of = async (blob: Blob): Promise<string> => {
+        const CHUNK = 4 * 1024 * 1024;
+        let b64 = '';
+        for (let off = 0; off < blob.size; off += CHUNK) {
+          const buf = await blob.slice(off, off + CHUNK).arrayBuffer();
+          let bin = '';
+          const bytes = new Uint8Array(buf);
+          for (let i = 0; i < bytes.length; i += 0x8000) {
+            bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          }
+          b64 += btoa(bin);
         }
-        b64 += btoa(bin);
+        return b64;
+      };
+      let mime = 'audio/webm', bytes = 0, b64 = '';
+      for (const take of st.takes) {
+        const blob = new Blob(take.chunks, { type: take.mime });
+        if (blob.size < 100) continue;                     // a header-only take (or empty)
+        mime = take.mime;
+        bytes += blob.size;
+        b64 += await b64Of(blob);
       }
-      resolve({ mime: st.mime, bytes: blob.size, b64 });
+      resolve(st.takes.length ? { mime, bytes, b64 } : null);
     };
-    if (st.rec.state === 'inactive') { void finish(); return; }
-    st.rec.onstop = () => { void finish(); };
-    st.rec.stop();
+    const cur = st.takes[st.takes.length - 1];
+    if (!cur || cur.rec.state === 'inactive') { void finish(); return; }
+    cur.rec.onstop = () => { void finish(); };
+    cur.rec.stop();
   }));
 }
 
@@ -234,14 +247,31 @@ test('record a full scripted game of the Erythea Campaign (video + audio)', asyn
         try { w.__wlAudioTap.proxy.disconnect(w.__wlAudioTap.real); } catch { /* already gone */ }
         const mimes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
         const mimeType = mimes.find(m => MediaRecorder.isTypeSupported(m));
-        const rec = new MediaRecorder(w.__wlAudioTap.stream, mimeType ? { mimeType, audioBitsPerSecond: 96_000 } : { audioBitsPerSecond: 96_000 });
-        const chunks: Blob[] = [];
-        rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-        (window as unknown as { __wlRecorder?: object }).__wlRecorder = { rec, chunks, mime: rec.mimeType || mimeType || 'audio/webm' };
-        rec.start();
-        return rec.mimeType || mimeType || 'audio/webm';
+        // Chromium's MediaRecorder stops delivering Opus packets after ~5-6 minutes in one
+        // take (the 2026-10-10 828s capture lost everything past 347s): restart it every
+        // AUDIO_SPAN_MS and keep the takes apart; the harness concatenates the webms.
+        const AUDIO_SPAN_MS = 240_000;
+        const takes: Array<{ rec: MediaRecorder; chunks: Blob[]; mime: string }> = [];
+        const startTake = () => {
+          const rec = new MediaRecorder(w.__wlAudioTap.stream, mimeType ? { mimeType, audioBitsPerSecond: 96_000 } : { audioBitsPerSecond: 96_000 });
+          const chunks: Blob[] = [];
+          rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+          rec.start();
+          const take = { rec, chunks, mime: rec.mimeType || mimeType || 'audio/webm' };
+          takes.push(take);
+          return take;
+        };
+        startTake();
+        setInterval(() => {
+          const cur = takes[takes.length - 1];
+          if (!cur || cur.rec.state === 'inactive') { startTake(); return; }
+          cur.rec.onstop = () => { cur.rec.onstop = null; startTake(); };
+          try { cur.rec.stop(); } catch { /* restart on the next tick */ }
+        }, AUDIO_SPAN_MS);
+        (window as unknown as { __wlRecorder?: object }).__wlRecorder = { takes };
+        return mimeType ?? 'audio/webm';
       });
-      say(`audio recorder up (${audioMime}); the speaker branch is muted, the graph feeds the recorder`);
+      say(`audio recorder up (${audioMime}; takes restart every 4 min); the speaker branch is muted, the graph feeds the recorder`);
     } else say('no audio tap: recording video only');
 
     // picker → setup → Begin Game
