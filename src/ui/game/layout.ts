@@ -1,5 +1,12 @@
 // The in-game windows at 1024x768 (main.c:35700-35790 creates them; 36019 LayoutMapScrollBars).
-import { rect } from '../../gfx/bitmap';
+//
+// The wide screen mode (docs/superpowers/plans/2026-10-10-wide-mode.md) turns these constants
+// into the layout function at the bottom: the classic constants stay for the golden tests and
+// every wide-off screen, and gameLayout on the classic viewport reproduces them exactly — the
+// wide geometry is the same formulas evaluated on the real viewport size.
+import { rect, type Rect } from '../../gfx/bitmap';
+import type { ZoomLevel } from './wide';
+import { ZOOM_SCALES } from './wide';
 
 /** "untitled", the map document window's content: (10,40)-(W-223,H-3). */
 export const MAP_CONTENT = rect(10, 40, 801, 765);
@@ -18,3 +25,69 @@ const CW = MAP_CONTENT.right - MAP_CONTENT.left, CH = MAP_CONTENT.bottom - MAP_C
 export const VBAR = rect(MAP_CONTENT.left + CW - SCROLLBAR, MAP_CONTENT.top - 1, MAP_CONTENT.left + CW + 1, MAP_CONTENT.top + CH - SCROLLBAR + 1);
 export const HBAR = rect(MAP_CONTENT.left + TURN_VIEW_W, MAP_CONTENT.top + CH - SCROLLBAR, MAP_CONTENT.left + CW - SCROLLBAR + 1, MAP_CONTENT.top + CH + 1);
 export const GROW = rect(MAP_CONTENT.right - SCROLLBAR, MAP_CONTENT.bottom - SCROLLBAR, MAP_CONTENT.right, MAP_CONTENT.bottom);
+
+/** The viewport the game desktop fills (the browser window's client area in CSS px; the canvas
+ *  and the Port are this size in wide mode, 1024x768 classic). */
+export type Viewport = { width: number; height: number };
+/** The classic screen: gameLayout on it is the constants above (the golden geometry). */
+export const CLASSIC: Viewport = { width: 1024, height: 768 };
+
+/** The zoom's tile scale: level 1 = 40 px tiles (the original), 2 = 30, 3 = 20. */
+export function tileScale(zoom: ZoomLevel): number {
+  return ZOOM_SCALES[zoom - 1]!;
+}
+
+export interface Layout {
+  /** The map document window's content (title bar, scroll bars, turn strip live on it). */
+  readonly mapContent: Rect;
+  /** The map view inside the content, the scroll bars taken off (main.c DrawMapInWindow winRect). */
+  readonly mapViewW: number;
+  readonly mapViewH: number;
+  /** TTurnView's width (the h bar starts here): window chrome, the same at every viewport. */
+  readonly turnViewW: number;
+  /** The floating windows' contents: the classic sizes, right-pinned in wide mode. */
+  readonly overview: Rect;
+  readonly control: Rect;
+  readonly info: Rect;
+  /** The scroll bars and the grow box (screen coordinates). */
+  readonly vbar: Rect;
+  readonly hbar: Rect;
+  readonly grow: Rect;
+}
+
+/** The classic layout: one frozen object with the constants' values (L === gameLayout(CLASSIC)). */
+export const CLASSIC_LAYOUT: Layout = Object.freeze({
+  mapContent: MAP_CONTENT, mapViewW: MAP_VIEW_W, mapViewH: MAP_VIEW_H, turnViewW: TURN_VIEW_W,
+  overview: OVERVIEW, control: CONTROL, info: INFO, vbar: VBAR, hbar: HBAR, grow: GROW,
+});
+
+// The classic margins the wide formulas keep: the content's edges at 10/40/3 in from the
+// screen, the floaters' right edge 3 px in (1024 - 1021), and the map window sliding 4 px
+// under the floaters (801 - 797: the bevel and shadow hide under the windoids, as drawn).
+const CONTENT_LEFT = MAP_CONTENT.left, CONTENT_TOP = MAP_CONTENT.top;
+const CONTENT_BOTTOM_INSET = CLASSIC.height - MAP_CONTENT.bottom;
+const FLOATER_RIGHT_INSET = CLASSIC.width - OVERVIEW.right;
+const MAP_OVER_FLOATERS = MAP_CONTENT.right - OVERVIEW.left;
+
+/** The wide-mode geometry of a viewport and zoom: the formulas of the constants evaluated on
+ *  the real size. gameLayout(CLASSIC, 1) equals the constants exactly (checked in widemode). */
+export function gameLayout(vp: Viewport, zoom: ZoomLevel = 1): Layout {
+  if (vp.width === CLASSIC.width && vp.height === CLASSIC.height && zoom === 1) return CLASSIC_LAYOUT;
+  const right = vp.width - FLOATER_RIGHT_INSET;                        // the floaters' right edge
+  const overview = rect(right - (OVERVIEW.right - OVERVIEW.left), OVERVIEW.top, right, OVERVIEW.bottom);
+  const control = rect(right - (CONTROL.right - CONTROL.left), CONTROL.top, right, CONTROL.bottom);
+  const info = rect(right - (INFO.right - INFO.left), INFO.top, right, INFO.bottom);
+  // the map content fills the space between the menu bar, the left edge and the floaters
+  const mapContent = rect(CONTENT_LEFT, CONTENT_TOP, overview.left + MAP_OVER_FLOATERS, vp.height - CONTENT_BOTTOM_INSET);
+  const cw = mapContent.right - mapContent.left, ch = mapContent.bottom - mapContent.top;
+  // at least one tile of view either way, so a tiny window still scrolls
+  const min = tileScale(zoom) * 40;
+  const vbar = rect(mapContent.left + cw - SCROLLBAR, mapContent.top - 1, mapContent.left + cw + 1, mapContent.top + ch - SCROLLBAR + 1);
+  const hbar = rect(mapContent.left + TURN_VIEW_W, mapContent.top + ch - SCROLLBAR, mapContent.left + cw - SCROLLBAR + 1, mapContent.top + ch + 1);
+  const grow = rect(mapContent.right - SCROLLBAR, mapContent.bottom - SCROLLBAR, mapContent.right, mapContent.bottom);
+  return {
+    mapContent,
+    mapViewW: Math.max(min, cw - SCROLLBAR), mapViewH: Math.max(min, ch - SCROLLBAR), turnViewW: TURN_VIEW_W,
+    overview, control, info, vbar, hbar, grow,
+  };
+}
