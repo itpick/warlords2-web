@@ -24,6 +24,8 @@ import { WindowManager } from './wm';
 import { NO_MODS, type KeyEv, type Mods, type MouseEv } from './events';
 import { Files, type PickOpen } from './files';
 import { MemorySaveStore, type SaveStore } from './saves';
+import { exportSaveFile, type SaveFileDeps } from './savefile';
+import { TouchAdapter } from './touch';
 import { MUSIC, musicEnabled, selectMusic, setMusicEnabled } from '../audio/music';
 import { playVoice, voiceSeconds, VOICE } from '../audio/voice';
 import { drawHelmet, showHelmet, hideHelmet, voiceSecondsToTicks, type HelmetDeps } from './game/helmet';
@@ -41,6 +43,10 @@ export const CMD_MUSIC = 1909;
  *  game's caches (the browser HTTP caches and the audio decode cache) and reloads
  *  the page, so a stale asset fix reaches the running game. */
 export const CMD_CLEAR_CACHE = 3610;
+/** The web-only save-file commands (the original has no such items, the plan's mobile ask 5):
+ *  Export Save File serialises the current game to a .w2save (the share sheet where the
+ *  platform takes files, else a download); Import Save File reads one back (no store slot). */
+export const CMD_EXPORT_SAVE_FILE = 3611, CMD_IMPORT_SAVE_FILE = 3612;
 const GAME_MENU = 9, FILE_MENU = 2, CMD_SOUND_VOLUMES = 1908;
 
 /** The app's menus with the music switch after Sound Volumes… (the assets' menus are not changed). */
@@ -66,6 +72,11 @@ function withClearCacheItem(menus: MenuDef[]): MenuDef[] {
     const at = items.findIndex(it => it.command === 36);   // Quit
     const item: MenuItemDef = { text: 'Clear Cache & Reload', key: '', enabled: true, command: CMD_CLEAR_CACHE, mark: 0, style: 0 };
     items.splice(at < 0 ? items.length : at + 1, 0, item);
+    // the save-file commands after Revert, before the Quit group (web-only, the plan's ask 5)
+    const saveFile: MenuItemDef = { text: 'Export Save File', key: '', enabled: true, command: CMD_EXPORT_SAVE_FILE, mark: 0, style: 0 };
+    const importFile: MenuItemDef = { text: 'Import Save File', key: '', enabled: true, command: CMD_IMPORT_SAVE_FILE, mark: 0, style: 0 };
+    const revert = items.findIndex(it => it.command === 34);   // Revert
+    items.splice(revert >= 0 ? revert + 1 : items.length, 0, saveFile, importFile);
     return { ...m, items };
   });
 }
@@ -129,6 +140,18 @@ export class App {
   readonly store: SaveStore;
   /** The current save slot's name, or null until the first Save As / Open. */
   saveName: string | null = null;
+  /** The save-file deps (the share sheet / download and the import file input; the tests and
+   *  main.ts override the DOM bits). */
+  saveFileDeps: Partial<SaveFileDeps> = {};
+  /** The touch adapter (ui/touch.ts): one-finger pans, taps through the pad (main.ts feeds
+   *  it the canvas's touch pointer stream; the mouse stream is untouched). */
+  readonly touch = new TouchAdapter({
+    viewOf: () => (this.game ? { ...this.game.ctl.view } : { x: 0, y: 0 }),
+    setView: (x, y) => { this.game?.ctl.setView(x, y); },
+    mouseDown: e => { this.mouseDown(e); },
+    mouseUp: e => { this.mouseUp(e); },
+    invalidate: () => this.onInvalidate(),
+  });
   /** File menu flows against `store`. */
   readonly files: Files;
   setCursor(id: number): void { this.onCursor(id); }
@@ -168,12 +191,27 @@ export class App {
     if (cmd === CMD_MUSIC) { setMusicEnabled(!musicEnabled()); this.onInvalidate(); return; }
     if (cmd === CMD_CLEAR_CACHE) { clearCachesAndReload(); return; }
     if (!this.game) return;
+    if (cmd === CMD_EXPORT_SAVE_FILE) {
+      // the current game as a device file: the share sheet where files are sharable, else the
+      // download (ui/savefile.ts); the store's slots are untouched
+      void exportSaveFile({
+        exportText: () => this.files.exportText(),
+        importText: t => this.files.importText(t),
+        saveName: () => this.saveName,
+        ...this.saveFileDeps,
+      }).catch(err => this.onError(err));
+      return;
+    }
+    if (cmd === CMD_IMPORT_SAVE_FILE) { this.onImportSaveFile(); return; }
     if (cmd === 20 || cmd === 30 || cmd === 32 || cmd === 34 || cmd === 1907) {
       this.files.command(cmd);
       return;
     }
     this.game.flow.command(cmd);
   }
+  /** Import Save File: the hidden file input's picker (main.ts owns the input and feeds the
+   *  text back through Files.importText). */
+  onImportSaveFile: () => void = () => {};
 
   /** The current screen: 'game' while a game runs (its banner and windows are modals over it),
    *  else the top modal window's name (the last one between two windows). */

@@ -160,18 +160,43 @@ async function boot() {
   const mods = (e: MouseEvent | KeyboardEvent): Mods => ({ shift: e.shiftKey, option: e.altKey, command: e.metaKey || e.ctrlKey });
   const at = (e: PointerEvent): MouseEv => ({ ...toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale), mods: mods(e), when: e.timeStamp });
   canvas.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.pointerType === 'touch') return;   // touch goes to the adapter below
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     // 'beep': a press outside the modal window — the Mac's SysBeep, hooked up with sound (M5)
     app.mouseDown(at(e));
   });
-  canvas.addEventListener('pointermove', e => app.mouseMove(at(e)));
-  canvas.addEventListener('pointerup', e => { if (e.button === 0) app.mouseUp(at(e)); });
+  canvas.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch') return;   // a touch drag pans; the cursor does not follow (ui/touch.ts)
+    app.mouseMove(at(e));
+  });
+  canvas.addEventListener('pointerup', e => {
+    if (e.button === 0 && e.pointerType !== 'touch') app.mouseUp(at(e));
+  });
   // a cancelled pointer (touch scroll, system gesture, lost capture) ends the drag; after a
   // normal release the capture is already gone and this does nothing
-  canvas.addEventListener('pointercancel', () => app.cancelDrag());
+  canvas.addEventListener('pointercancel', e => {
+    if (e.pointerType !== 'touch') app.cancelDrag();
+  });
   canvas.addEventListener('lostpointercapture', () => app.cancelDrag());
+  // Touch pointers (ui/touch.ts): one-finger drag pans, a short tap dispatches a click (pad-
+  // widened on the small chrome); the mouse stream above is untouched. Pans and multi-touch
+  // end on a cancelled pointer; a tap is dispatched at its release.
+  canvas.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch' || e.button !== 0) return;
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    app.touch.down(at(e), e.pointerId);
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'touch') return;
+    app.touch.move(at(e), e.pointerId);
+  });
+  canvas.addEventListener('pointerup', e => {
+    if (e.pointerType !== 'touch') return;
+    app.touch.up(at(e), e.pointerId);
+  });
+  canvas.addEventListener('pointercancel', e => app.touch.cancel(e.pointerId));
   // modifier keys alone change the map cursor (Shift: advisor/select, Option: pan, Command: set path)
   const MOD_KEYS = ['Shift', 'Alt', 'Meta', 'Control'];
   window.addEventListener('keyup', e => { if (MOD_KEYS.includes(e.key)) app.modifiers(mods(e)); });
@@ -199,6 +224,9 @@ async function boot() {
     if (!f) return;
     void f.text().then(text => app.files.importText(text).then(() => frame()).catch(showError));
   });
+  // File > Import Save File opens the same picker (the export/import of the save as a device
+  // file, ui/savefile.ts; the picker itself is not a menu item)
+  app.onImportSaveFile = () => fileIn.click();
 
   if (import.meta.env.DEV) {
     // test hooks (development builds only): the last drawn screen, picker selection, the game's

@@ -16,6 +16,7 @@ import type { GameController } from './controller';
 
 export const CMD = {
   open: 20, save: 30, saveAs: 32, revert: 34,
+  exportSaveFile: 3611, importSaveFile: 3612,
   moveGroup: 1402, moveAll: 1403, cancelPath: 1404, nextGroup: 1405, leaveGroup: 1406, deselect: 1408,
   search: 1603, endTurn: 1900, saveAndEndTurn: 1907,
 } as const;
@@ -58,6 +59,9 @@ export function commandEnabled(ctl: GameController, cmd: number): boolean {
   const fileOn = !!menuTitles(ctl)[FILE] && ctl.phase !== 'battle' && ctl.phase !== 'dialog';
   if (cmd === CMD.open || cmd === CMD.save || cmd === CMD.saveAs) return fileOn;
   if (cmd === CMD.revert) return fileOn && ctl.saveName !== null;
+  // Export / Import Save File (web-only): in-game, with the File title on — export needs the
+  // live state, import replaces it (no store slot), so both wait for no modal flow
+  if (cmd === CMD.exportSaveFile || cmd === CMD.importSaveFile) return fileOn;
   if (cmd === CMD.saveAndEndTurn)
     return ownTurn(ctl) && ctl.anim === null && !ctl.state.pending && !ctl.state.decision;
   if (!ownTurn(ctl) || ctl.anim !== null) return false;
