@@ -114,9 +114,24 @@ export function aiNeighbourBuild(s: GameState, w: World): void {
   s.nbValid = true;
 }
 
-/** FUN_1000c7b4: build once, then never again. */
+/** PPC FUN_1001db60: the scenario's 'AI  ' 10000 is the table as is: 100 rows of six neighbour
+ *  indices, then 100 rows of six distances; rows 100 and up stay empty (0xFF / 0). */
+export function aiNeighbourLoad(s: GameState, res: Uint8Array): void {
+  s.nbIdx = blankNbIdx(); s.nbDist = blankNbDist();
+  for (let ci = 0; ci < 100; ci++)
+    for (let k = 0; k < AI_NB; k++) {
+      s.nbIdx[ci * AI_NB + k] = res[ci * AI_NB + k]!;
+      s.nbDist[ci * AI_NB + k] = res[600 + ci * AI_NB + k]!;
+    }
+  s.nbValid = true;
+}
+
+/** FUN_1000c7b4: once per game. The scenario's own table when it has one (FUN_1001db60; every
+ *  shipped scenario does), else the computed one (FUN_1001d66c, a map without the resource). */
 export function aiNeighbourEnsure(s: GameState, w: World): void {
-  if (!s.nbValid) aiNeighbourBuild(s, w);
+  if (s.nbValid) return;
+  if (w.aiNb && w.aiNb.length >= 1200) aiNeighbourLoad(s, w.aiNb);
+  else aiNeighbourBuild(s, w);
 }
 
 /** FUN_1000da14: the row verbatim. */
