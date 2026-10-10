@@ -235,6 +235,17 @@ export interface GameState extends RngState {
   /** gs+0x1142 + p*0xC, the quest records (src/engine/quests.ts); absent until a side first
    *  takes a quest (older saves load without it). */
   quests?: QuestRec[];
+  /** The music state the engine last chose and its tune (PPC FUN_10092484 / main.c
+   *  LoadAndPlayMusic: the same state again keeps its tune and rolls nothing; a new one rolls its
+   *  pick from the game stream). Absent before the first choice (and in older saves). */
+  music?: { state: number; tune: number };
+  /** The voice advisor's switch (the original's voice preference, FUN_1002772c): the helmet's
+   *  rolls (FUN_10092c5c) are made only with it on. Absent = on. */
+  voice?: boolean;
+  /** gs+0x108 + p: the city count, a multiple of 5, the helmet last spoke about (signed byte);
+   *  gs+0x100 + p: 1 after a winning line, 2 after a losing one (FUN_10092c5c mode 5). Absent = 0. */
+  voiceLevel?: number[];
+  voiceMood?: number[];
   /** The game has stopped: 'noHuman' when the last human side fell (the original lets the
    *  computer sides play on: milestone 4). */
   over: 'noHuman' | null;

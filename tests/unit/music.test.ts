@@ -485,13 +485,19 @@ describe('music states in the game flow', () => {
     app.game!.flow.onAiProgress = () => { if (seen.at(-1) !== musicStatus().state) seen.push(musicStatus().state); };
     await click(939, 448);                                            // End Turn
     for (let i = 0; i < 200 && app.game!.ctl.phase !== 'banner'; i++) await t0();
-    seen.push(musicStatus().state);                                   // turn 2's banner
-    return { seen, rngCalls: app.game!.ctl.state.rngCalls, track: musicStatus().track };
+    seen.push(musicStatus().state);                                   // turn 2's banner: still the computers' tune
+    await click(510, 320);                                            // the banner closes: phase 0
+    seen.push(musicStatus().state);                                   // the turn tune (no offer at seed 7's turn 2)
+    return { seen, rngCalls: app.game!.ctl.state.rngCalls, track: musicStatus().track, pending: !!app.game!.ctl.state.pending };
   }
 
-  test('title -> turn -> hero -> computer turns -> turn; the engine rolls are the same with music playing', async () => {
+  // PPC FUN_10065d24: the turn's music comes after the banner, in phase 0 (the hero tune with an
+  // offer, else the turn tune); a new game plays no turn tune (FUN_10029ac0, which does, loads a
+  // saved game), so the title tune lasts until the turn-1 offer
+  test('title -> hero -> computer turns -> turn; the engine rolls are the same with music playing', async () => {
     const on = await run(true);
-    expect(on.seen).toEqual([MUSIC.title, MUSIC.title, MUSIC.turn, MUSIC.hero, MUSIC.aiTurn, MUSIC.turn]);
+    expect(on.pending).toBe(false);
+    expect(on.seen).toEqual([MUSIC.title, MUSIC.title, MUSIC.title, MUSIC.hero, MUSIC.aiTurn, MUSIC.aiTurn, MUSIC.turn]);
     expect(on.track).not.toBeNull();                                 // a turn tune is playing
     resetMusic(); reset(); setContext(null);
     const off = await run(false);

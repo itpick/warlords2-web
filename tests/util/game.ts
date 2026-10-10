@@ -52,11 +52,12 @@ export function addRecord(s: GameState, w: World, owner: number, x: number, y: n
 }
 
 /** The turn-level events: a computer turn's own events (its progress, the shown moves, its
- *  battles, its end) left out, so a test can read the sequence of turns. */
+ *  battles, its end) and the music / voice events left out, so a test can read the sequence of turns. */
 export function turnEvents<E extends { type: string }>(events: E[]): E[] {
   const inner = new Set(['aiProgress', 'aiShow', 'aiStep', 'aiTurnEnd', 'battle', 'razed', 'sideEliminated']);
   let inAi = false;
   return events.filter(e => {
+    if (e.type === 'music' || e.type === 'voice') return false;     // the sound of the turns, not a turn
     if (e.type === 'aiTurn') { inAi = true; return true; }
     if (e.type === 'aiTurnEnd') { inAi = false; return false; }
     return !(inAi && inner.has(e.type));

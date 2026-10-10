@@ -208,7 +208,7 @@ let bankP: Promise<Bank | null> | null = null;
 let current: Playback | null = null;
 /** The state last asked for (gCurrentMusicState): kept while muted / before the gesture, so
  *  RestoreMusic (FUN_10092aa4) can start it later. */
-let wanted: { state: MusicState; noHuman: boolean } | null = null;
+let wanted: { state: MusicState; noHuman: boolean; tune?: number } | null = null;
 let wantedState: MusicState | -1 = -1;
 let generation = 0;
 /** The state whose tune is being fetched (a repeat select waits for it, not a re-pick). */
@@ -278,19 +278,22 @@ function noiseBuffer(ctx: AudioContext): AudioBuffer {
 /** The music state machine's entry (main.c LoadAndPlayMusic / PPC FUN_10092484):
  *  the same state still playing keeps playing; otherwise the current tune fades out and a
  *  tune for `state` starts. Before the first gesture, while muted or with music off, the
- *  state is only remembered (as the original stores gCurrentMusicState) and starts later. */
-export function selectMusic(state: MusicState, opts: { noHuman?: boolean } = {}): void {
-  if (state === wantedState && current && current.state === state && !current.done) return;
-  if (state === wantedState && starting === state) return;   // its tune is still loading
+ *  state is only remembered (as the original stores gCurrentMusicState) and starts later.
+ *  `tune`: the tune the engine already picked with the game's dice (its 'music' event,
+ *  engine/music.ts); without one the pick is local (pickTrack). */
+export function selectMusic(state: MusicState, opts: { noHuman?: boolean; tune?: number } = {}): void {
+  if (state === wantedState && current && current.state === state && !current.done &&
+      (opts.tune === undefined || current.song.id === opts.tune)) return;
+  if (state === wantedState && starting === state && opts.tune === undefined) return;   // its tune is still loading
   wantedState = state;
-  wanted = { state, noHuman: !!opts.noHuman };
+  wanted = { state, noHuman: !!opts.noHuman, ...(opts.tune !== undefined ? { tune: opts.tune } : {}) };
   stopPlayback();
   if (!audible()) return;
   start(wanted);
 }
 
-function start(w: { state: MusicState; noHuman: boolean }): void {
-  const id = pickTrack(w.state, { noHuman: w.noHuman }, rand);
+function start(w: { state: MusicState; noHuman: boolean; tune?: number }): void {
+  const id = w.tune ?? pickTrack(w.state, { noHuman: w.noHuman }, rand);
   const gen = ++generation;
   starting = w.state;
   const ctx = audioContext();

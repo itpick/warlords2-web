@@ -13,6 +13,7 @@ import { citySlotStat, slotUpkeep } from './production';
 import { heroOfferCheck } from './heroes';
 import { fogUpdatePlayer } from './fog';
 import { aiTurn, notorietyOnStanceDrop } from './ai';
+import { MUSIC_STATE, engineMusic, helmetComment } from './music';
 import { giveUid } from './unitTable';
 
 /** main.c ProcessNeutralCities (PPC FUN_1002ce38), at the round boundary, only with Active
@@ -136,21 +137,29 @@ function roundBoundary(s: GameState, w: World, ev: GameEvent[]): void {
 }
 
 /** The human's turn start after AdvanceToNextPlayer's loop (main.c, after "Process start-of-turn:
- *  income, production, hero hire"): the banner (the UI centres on the capital first: GetCapitalXY
- *  when the side still owns it, else its first record), the hero offer (ShowHeroHire(cur, false),
- *  PPC FUN_1000d1a4; none once the dominance flag gs+0x15e is set, heroOfferCheck), and the
- *  fog (FogUpdatePlayer). The one place a human turn begins; newGame's first turn runs it too.
- *  (Autosave, music, the voice advisor, the TTURN2 tutorial and the quest check are UI or later
- *  milestones; LoadAndPlayMusic's Random() is sound, milestone 5, and is not modelled.) */
+ *  income, production, hero hire"), in the phases of PPC FUN_10065d24: the banner (the UI centres
+ *  on the capital first: GetCapitalXY when the side still owns it, else its first record); phase
+ *  -1, after the side's quest check (processStartOfTurn), the helmet's comment (FUN_10092c5c(5),
+ *  helmetComment); phase 0, the hero offer (ShowHeroHire(cur, false), FUN_10032a24) and then the
+ *  music: the hero tune when a hero is offered (FUN_10092484(4), no roll), else the turn tune
+ *  (FUN_10092484(1) with its Dice(1,8,-1)); none of phase 0 once the dominance flag gs+0x15e is
+ *  set. Then the fog (FogUpdatePlayer). The one place a human turn begins; newGame's first turn
+ *  runs it too (the turn-1 offer always shows, so a new game rolls no turn tune: FUN_10029ac0,
+ *  which does, loads a saved game). The rolls come in that order; the 'music' event goes before
+ *  the 'heroOffer' it plays under. (Autosave and the TTURN2 tutorial are UI.) */
 export function beginHumanTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   ev.push({ type: 'turnBegins', player: p, turn: s.turn });
-  const offer = heroOfferCheck(s, w, p, false);
-  if (offer) {
-    s.pending = offer;
-    ev.push({ type: 'heroOffer', offer });
+  helmetComment(s, p, ev);                                 // FUN_10065d24 phase -1
+  if (!s.dominance) {                                      // phase 0
+    const offer = heroOfferCheck(s, w, p, false);
+    engineMusic(s, offer ? MUSIC_STATE.hero : MUSIC_STATE.turn, ev);
+    if (offer) {
+      s.pending = offer;
+      ev.push({ type: 'heroOffer', offer });
+    }
   }
   fogUpdatePlayer(s, p);
-  // TODO(M3): the quest check at turn start (FUN_1004e384(-1)), the victory and the Offer of Peace
+  // TODO(M3): the victory and the Offer of Peace
 }
 
 /** main.c AdvanceToNextPlayer's loop: the side that just played takes its stance-drop
@@ -176,6 +185,11 @@ export function advanceToNextPlayer(s: GameState, w: World, ev: GameEvent[]): bo
     s.orderIndex++;                                        // gs+0x174
     const pl = s.players[next]!;
     if (!pl.alive) continue;
+    // a computer side's turn plays the computer tune first (PPC FUN_100410ec SelectMusic(2), before
+    // FUN_100651cc's hero offer; main.c LoadAndPlayMusic(MUSIC_STATE_AITURN)): its pick rolls once,
+    // the next computer side keeps it (the original's log: Dice(1,5,-1) between the human's hero
+    // name and the first computer side's)
+    if (!pl.human) engineMusic(s, MUSIC_STATE.aiTurn, ev);
     processStartOfTurn(s, w, next);
     if (pl.human) return true;
     aiTurn(s, w, next, ev);

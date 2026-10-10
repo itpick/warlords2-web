@@ -17,7 +17,9 @@ describe('newGame (Erythea, Sirians, Beginner)', () => {
   test('turn 1, Sirians first, the banner then the free hero offer', () => {
     expect([s.turn, s.current]).toEqual([1, 0]);
     expect(g.events[0]).toEqual({ type: 'turnBegins', player: 0, turn: 1 });
-    expect(g.events[1]).toMatchObject({ type: 'heroOffer', offer: { player: 0, city: MIREA, cost: 0, initial: true } });
+    // the offer's hero tune (FUN_10065d24 phase 0: FUN_10092484(4), no roll) goes before it
+    expect(g.events[1]).toEqual({ type: 'music', state: 4, tune: 1011 });
+    expect(g.events[2]).toMatchObject({ type: 'heroOffer', offer: { player: 0, city: MIREA, cost: 0, initial: true } });
     expect(s.pending?.initial).toBe(true);
   });
   test('the offered name is one of the first 8 Sirian names (turn 1 caps the pick at 8)', () => {
@@ -173,6 +175,8 @@ describe('the start side (PPC FUN_1003d4dc, main.c BeginNewGame): the first livi
     const g = newGame(w, q, TEST_SEED), s = g.state;
     const ge = turnEvents(g.events);
     expect(ge.map(e => e.type)).toEqual(['aiTurn', 'aiTurn', 'aiTurn', 'turnBegins', 'heroOffer']);
+    // the computer turns' tune first (one pick for the three), then the offer's hero tune
+    expect(g.events.filter(e => e.type === 'music').map(e => (e as { state: number }).state)).toEqual([2, 4]);
     expect(ge.slice(0, 3)).toEqual([0, 1, 2].map(player => ({ type: 'aiTurn', player })));
     expect(ge[3]).toEqual({ type: 'turnBegins', player: 3, turn: 1 });
     expect(ge[4]).toMatchObject({ type: 'heroOffer', offer: { player: 3, cost: 0, initial: true } });

@@ -10,7 +10,7 @@ import type { GameState, Point } from '../../engine/state';
 import { buildStack } from '../../engine/stack';
 import { play as playSnd } from '../../audio';
 import { soundForBeep, soundForCityCaptured, soundForKill, soundForTurnBegin, soundForWarIntro } from '../../audio/events';
-import { MUSIC, selectMusic } from '../../audio/music';
+import { MUSIC, selectMusic, type MusicState } from '../../audio/music';
 import { speed as currentSpeed, wait, type Speed } from '../speed';
 import type { Win, WindowManager } from '../wm';
 import { BannerWindow } from './banner';
@@ -118,11 +118,8 @@ export class GameFlow {
           c.shortcutsLive = false;
           c.phase = 'banner';
           c.onChange();
-          // a human turn's music, then the banner (AdvanceToNextPlayer main.c:33846 and
-          // BeginNewGame main.c:39419: LoadAndPlayMusic(MUSIC_STATE_TURN) before
-          // ShowTurnSplash; PPC FUN_10065d24 / FUN_10029ac0 SelectMusic(1)); a tune already
-          // playing for the state goes on (FUN_10092484's same-state check)
-          selectMusic(MUSIC.turn);
+          // the turn's music comes after the banner, from the engine's 'music' event (PPC
+          // FUN_10065d24 phase 0: the hero tune with an offer, else the turn tune)
           // the turn banner's bong, as the splash appears (ShowTurnSplash, main.c:32190)
           playSnd(soundForTurnBegin());
           const b = new BannerWindow(this.a, c.state.players[e.player]?.name ?? '', e.turn);
@@ -132,9 +129,8 @@ export class GameFlow {
         case 'heroOffer': {
           c.phase = 'hero';
           c.onChange();
-          // RINT11 with the offer; it stays until the next state (ShowHeroHire main.c:24944,
-          // PPC FUN_10065d24 SelectMusic(4))
-          selectMusic(MUSIC.hero);
+          // RINT11 with the offer came as the engine's 'music' event just before (ShowHeroHire,
+          // PPC FUN_10065d24 SelectMusic(4)); it stays until the next state
           const h = new HeroWindow(this.a, c, e.offer);
           const ans = await this.modal(h, h.done);
           await this.playEvents(c.send({ type: 'answerHero', hire: ans.hire, name: ans.name, female: ans.female }));
@@ -156,6 +152,10 @@ export class GameFlow {
           await this.modal(w, w.done);
           break;
         }
+        case 'music':
+          // the tune the engine picked with the game's dice (engine/music.ts, PPC FUN_10092484)
+          selectMusic(e.state as MusicState, { tune: e.tune, noHuman: !c.state.players.some(p => p.alive && p.human) });
+          break;
         case 'aiTurn':
           this.aiStart(e.player);
           break;
@@ -194,10 +194,8 @@ export class GameFlow {
    *  strip at 5 (ExecuteAITurn follows: aiProgress, aiShow / aiStep, battles, then aiTurnEnd). */
   private aiStart(player: number): void {
     const c = this.ctl;
-    // the computer turn's tune, played once (main.c:33785 LoadAndPlayMusic(MUSIC_STATE_AITURN),
-    // PPC FUN_100410ec SelectMusic(2)); the next side's turn keeps it while it lasts
-    const noHuman = !c.state.players.some(p => p.alive && p.human);
-    selectMusic(MUSIC.aiTurn, { noHuman });
+    // the computer turn's tune (PPC FUN_100410ec SelectMusic(2)) came as the engine's 'music'
+    // event before this side's turn; the next side's turn keeps it
     c.phase = 'ai';
     c.selection = null; c.preview = null;
     c.controlsLive = false;

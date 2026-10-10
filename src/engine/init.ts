@@ -66,7 +66,8 @@ function newCity(x: number, y: number, name: string): City {
  *  FUN_1005a6ac: Dice(1,30,10)) comes first, and on a map without its own overview (PICT 10001)
  *  the overview's hill pool (PPC FUN_10063af8) before it. 'begin' (the lockstep against the C
  *  remake): randSeed at the remake's BeginNewGame entry, after both; a pool comes from a scratch
- *  stream with the same seed (overview pixels only). */
+ *  stream with the same seed (overview pixels only). `voice` also gates the helmet's turn
+ *  comments (GameState.voice). */
 export type NewGameOptions = { from?: 'launch' | 'begin'; voice?: boolean };
 
 /** Builds the new game and runs the first turn up to the free hero offer. Events: the turn-1
@@ -86,6 +87,7 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
     nbIdx: blankNbIdx(), nbDist: blankNbDist(), nbValid: false,
     historyLines: blankHistoryLines(), history: [],
     tiles: scenarioTiles(w.scenario),
+    voice: opts.voice ?? true, voiceLevel: Array<number>(8).fill(0), voiceMood: Array<number>(8).fill(0),
   };
   // main.c:8240 (68k CODE_117 FUN_00000ad2): every pair at Peace with Diplomacy on, else at War;
   // bits 2-3 the state, bits 0-1 its copy
@@ -121,7 +123,7 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
     const src = launch ? s : { rng: seed, rngCalls: 0 };
     for (let i = 0; i < 256; i++) s.hillPool.push(dice(src, 1, 3, 1));
   }
-  if (launch && (opts.voice ?? true)) dice(s, 1, 30, 10);           // FUN_10092c5c(1): the helmet's blink counter
+  if (launch && s.voice) dice(s, 1, 30, 10);           // FUN_10092c5c(1): the helmet's blink counter
 
   // --- The Start button (FUN_1005a6ac -> FUN_1000c67c): every side's computer block, sides 7..0
   // (FUN_10020ae8 -> FUN_10020640's three personality dice: a Knight 1d4 1d4 1d4, a Lord 1d4 1d4
