@@ -28,6 +28,9 @@
 //
 // Outputs: videos/raw/<timestamp>/{video.webm, audio.webm, manifest.json, log.txt} and the
 // muxed videos/<WL_OUT>.mp4, copied also to videos/web-fullgame.mp4 (the stable doc name).
+// Muxing: the raw video is re-encoded first (-c:v), because -shortest with a stream-copied
+// webm cut the file to the *video's* truncated header duration, not the audio's; re-encoding
+// yields the real frame timeline (an 812 s capture stayed 812 s where -c:v copy gave 347 s).
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';

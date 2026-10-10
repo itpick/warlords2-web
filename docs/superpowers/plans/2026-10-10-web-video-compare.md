@@ -55,7 +55,10 @@ captures in `warlords2-decompile/.devloop/movies/`.*
    human battles. The loop ends at the round count, the wall-clock cap, or the game's end.
 4. **Mux** — `ffmpeg -i video.webm -i audio.webm -c:v libx264 -c:a aac -shortest out.mp4`
    (video 25 fps VP8 → H.264 CRF 20, audio Opus → AAC 128k), then `ffprobe` verifies the two
-   streams and logs the duration.
+   streams and logs the duration. The video is always **re-encoded, not stream-copied**: a
+   stream copy of the raw webm trusts its truncated header duration (a long capture's header
+   says 347 s for 812 s of frames — count them with `ffprobe -count_frames`), while the
+   re-encode walks the real frame timeline.
 
 ### Parameters (env)
 
@@ -76,14 +79,27 @@ WL_RECORD=1 WL_ROUNDS=80 WL_SPEED=original WL_MAX_MINUTES=180 \
   npx playwright test tests/e2e/record-game.spec.ts --reporter=line
 ```
 
-## What this capture holds
+## What the captures hold
 
-See `videos/raw/<timestamp>/manifest.json` for the authoritative numbers of the latest run;
-`rounds`, `turnReached`, `battles` (battle windows shown — original speed only), `aiTurns`,
-`over` (the game reached an end), `wallSeconds`. At fast speed a 60-round capture runs about
-one minute per 10 rounds early on, slowing as the AI turns grow; the wall-clock cap stops it
-cleanly if the cap lands first. The player does not play to victory: the point is a long,
-comparable record of the turn loop, AI turns, expansion and battles.
+Two captures from 2026-10-10, both the Erythea Campaign, seed 7, side 1 (Sirians) vs 7
+computer sides, 6 hero steps per own turn; authoritative numbers in each
+`videos/raw/<timestamp>/manifest.json`:
+
+| | fast capture | original-speed capture |
+| --- | --- | --- |
+| file | `videos/erythea-web-fast-60r-2026-10-10T17-20-52.mp4` | `videos/erythea-web-original-40r-2026-10-10T17-26-38.mp4` (`web-fullgame.mp4`) |
+| rounds / turn reached | 60 / turn 61 | 40 / turn 41 |
+| video duration | 88 s | 812 s (13.5 min) |
+| wall time to record | 93 s | 828 s |
+| battle windows shown | 0 (fast skips them) | 47 |
+| AI turn episodes | — (too fast to sample) | 87 |
+| AI cities at the end | 47 (from 7) | 47 (from 7) |
+| audio | AAC from the tap, −20 dB mean | AAC from the tap, −20 dB mean |
+
+The player does not play to victory in these captures (the original's `orig_wingame.mp4`
+did); the point is a long, comparable record of the turn loop, AI turns, expansion and
+battles. The fast capture shows the whole 60-round arc compactly; the original-speed capture
+shows the pacing and the battle sequence the original's recordings show.
 
 ## Comparison checklist against the original's recordings
 
@@ -121,10 +137,14 @@ and the sound against `.devloop/audio/3200/*.wav`. Per item: web / original.
 
 ## Known limits of the capture
 
-- The player side does not play to victory in this capture (the original's `orig_wingame.mp4`
-  did); the win flow (victory window, `wl.victory` sounds) is covered by the unit/e2e suite
-  instead. Extend `WL_ROUNDS` and drive the hero at cities to reach one on video later.
-- Fast speed skips the WAR hold and the kill-step animation by design; use `WL_SPEED=original`
-  for those (the default capture is fast so a long record fits the session).
+- The player side does not play to victory in these captures; the win flow (victory window,
+  the victory sounds) is covered by the unit/e2e suite instead. Extend `WL_ROUNDS` and drive
+  the hero at cities to reach one on video later.
+- At `WL_SPEED=fast` the WAR hold and the kill-step animation are skipped by design (the
+  app's fast mode), and the battle phase never shows — use the original-speed capture (or
+  re-record with `WL_SPEED=original`) for those.
 - The browser mutes nothing by itself: the tap's speaker branch is disconnected at record
   start, so the capture is silent on the machine while still feeding the recorder.
+- The sound differs from the original's in one structural way: the web's music is a General
+  MIDI/SoundFont rendering (or the QuickTime instruments) of the original's tunes, not the
+  original's MIDI file playback — compare the tunes' structure, not their timbre.
