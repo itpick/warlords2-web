@@ -13,6 +13,8 @@ import { soundForBeep, soundForCityCaptured, soundForKill, soundForTurnBegin, so
 import { MUSIC, selectMusic } from '../../audio/music';
 import { speed as currentSpeed, wait, type Speed } from '../speed';
 import type { Win, WindowManager } from '../wm';
+import { showHelmet, hideHelmet, helmetTickMs, voiceSecondsToTicks } from './helmet';
+import { playVoice, voiceAudible, voiceSeconds, type VoiceName } from '../../audio/voice';
 import { BannerWindow } from './banner';
 import { BattleWindow, warIntro } from './battlewin';
 import { CityWindow } from './citywin';
@@ -48,6 +50,13 @@ export class GameFlow {
   onError: (err: unknown) => void = err => { console.error(err); };
   /** Test hook: each computer side's strip progress as it is set. */
   onAiProgress: (player: number, progress: number) => void = () => {};
+  /** The helmet's blink counters (Dice(1,30,10)), for the tests; empty before any line. */
+  helmetCycles: number[] = [];
+  /** HelmetVoice's Dice(1,30,10) (main.c:32045); the engine's newGame rolls its own copy
+   *  for the RNG stream — this one only picks the web's blink phase (no stream to keep). */
+  private helmetCycle(): number {
+    return 10 + Math.floor(Math.random() * 31);
+  }
 
   /** Tests pin a mode. The running game reads speed() at each battle and timed pause, so a
    *  dev toggle applies to the next one rather than only the next page load. */
@@ -70,6 +79,26 @@ export class GameFlow {
     return this.pinnedSpeed ?? currentSpeed();
   }
 
+  /** The talking head with one line (main.c HelmetVoice 32005): the eyes blink while the
+   *  voice plays (the decoded buffer's seconds; the flow still awaits the play, so a slow
+   *  decode extends the show like the original's channel-busy loop), 18 ticks (Wait(6))
+   *  more, then it goes. Every speed keeps the voice (PlayVoice reads no speed gate,
+   *  main.c:485; only the effects' PlaySound returns at Instant, main.c:215); no context
+   *  or a failed decode is a silent helmet, like the original's failed GetResource.
+   *  Resolves when the head is gone. `cycle` is the blink counter the call rolls
+   *  (Dice(1,30,10), main.c:32045). */
+  async helmet(snd: VoiceName, cycle = 0): Promise<void> {
+    if (!voiceAudible()) return;          // HelmetVoice returns at sSoundMaster == 0 (32018)
+    this.helmetCycles.push(cycle);
+    showHelmet(this.wm, cycle, voiceSecondsToTicks(voiceSeconds(snd)));
+    const secs = await playVoice(snd).then(() => voiceSeconds(snd));
+    const shown = this.wm.helmet;
+    if (!shown) return;                   // cancelled by a later line (one at a time)
+    shown.voiceTicks = voiceSecondsToTicks(secs);
+    await this.pause(helmetTickMs(18));   // Wait(6): the linger after the voice ends
+    if (this.wm.helmet === shown) hideHelmet(this.wm);
+  }
+
   /** Nothing runs on its own: no step animation, no AI hold or other wait; a window waiting for
    *  the player counts as idle (the replay's wait steps block on this). */
   get idle(): boolean {
@@ -82,6 +111,12 @@ export class GameFlow {
   async play(events: GameEvent[]): Promise<void> {
     this.running++;
     try {
+      // Begin Game: the helmet says vbegin on the bare desktop before the game windows open
+      // (main.c BeginNewGame 39171: HelmetVoice(SND_VBEGIN) after ShowGameSetup, before the
+      // first banner). Only when this flow is the game's first (turn 1 with no prior banner).
+      if (events[0]?.type === 'turnBegins' && (events[0] as { turn?: number }).turn === 1 && this.ctl.state.turn === 1) {
+        await this.helmet('1008-vbegin', this.helmetCycle());
+      }
       await this.playEvents(events);
     } finally {
       this.running--;

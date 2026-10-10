@@ -3,6 +3,7 @@
 import { loadAssets } from './data/assets';
 import { audioContext, init as initAudio } from './audio';
 import { musicStatus, setMusicEnabled } from './audio/music';
+import { voiceBusy, setVoiceBase, VOICE } from './audio/voice';
 import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
 import { App, fitScale, toGame, SCREEN_W, SCREEN_H } from './ui/app';
@@ -93,9 +94,9 @@ function mountSpeedToggle(): void {
   layoutChrome();
 }
 
-
 async function boot() {
   const assets = await loadAssets(`${import.meta.env.BASE_URL}assets`);
+  setVoiceBase(`${import.meta.env.BASE_URL}assets`);   // the voice fetches from the same tree
   // ?seed=N pins the game's seed (development builds only); otherwise the clock (App.macSeed)
   const seedParam = import.meta.env.DEV ? params.get('seed') : null;
   const app = new App(assets, {
@@ -260,6 +261,17 @@ async function boot() {
       get audio() { return audioContext()?.state ?? null; },
       get music() { return musicStatus(); },
       setMusic(on: boolean) { setMusicEnabled(on); },
+      /** The talking head while a voice line runs: up, its blink frame and the line playing. */
+      get helmet() {
+        const h = app.wm.helmet;
+        if (!h) return null;
+        return { up: h.showing, cycle: h.cycle, playing: voiceBusy() };
+      },
+      voiceBusy() { return voiceBusy(); },
+      /** Says a line through the helmet (dev/tests: vmoment, vquit). */
+      sayVoice(name: 'vbegin' | 'vmoment' | 'vquit') {
+        app.game?.flow.helmet(VOICE[name]).catch(err => app.onError(err));
+      },
       get selected() { return app.selectedScenarioName(); },
       selectScenario(name: string) { app.selectScenario(name); frame(); },
       command(cmd: number) { app.command(cmd); frame(); },

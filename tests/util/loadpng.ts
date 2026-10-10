@@ -6,6 +6,13 @@ export function loadPng(path: string): Bitmap {
   return { width: p.width, height: p.height, rgba: new Uint8ClampedArray(p.data) };
 }
 
+/** assets/data/rgn1001.json ('Rgn ' 1001 "Talking head", tools/convert.py): parsed once. */
+let rgnJson: unknown | null = null;
+export function loadRgnJson(dir = 'assets'): unknown {
+  rgnJson ??= JSON.parse(readFileSync(`${dir}/data/rgn1001.json`, 'utf8'));
+  return rgnJson;
+}
+
 import type { RGB } from '../../src/gfx/clut';
 import { groupSmooth, blendLookup, gameDataAccessors, type Cursor, type Manifest, type SmoothBlend, type Assets, type ViewRec, type TxSt, type ScenarioInfo, type MenuDef, type FontData, type FontMeta, type SmoothMeta } from '../../src/data/assets';
 

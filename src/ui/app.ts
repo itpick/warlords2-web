@@ -25,6 +25,8 @@ import { NO_MODS, type KeyEv, type Mods, type MouseEv } from './events';
 import { Files, type PickOpen } from './files';
 import { MemorySaveStore, type SaveStore } from './saves';
 import { MUSIC, musicEnabled, selectMusic, setMusicEnabled } from '../audio/music';
+import { playVoice, voiceSeconds, VOICE } from '../audio/voice';
+import { drawHelmet, showHelmet, hideHelmet, voiceSecondsToTicks, type HelmetDeps } from './game/helmet';
 
 export const SCREEN_W = 1024, SCREEN_H = 768;
 /** main.c:35132: at the picker Edit..History (menus 3-8) are disabled; File, Game stay enabled. */
@@ -99,6 +101,8 @@ export class App {
   seed: number | null = null;
   /** Called whenever the port needs redrawing (main.ts schedules a frame). */
   onInvalidate: () => void = () => {};
+  /** PICT 1050 / 1051 for the helmet (the app's assets). */
+  private helmetDeps: HelmetDeps;
   /** The pointer's cursor: crsr id (1000 + map cursor type; -1 = the game's arrow). main.ts
    *  turns it into a CSS cursor; the game's controller reports through setCursor (Task 18 sets
    *  GameController.onCursor = id => app.setCursor(id)). */
@@ -118,6 +122,7 @@ export class App {
     this.menuBar = new MenuBar(withMusicItem(a.menus));
     for (const id of MENU_IDS_DISABLED_MODAL) this.menuBar.setEnabled(id, false);
     this.wm.onInvalidate = () => this.onInvalidate();
+    this.helmetDeps = { head: () => a.pict(1050), blink: () => a.pict(1051) };
     this.menus = new MenuTracker(this.menuBar, c => this.commandEnabled(c));
     this.store = opts.store ?? new MemorySaveStore();
     this.files = new Files({
@@ -161,6 +166,9 @@ export class App {
     return this.lastName;
   }
 
+  /** The helmet's tick counter, advanced once per rendered frame while it shows (the
+   *  blink reads it; the flow's pause drives the timing, the render only samples it). */
+  private helmetTicks = 0;
   /** Begin Game: GameInit with the chosen options (newGame), the game windows, then turn 1's
    *  events (banner, hero offer, production windows) play. */
   private startGame(st: SetupState): void {
@@ -190,10 +198,23 @@ export class App {
     for (;;) {
       const picker = new PickerScreen(this.a);
       const r = await this.wm.run(picker, picker.done);
-      // Escape at the picker quits the original; a page cannot quit, so the picker stays.
-      if (r.kind === 'cancel') continue;
+      // Escape at the picker quits the original (its screens hide first, then the helmet says
+      // vquit on the emptied screen, main.c:40290-40301); a page cannot quit, so the picker
+      // stays — but the helmet says goodbye as the original would at Quit. With no game up
+      // (the picker's Escape), the voice says it without the flow (no blink state to size).
+      if (r.kind === 'cancel') {
+        if (this.game) await this.game.flow.helmet('1026-vquit').catch(() => {});
+        else { showHelmet(this.wm, 0, voiceSecondsToTicks(voiceSeconds(VOICE.vquit))); await playVoice(VOICE.vquit).catch(() => {}); hideHelmet(this.wm); }
+        continue;
+      }
       if (r.kind === 'random') {
-        // Random map generation is milestone 5: straight to the placeholder.
+        // Random map generation is milestone 5: straight to the placeholder. The original
+        // says 'vmoment' ("One moment...", HelmetVoice(SND_VMOMENT), main.c:8934, PPC
+        // FUN_10088724 -> FUN_10092c5c(0)) from its random-map setup dialog before
+        // GenerateRandomMap; the generator is not ported yet, so the line is noted here.
+        showHelmet(this.wm, 0, voiceSecondsToTicks(voiceSeconds(VOICE.vmoment)));
+        await playVoice(VOICE.vmoment).catch(() => {});
+        hideHelmet(this.wm);
         this.setup = null;
         this.wm.add(new PlaceholderScreen());
         return;
@@ -222,6 +243,10 @@ export class App {
       for (const id of this.menuBar.menuIds()) this.menuBar.setEnabled(id, t[id] ?? false);
     }
     this.wm.draw(p);
+    // the talking head while a voice line runs (HelmetVoice draws on the WMgr port, under
+    // no window): after the windows, before the menu bar
+    p.origin = { x: 0, y: 0 }; p.clip = null;
+    if (this.wm.helmet) drawHelmet(p, this.wm.helmet, this.helmetDeps, this.helmetTicks++);
     // the menu bar after the windows: it stays in front of them, as on the Mac (its black bottom
     // line, row 19, over the inactive map window's top frame line: banner_t1_full.png)
     p.origin = { x: 0, y: 0 }; p.clip = rect(0, 0, SCREEN_W, SCREEN_H);

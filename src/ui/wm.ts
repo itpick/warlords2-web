@@ -38,6 +38,9 @@ const inside = (r: Rect, x: number, y: number) => x >= r.left && x < r.right && 
 
 export class WindowManager {
   onInvalidate: () => void = () => {};
+  /** The talking head while a voice line runs (src/ui/game/helmet; the flow drives it,
+   *  App.render draws it after the windows like the original's WMgr-port draw). */
+  helmet: import('./game/helmet').HelmetState | null = null;
   private wins: Win[] = [];
   private capture: Win | null = null;
   /** Last position seen during a drag (the release point of a cancelled drag). */
