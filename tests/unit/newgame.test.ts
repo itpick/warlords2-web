@@ -47,8 +47,8 @@ describe('newGame (Erythea, Sirians, Beginner)', () => {
     expect(at).toHaveLength(1);
     expect([at[0]!.types[0], at[0]!.owner, at[0]!.mp]).toEqual([4, 0, 16]);
   });
-  test('the other capitals get the remake\'s picks (docs/RE_starting_armies.md; Starfire differs from the original)', () => {
-    const caps: [number, number, number][] = [[48, 121, 22], [42, 86, 9], [14, 137, 7], [103, 64, 26], [41, 48, 4], [85, 70, 4], [18, 20, 24]];
+  test('the other capitals: the best of the city\'s own (jittered) slots, FUN_1001e794 set 3 (Starfire: Pegasi; the SCN\'s stats picked Heavy Cav.)', () => {
+    const caps: [number, number, number][] = [[48, 121, 22], [42, 86, 9], [14, 137, 7], [103, 64, 26], [41, 48, 4], [85, 70, 8], [18, 20, 24]];
     for (const [x, y, t] of caps) expect(s.armies[armiesAt(s, x, y)[0]!]!.types[0]).toBe(t);
   });
   test('72 neutral garrisons of Scouts, fortified', () => {
