@@ -15,6 +15,7 @@ import { aiWinEstimate } from './aiBattle';
 import { aiSnapUnit, aiSeparateUnits, aiSplitSlots, type AIUnitRef, type AIUnitSnap, refIndex } from './aiRecords';
 import { EMPTY } from './armies';
 import { MAP_H, MAP_W } from '../data/scenario';
+import { unitsInDesc } from './unitTable';
 import { AIO_CONTINUE, AIO_STUCK, aiFreeNeutralNeighbour, aiFreeRoam } from './aiRoam';
 
 
@@ -213,25 +214,21 @@ function reserve(s: GameState, p: number, ci: number): number {
   return R;
 }
 
-/** The pool's free units: own records on the city corner with no front, not stuck, no orders;
- *  the first R stay; at most 8, sorted by base moves, descending (0 never goes; a tie keeps the
- *  higher index). */
+/** The pool's free units: own units on the city corner whose record has no front, is not stuck
+ *  and has no orders, walked as the original walks its unit table, from the highest index down
+ *  (FUN_10018b14, FUN_1001a470; not by record and slot); the first R stay; at most 8, sorted by
+ *  base moves, descending (0 never goes; a tie keeps the later candidate). */
 function poolUnits(s: GameState, w: World, p: number, ci: number, R: number, keep: (t: number) => boolean): AIUnitRef[] {
   const c = s.cities[ci]!;
   const cand: { rec: number; slot: number }[] = [];
   let skip = R;
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0 && cand.length < 8; i--) {
-    if (!aiRecMine(s, p, i)) continue;
-    const a = s.armies[i]!;
-    if (a.x !== c.x || a.y !== c.y) continue;
-    const o = s.aiOrders[i]!;
+  for (const u of unitsInDesc(s, p, c.x, c.y, c.x, c.y)) {
+    if (cand.length >= 8) break;
+    const o = s.aiOrders[u.rec]!;
     if (o.front !== 0 || (o.flags & AIO_STUCK) || o.type !== 0) continue;
-    for (let k = 0; k < 4 && cand.length < 8; k++) {
-      const t = a.types[k]!;
-      if (t === 0xff || !keep(t)) continue;
-      if (skip > 0) { skip--; continue; }
-      cand.push({ rec: i, slot: k });
-    }
+    if (!keep(s.armies[u.rec]!.types[u.slot]!)) continue;
+    if (skip > 0) { skip--; continue; }
+    cand.push(u);
   }
   const sorted: AIUnitRef[] = [];
   for (;;) {

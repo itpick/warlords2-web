@@ -13,6 +13,7 @@ import { citySlotStat, slotUpkeep } from './production';
 import { heroOfferCheck } from './heroes';
 import { fogUpdatePlayer } from './fog';
 import { aiTurn, notorietyOnStanceDrop } from './ai';
+import { giveUid } from './unitTable';
 
 /** main.c ProcessNeutralCities (PPC FUN_1002ce38), at the round boundary, only with Active
  *  neutrals (gs+0x11a > 1): a neutral city on terrain 10 whose attacked-by mask (ext+0x50) is
@@ -41,6 +42,7 @@ export function processNeutralCities(s: GameState, w: World): void {
       a.mp = 0;
       recalcArmyStrength(a);
       s.armies.push(a);
+      giveUid(s, a, 0);                                    // FUN_10021434
     } else {
       // the 100-record table is full: a free slot of a neutral record on the anchor only
       for (const a of s.armies.slice(0, 100)) {
@@ -49,6 +51,7 @@ export function processNeutralCities(s: GameState, w: World): void {
         if (k < 0) continue;
         a.types[k] = t; a.baseMove[k] = mv; a.strength[k] = str; a.upkeep[k] = up;
         a.xp[k] = 0; a.medals[k] = 0;
+        giveUid(s, a, k);
         recalcArmyStrength(a);
         break;
       }

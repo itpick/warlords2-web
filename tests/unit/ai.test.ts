@@ -2159,10 +2159,12 @@ test('listing a city does not move its units', () => {
   b.role[ci] = 5; b.turnsOwned[ci] = 4; b.poolCount[ci] = 6;
   const listed = aiGarrisonList(t, w, 1, ci);
   expect(listed.ok).toBe(true);
+  // the unit-table order, highest index first (FUN_10010b30): the cloned records take fresh
+  // indices in record and slot order, so a record's later slot is walked before its first
   expect(listed.list).toEqual([
-    { rec: base + 7, slot: 0 }, { rec: base + 7, slot: 1 },
-    { rec: base + 6, slot: 0 }, { rec: base + 6, slot: 1 },
-    { rec: base + 5, slot: 0 }, { rec: base + 5, slot: 1 },
+    { rec: base + 7, slot: 1 }, { rec: base + 7, slot: 0 },
+    { rec: base + 6, slot: 1 }, { rec: base + 6, slot: 0 },
+    { rec: base + 5, slot: 1 }, { rec: base + 5, slot: 0 },
     { rec: base + 4, slot: 0 },
     { rec: base + 3, slot: 0 },
   ]);
@@ -2225,7 +2227,7 @@ test('listing a city does not move its units', () => {
   const nBefore = t.armies.length;
   const overflow = aiGarrisonList(t, w, 1, over);
   expect(overflow.list).toHaveLength(32);
-  expect(overflow.list[0]).toEqual({ rec: nBefore - 1, slot: 0 });
+  expect(overflow.list[0]).toEqual({ rec: nBefore - 1, slot: 3 });   // the highest unit-table index first
   expect(overflow.list.every(u => u.rec !== doomAt)).toBe(true);
   expect(overflow.ordered).toBe(2);                       // counted before the disband
   expect(overflow.heroes).toBe(1);                        // the slid hero is seen, then disbanded
@@ -2264,12 +2266,13 @@ test('listing a city does not move its units', () => {
   syncAIOrders(wrap);
   const wrapped = aiGarrisonList(wrap, w, 1, wci);
   expect(wrapped.list).toHaveLength(32);
-  expect(wrapped.list[0]).toEqual({ rec: 64, slot: 0 });
-  expect(wrapped.list[31]).toEqual({ rec: 57, slot: 3 });
+  expect(wrapped.list[0]).toEqual({ rec: 64, slot: 3 });   // the unit-table order: the last unit made first
+  expect(wrapped.list[31]).toEqual({ rec: 57, slot: 0 });
   expect(wb.unitCount[wci]).toBe(0);                      // 256 as an unsigned byte
   expect(wrapped.disbanded).toBe(true);
   expect(wrapped.heroes).toBe(0);
   expect(wrap.armies[56]!.types[0]).toBe(0xff);
+  expect(wrap.armies[1]!.types[0]).toBe(0xff);            // every unit past the 32nd goes
   expect(wrap.armies[56]!.x).toBe(wc.x);                  // emptied, not moved, not removed
   expect(wrap.armies.length).toBe(65);
   expect(wrap.armies[0]!.x).toBe(wc.x + 4);

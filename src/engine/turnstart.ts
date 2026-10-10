@@ -9,6 +9,7 @@ import { ITEM_ST_CARRIED, ITEM_ST_GROUND, aiTurnOneHero } from './heroes';
 import { TERRAIN_COST, unitFlies } from './move';
 import { citySlotStat, slotUpkeep } from './production';
 import { questActive, questCheck } from './quests';
+import { giveUid, unitTableSync } from './unitTable';
 
 /** gs+0xf0+p*2, the +2-strength flag for new units: nothing writes it after the SCN copy, so it is
  *  the SCN's little-endian short at SCN+0xEF+p*2 (gs = SCN + 1 byte); 0 in every shipped scenario. */
@@ -233,6 +234,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
           a.transit = { stage: 'e', dst: vt, org: i };      // +0x30 'e', +0x31, +0x27
           recalcArmyStrength(a);
           s.armies.push(a);
+          giveUid(s, a, 0);                                 // FUN_10021434
           made = true;
         }
         city.progress = made && human ? citySlotStat(s, w, i, t, 1) : 0;
@@ -272,6 +274,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
         a.originOwner = p;                                  // +0x2F
         a.mp = a.baseMove[0]!;                              // current = the unit's moves
         s.armies.push(a);
+        giveUid(s, a, 0);                                   // FUN_10021434: the lowest free index
         made = true;
       } else if (tx >= 0) {
         // the 100-record table is full: into a free slot of an own record on the city's 2x2
@@ -283,6 +286,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
             if (k < 0) continue;
             a.types[k] = t; a.baseMove[k] = citySlotStat(s, w, i, t, 3); a.strength[k] = str();
             a.upkeep[k] = slotUpkeep(s, w, i, t); a.xp[k] = 0; a.medals[k] = 0;
+            giveUid(s, a, k);
             clearBlessed(a, k);
             recalcArmyStrength(a);
             made = true;
@@ -369,4 +373,5 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
   // --- 4. Fog
   fogUpdatePlayer(s, p);
   // TODO(M3): SiteTilesFor(p) (the site tiles as p knows them; quests)
+  unitTableSync(s);                                         // main.c: the turn's new units' indices
 }

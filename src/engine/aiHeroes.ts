@@ -22,14 +22,16 @@ import { aiBlessedAt, aiFreeRoam, aiSearchSite } from './aiRoam';
 import { heroTrack } from './aiRecords';
 import { QUEST_OCCUPY, QUEST_RAZE, questActive, questCheck, questHeroAttacked, questRec } from './quests';
 import { aiRaze } from './aiFront';
+import { uidOf, unitTableSync } from './unitTable';
 
 type HeroInfo = {
   rec: number[]; city: number[]; ruin: number[]; flightItem: number[];
   temple: number; templeDist: number; ruin2: number; ruinDist: number; cityT: number; cityDist: number; item: number; itemDist: number;
 };
 
-/** main.c AIHeroList (FUN_10014e44): up to six heroes, highest record first, the city / site they
- *  stand in; heroCount. */
+/** main.c AIHeroList (FUN_10014e44): up to six heroes in the order the original walks its unit
+ *  table (the hero's unit-table index, highest first), the city / site they stand in;
+ *  heroCount. */
 function heroList(s: GameState, w: World, p: number): HeroInfo {
   const b = s.ai[p]!;
   const h: HeroInfo = {
@@ -38,8 +40,17 @@ function heroList(s: GameState, w: World, p: number): HeroInfo {
   };
   b.heroCount = 0;
   let n = 0;
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0 && n < 6; i--) {
+  // each hero record by its (first) hero's index (main.c AIHeroList's insertion sort)
+  unitTableSync(s);
+  const recs: { rec: number; u: number }[] = [];
+  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
     if (!aiRecMine(s, p, i) || !aiRecHasHero(s.armies[i]!)) continue;
+    const k = s.armies[i]!.types.indexOf(HERO);
+    recs.push({ rec: i, u: uidOf(s.armies[i]!, k) });
+  }
+  recs.sort((x, y) => y.u - x.u);
+  for (const { rec: i } of recs) {
+    if (n >= 6) break;
     const a = s.armies[i]!;
     h.rec[n] = i;
     const t = terrainAt(s, w, a.x, a.y);

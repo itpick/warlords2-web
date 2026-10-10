@@ -19,6 +19,7 @@ import { FOG_BYTES_PER_PLAYER, fogAllKnown, fogUpdatePlayer } from './fog';
 import { newPathCache } from './move';
 import { advanceToNextPlayer, beginHumanTurn } from './turn';
 import { blankAIAllyFlag, blankAIBlocks, blankAIOrig } from './ai';
+import { unitTableSync } from './unitTable';
 import { blankNbDist, blankNbIdx } from './aiNb';
 import { blankHistoryLines } from './history';
 import { ITEM_ST_NONE, ITEM_ST_RUIN } from './heroes';
@@ -217,6 +218,7 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
   finalizeCitySlots(s, w);
   aiSetupZones(s, w);
   startingArmies(s, w, scnSlots);
+  unitTableSync(s);                  // the starting units' unit-table indices, in creation order (FUN_1002cbbc)
   mapFlags(s, w);
 
   // --- Notoriety (PPC FUN_1003c368): Dice(1,8), +400 for a human side under "I am the Greatest"

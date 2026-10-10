@@ -24,6 +24,7 @@ import { aiNeighbours, aiNeutralNeighbours } from './aiNb';
 import { aiMoveStack, aiCityOwner } from './aiMove';
 import { aiWinEstimate } from './aiBattle';
 import { questActive, questGenerateAI } from './quests';
+import { uidOf } from './unitTable';
 
 export const AIO_RELEASED = 0x20, AIO_STUCK = 0x40, AIO_CONTINUE = 0x80, AIO_EXPED = 0x100, AIO_DONE = 0x200;
 
@@ -273,14 +274,17 @@ function splitUnitsOff(s: GameState, rec: number, nLeave: number): void {
   const have = a.types.filter(t => t !== EMPTY).length;
   if (s.armies.length >= 100 || nLeave <= 0 || nLeave >= have) return;
   const b = { ...structuredClone(a), types: [EMPTY, EMPTY, EMPTY, EMPTY], baseMove: [0, 0, 0, 0], strength: [0, 0, 0, 0],
-    upkeep: [0, 0, 0, 0], xp: [0, 0, 0, 0], medals: [0, 0, 0, 0], items: [0, 0, 0, 0], dest: { x: -1, y: -1 }, name: '' };
+    upkeep: [0, 0, 0, 0], xp: [0, 0, 0, 0], medals: [0, 0, 0, 0], items: [0, 0, 0, 0], dest: { x: -1, y: -1 }, name: '',
+    uid: [-1, -1, -1, -1] };
   let put = 0;
   for (let k = 3; k >= 0 && put < nLeave; k--) {
     const t = a.types[k]!;
     if (t === EMPTY || t === 0x1c) continue;
     b.types[put] = t; b.baseMove[put] = a.baseMove[k]!; b.strength[put] = a.strength[k]!; b.upkeep[put] = a.upkeep[k]!;
     b.xp[put] = a.xp[k]!; b.medals[put] = a.medals[k]!;
+    b.uid[put] = uidOf(a, k);                              // main.c UidMove
     a.types[k] = EMPTY; a.baseMove[k] = 0; a.strength[k] = 0; a.upkeep[k] = 0; a.xp[k] = 0; a.medals[k] = 0;
+    if (a.uid) a.uid[k] = -1;
     put++;
   }
   if (put === 0) return;

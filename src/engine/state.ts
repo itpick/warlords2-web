@@ -47,6 +47,12 @@ export interface Army {
    *  TryTempleBlessing's ext+0x3500 short). Absent = none. The computer's blessings stay in its
    *  order word (aiRoam aiBlessedAt). */
   blessed?: number;
+  /** The original's unit-table index of each slot's unit (-1 for an empty slot). The original keeps
+   *  one entry per unit in a 1000-entry table and a new unit takes the lowest free index (PPC
+   *  FUN_10021434); its computer player walks a tile's units from the highest index down
+   *  (FUN_10018b14, FUN_1001a470, FUN_10010b30, FUN_10014e44, FUN_1001ee88, FUN_1001ed3c). A unit
+   *  keeps its index when it moves between records and slots; a dead unit frees it (unitTable.ts). */
+  uid: number[];
 }
 
 /** sCityData (stride 0x20) + the ext city record (ext+0x24C + i*0x5C): cities first, then sites. */
