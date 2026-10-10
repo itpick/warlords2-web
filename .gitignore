@@ -6,6 +6,7 @@ dist/
 .superpowers/
 test-results/
 playwright-report/
+videos/
 tests/out/
 __pycache__/
 .pytest_cache/
