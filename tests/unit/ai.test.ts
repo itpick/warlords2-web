@@ -4128,6 +4128,7 @@ describe('aiGarrisonSurplus (FUN_1001072c)', () => {
     const out = [{ rec: recB, slot: 0 }, { rec: recB, slot: 1 }, { rec: recA, slot: 0 }];
     b.role[ci] = 4;
     b.turnsOwned[ci] = 9;
+    t.rng = 1400258743;                                   // the stream these dice were pinned on
     const calls = t.rngCalls;
     aiGarrisonSurplus(t, w, 1, ci, out);
     // total 3, ideal 2. Pass 1: the scan walks {B,1} (str 9: skipped, no

@@ -8,13 +8,15 @@ import { newArmy } from '../../src/engine/armies';
 import { HERO } from '../../src/data/units';
 
 export const TEST_SEED = 1;
-/** Random() calls of the Sirians' first End Turn from turn1() (seed 1): the seven computer turns
- *  (ExecuteAITurn: the Knights' personality dice, the free heroes' names, the hero step's choice
- *  dice and win estimates, the garrisons' performance skips, ...) and the Sirians' turn-2 hero
- *  cost roll. It was 29 while the computer turn ran only its prelude (7 names, 7 x 3 Knight bias
- *  dice, the cost roll). A regression ratchet of this replica, not a count taken from the
- *  original. */
-export const END_TURN_T1_CALLS = 323;
+/** Random() calls of the Sirians' first End Turn from turn1() (seed 1): the computer turns' tune
+ *  (FUN_10092484(2): one Dice(1,5,-1)), the seven computer turns (ExecuteAITurn: the free heroes'
+ *  names, the hero step's choice dice and win estimates, the garrisons' performance skips, ...),
+ *  the Sirians' turn-2 hero cost roll and their turn tune (no offer). It was 29 while the
+ *  computer turn ran only its prelude (7 names, 7 x 3 Knight bias dice, the cost roll), 323 while
+ *  the personality dice came at each side's first turn (they are Begin Game's now). A regression
+ *  ratchet of this replica, not a count taken from the original (samegame.test.ts compares the
+ *  stream with the original's own log). */
+export const END_TURN_T1_CALLS = 346;
 export function erythea(): { w: World; setup: SetupState } {
   const a = testAssets();
   const idx = a.scenarios.findIndex(s => s.name === 'Erythea Campaign');

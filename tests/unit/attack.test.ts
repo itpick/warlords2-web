@@ -25,7 +25,7 @@ describe('attack (FUN_1002da54)', () => {
     expect(r.state.decision).toMatchObject({
       kind: 'victory', city: ci, def: 0, enabled: [true, true, true, true],
     });
-    expect(r.state.rngCalls - calls).toBe(6);           // 4 round dice (10 before the zone dice moved the stream), no fled roll, no medal, two Victory lines
+    expect(r.state.rngCalls - calls).toBe(10);          // 8 round dice (4 before the Begin Game blocks moved the stream, 10 before the zone dice), no fled roll, no medal, two Victory lines
     expect(r.events.some(e => e.type === 'battle')).toBe(true);
   });
 
