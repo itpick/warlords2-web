@@ -481,6 +481,17 @@ describe('scroll bars, overview, control and info windows', () => {
     expect(sel()).toEqual([true, true]);
     expect(g.ctl.selectedArmies().length).toBe(2);
   });
+
+  test("G groups the selected stack's slots; G again ungroups (main.c key 'g')", () => {
+    const g = plain();
+    g.click(398, 380);
+    const sel = () => g.ctl.selection!.slots.map(sl => sl.selected);
+    g.key('g');
+    expect(sel()).toEqual([true, true]);
+    expect(g.ctl.selectedArmies().length).toBe(2);
+    g.key('g');
+    expect(sel()).toEqual([true, false]);
+  });
 });
 
 describe('WindowManager cancelled drag', () => {
