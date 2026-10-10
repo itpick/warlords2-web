@@ -11,7 +11,8 @@ captures in `warlords2-decompile/.devloop/movies/`.*
 | `videos/web-fullgame.mp4` | **the deliverable**: 1024×768 H.264 + AAC, the web port playing the Erythea Campaign from picker to the recorded round count, muxed video + sound |
 | `videos/erythea-web-<speed>-<n>r-<timestamp>.mp4` | the same capture under its dated name (the stable name is always the newest) |
 | `videos/raw/<timestamp>/page@….webm` | the raw Playwright video (VP8, no audio track) |
-| `videos/raw/<timestamp>/audio.webm` | the raw in-page MediaRecorder audio (Opus), tapped off the app's own AudioContext |
+| `videos/raw/<timestamp>/audio-NNN.webm` | the raw in-page MediaRecorder audio takes (Opus), tapped off the app's own AudioContext — one per 4-minute span, joined at the mux |
+| `videos/raw/<timestamp>/audio.txt` | the takes list ffmpeg's concat demuxer consumes |
 | `videos/raw/<timestamp>/manifest.json` | rounds requested/completed, turn reached, battle and AI-turn counters, wall time, mux verdict |
 | `videos/raw/<timestamp>/log.txt` | the second-by-second drive log (round, turn, AI cities/armies) |
 
@@ -55,12 +56,12 @@ captures in `warlords2-decompile/.devloop/movies/`.*
    they are modals), AI turns (waited out). Between End Turns the current side's hero takes
    `WL_STEPS` steps (E/S/W/N circuit) so the video shows movement, fog reveals, sieges and
    human battles. The loop ends at the round count, the wall-clock cap, or the game's end.
-4. **Mux** — `ffmpeg -i video.webm -i audio.webm -c:v libx264 -c:a aac -shortest out.mp4`
-   (video 25 fps VP8 → H.264 CRF 20, audio Opus → AAC 128k), then `ffprobe` verifies the two
-   streams and logs the duration. The video is always **re-encoded, not stream-copied**: a
-   stream copy of the raw webm trusts its truncated header duration (a long capture's header
-   says 347 s for 812 s of frames — count them with `ffprobe -count_frames`), while the
-   re-encode walks the real frame timeline.
+4. **Mux** — the video is always **re-encoded, not stream-copied**: a stream copy of the raw
+   webm trusts its truncated header duration (a long capture's header says 347 s for 812 s
+   of frames — count them with `ffprobe -count_frames`), while the re-encode walks the real
+   frame timeline. The audio takes are joined with ffmpeg's concat demuxer (a byte join is
+   not decodable past the first take), encoded to AAC 128k, and muxed with the video
+   (`-shortest`). `ffprobe` verifies both streams and logs the duration.
 
 ### Parameters (env)
 
@@ -83,20 +84,20 @@ WL_RECORD=1 WL_ROUNDS=80 WL_SPEED=original WL_MAX_MINUTES=180 \
 
 ## What the captures hold
 
-Two captures from 2026-10-10, both the Erythea Campaign, seed 7, side 1 (Sirians) vs 7
+Three captures from 2026-10-10, all the Erythea Campaign, seed 7, side 1 (Sirians) vs 7
 computer sides, 6 hero steps per own turn; authoritative numbers in each
 `videos/raw/<timestamp>/manifest.json`:
 
-| | fast capture | original-speed capture |
-| --- | --- | --- |
-| file | `videos/erythea-web-fast-60r-2026-10-10T17-20-52.mp4` | `videos/erythea-web-original-40r-2026-10-10T17-26-38.mp4` (`web-fullgame.mp4`) |
-| rounds / turn reached | 60 / turn 61 | 40 / turn 41 |
-| video duration | 88 s | 812 s (13.5 min) |
-| wall time to record | 93 s | 828 s |
-| battle windows shown | 0 (fast skips them) | 47 |
-| AI turn episodes | — (too fast to sample) | 87 |
-| AI cities at the end | 47 (from 7) | 47 (from 7) |
-| audio | AAC from the tap, −20 dB mean, full length | AAC from the tap, −20 dB mean, first ~347 s (see the limits) |
+| | fast capture | original capture (pre-fix) | **original capture (final)** |
+| --- | --- | --- | --- |
+| file | `videos/erythea-web-fast-60r-2026-10-10T17-20-52.mp4` | *(raw kept in `videos/raw/2026-10-10T17-26-38`)* | `videos/erythea-web-original-40r-2026-10-10T18-38-20.mp4` (`web-fullgame.mp4`) |
+| rounds / turn reached | 60 / turn 61 | 40 / turn 41 | 40 / turn 41 |
+| video duration | 88 s | 812 s (13.5 min) | 832 s (13.9 min) |
+| wall time to record | 93 s | 828 s | 869 s |
+| battle windows shown | 0 (fast skips them) | 47 | 47 |
+| AI turn episodes | — (too fast to sample) | 87 | 87 |
+| AI cities at the end | 47 (from 7) | 47 (from 7) | 47 (from 7) |
+| audio | AAC from the tap, −20 dB mean, full length | first ~347 s only (single-take limit) | **full length** — 4 takes, −29 dB mean, verified 0–832 s |
 
 The player does not play to victory in these captures (the original's `orig_wingame.mp4`
 did); the point is a long, comparable record of the turn loop, AI turns, expansion and
@@ -150,9 +151,9 @@ and the sound against `.devloop/audio/3200/*.wav`. Per item: web / original.
 - The sound differs from the original's in one structural way: the web's music is a General
   MIDI/SoundFont rendering (or the QuickTime instruments) of the original's tunes, not the
   original's MIDI file playback — compare the tunes' structure, not their timbre.
-- **Chromium's MediaRecorder stopped delivering Opus packets at ~347 s** in the 828 s
-  original-speed session (5,780 packets, densely packed 0–346.7 s, then nothing; the fast
-  capture's 88 s audio is complete). The harness now restarts the recorder every 4 min and
-  concatenates the takes, so recordings made after this fix keep sound throughout; the two
-  2026-10-10 captures predate it, and the original-speed mp4 carries sound for its first
-  ~5.8 min only.
+- **Chromium's MediaRecorder stops delivering Opus packets after ~5–6 minutes in one take**
+  (the first 828 s original-speed session kept only its first 347 s; a byte join of the takes
+  decodes only the first, because each take is its own webm stream with restarted
+  timestamps). The harness now restarts the recorder every 4 min and joins the takes with
+  ffmpeg's concat demuxer — the final capture's sound runs the full 832 s (verified per
+  quarter).
