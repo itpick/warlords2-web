@@ -18,7 +18,6 @@ import type { Point } from '../../engine/state';
 import type { KeyEv, MouseEv } from '../events';
 import type { GameController } from './controller';
 import { Cur, mapCursorType } from './cursors';
-import { HBAR, MAP_VIEW_H, MAP_VIEW_W, VBAR } from './layout';
 
 /** main.c HandleMouseDown: the scroll bars' arrows move 3 tiles (scrollAmt). */
 const SCROLL_TILES = 3;
@@ -57,15 +56,16 @@ export class MapInput {
   }
 
   private bar(vertical: boolean): ScrollState {
-    const v = this.ctl.view;
+    const v = this.ctl.view, L = this.ctl.layout, span = (n: number) => Math.trunc(n * this.ctl.tile());
     return vertical
-      ? { value: v.y, max: MAP_H * TILE - MAP_VIEW_H, page: MAP_VIEW_H }
-      : { value: v.x, max: MAP_W * TILE - MAP_VIEW_W, page: MAP_VIEW_W };
+      ? { value: v.y, max: span(MAP_H * TILE) - L.mapViewH, page: L.mapViewH }
+      : { value: v.x, max: span(MAP_W * TILE) - L.mapViewW, page: L.mapViewW };
   }
 
   mouseDown(e: MouseEv): void {
+    const L = this.ctl.layout;
     for (const vertical of [true, false]) {
-      const r = vertical ? VBAR : HBAR, s = this.bar(vertical);
+      const r = vertical ? L.vbar : L.hbar, s = this.bar(vertical);
       const part = scrollBarHit(r, vertical, s, e.x, e.y);
       if (!part) continue;
       const pos = vertical ? e.y : e.x, lead = scrollThumbAt(r, vertical, s);
@@ -104,12 +104,13 @@ export class MapInput {
       return;
     }
     if (t.kind === 'pan') {
-      // main.c: view = start - d in whole tiles once the pointer moved more than 4 px
-      const dx = e.x - t.start.x, dy = e.y - t.start.y;
+      // main.c: view = start - d in whole tiles once the pointer moved more than 4 px (a tile
+      // of view px at the current zoom)
+      const dx = e.x - t.start.x, dy = e.y - t.start.y, tpx = TILE * this.ctl.tile();
       if (Math.abs(dx) > PAN_SLOP || Math.abs(dy) > PAN_SLOP) t.dragged = true;
       if (t.dragged) {
         const c = this.ctl;
-        c.setView(t.view.x - Math.trunc(dx / TILE) * TILE, t.view.y - Math.trunc(dy / TILE) * TILE);
+        c.setView(t.view.x - Math.trunc(dx / tpx) * tpx, t.view.y - Math.trunc(dy / tpx) * tpx);
         c.onChange();
       }
       return;
@@ -140,8 +141,9 @@ export class MapInput {
     if (!t) return;
     if (t.kind === 'scroll') {
       if (t.part === 'thumb' && !e.cancelled) {
-        const r = t.vertical ? VBAR : HBAR, v = scrollValueAt(r, t.vertical, this.bar(t.vertical), t.lead);
-        const snapped = Math.trunc(v / TILE) * TILE;   // main.c: sViewportY = value, sViewPixY = 0
+        const L = this.ctl.layout;
+        const r = t.vertical ? L.vbar : L.hbar, v = scrollValueAt(r, t.vertical, this.bar(t.vertical), t.lead);
+        const snapped = Math.trunc(v / this.ctl.tile() / TILE) * TILE * this.ctl.tile();   // main.c: sViewportY = value, sViewPixY = 0
         const c = this.ctl;
         if (t.vertical) c.setView(c.view.x, snapped); else c.setView(snapped, c.view.y);
         c.onChange();
@@ -262,11 +264,11 @@ export class MapInput {
   }
 
   /** main.c HandleMouseDown's scroll-bar branch: arrows 3 tiles, page areas a viewful of whole
-   *  tiles; the value lands on a tile (sViewPix = 0). */
+   *  tiles; the value lands on a tile (sViewPix = 0). Steps are tiles of view px at the zoom. */
   private scrollBy(vertical: boolean, part: ScrollPart): void {
-    const c = this.ctl, page = Math.trunc((vertical ? MAP_VIEW_H : MAP_VIEW_W) / TILE);
+    const c = this.ctl, tpx = TILE * c.tile(), page = Math.trunc((vertical ? c.layout.mapViewH : c.layout.mapViewW) / tpx);
     const step = part === 'up' ? -SCROLL_TILES : part === 'down' ? SCROLL_TILES : part === 'pageUp' ? -page : page;
-    const tile = Math.max(0, Math.trunc((vertical ? c.view.y : c.view.x) / TILE) + step) * TILE;
+    const tile = Math.max(0, Math.trunc((vertical ? c.view.y : c.view.x) / tpx) + step) * tpx;
     if (vertical) c.setView(c.view.x, tile); else c.setView(tile, c.view.y);
     c.onChange();
   }

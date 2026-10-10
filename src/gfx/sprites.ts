@@ -42,18 +42,25 @@ const spriteSrc = (idx: number): Rect => {
  *  (x,y), 32x29, mode 36. `faded` (the stack panel's unselected slots): each non-key pixel goes
  *  half way to white, 0x80 + c/2 per 8-bit channel, set through SetCPixel. main.c's
  *  (c + 0xFFFF) / 2 makes black 0x7F7F, which lands on the 0x77 grey; the original shows 0x87
- *  (select_t1_full.png, Heavy Cav.), as for the disabled icons (ui/game/controlwin.ts). */
-export function drawArmySprite(p: Port, a: Assets, owner: number, sprite: number, x: number, y: number, faded = false): void {
+ *  (select_t1_full.png, Heavy Cav.), as for the disabled icons (ui/game/controlwin.ts).
+ *  `sc` shrinks the blit (wide mode's map zoom: 3/4, 1/2) — source pixels thin out evenly. */
+export function drawArmySprite(p: Port, a: Assets, owner: number, sprite: number, x: number, y: number, faded = false, sc = 1): void {
   void a;
   const id = armySheet(owner), s = spriteSrc(sprite);
-  if (!faded) {
+  if (!faded && sc === 1) {
     p.foreIndex(0xff);
     drawKeyed(p, id, s, rect(x, y, x + 32, y + 29));
     return;
   }
+  const w = Math.round(32 * sc), h = Math.round(29 * sc);
+  if (!faded) {
+    p.foreIndex(0xff);
+    p.copyBits(p.pictures(id), s, rect(x, y, x + w, y + h), 'transparent', c => p.clut.color2Index(c));
+    return;
+  }
   const b = p.pictures(id), key = sheetKeyRgb(id, b);
-  for (let j = 0; j < 29; j++) for (let i = 0; i < 32; i++) {
-    const o = ((s.top + j) * b.width + s.left + i) * 4;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const o = ((s.top + Math.trunc((j * 29) / h)) * b.width + s.left + Math.trunc((i * 32) / w)) * 4;
     const c: RGB = [b.rgba[o]!, b.rgba[o + 1]!, b.rgba[o + 2]!];
     if (c[0] === key[0] && c[1] === key[1] && c[2] === key[2]) continue;
     const half = (v: number) => 0x80 + (v >> 1);   // (v16 + 0x10000) / 2: see below
@@ -72,9 +79,10 @@ export const GHOST_SHEET = 30009;
  *  figure of 30009's cell (384,32) sits at (506,487) pixel for pixel with its last row (sheet
  *  y 59) not drawn, which is what the 30-px stride rect (384,30)-(416,59) placed at (506,485)
  *  gives; no other cell of PICTs 30000-30009 matches (M2 Task 18 review). The rect is pinned by
- *  that one row-1 sprite; row-0 sprites are unmeasured. */
-export function drawArmyGhost(p: Port, sprite: number, x: number, y: number): void {
-  drawKeyed(p, GHOST_SHEET, spriteSrc(sprite), rect(x, y - 2, x + 32, y + 27));
+ *  that one row-1 sprite; row-0 sprites are unmeasured. `sc` shrinks the blit (the map zoom). */
+export function drawArmyGhost(p: Port, sprite: number, x: number, y: number, sc = 1): void {
+  const w = Math.round(32 * sc), h = Math.round(29 * sc), dy = Math.round(2 * sc);
+  drawKeyed(p, GHOST_SHEET, spriteSrc(sprite), rect(x, y - dy, x + w, y - dy + h));
 }
 
 /** main.c DrawSmallShieldIcon (default armies): side f's 11x14 shield from PICT 30010 at
@@ -86,7 +94,9 @@ export function drawSmallShield(p: Port, a: Assets, side: number, x: number, y: 
   drawKeyed(p, 30010, rect(sx, sy, sx + 11, sy + 14), rect(x, y, x + 11, y + 14));
 }
 
-/** main.c DrawPortAnchor (PPC FUN_1000419c): PICT 30010 (0,0)-(32,30) at the tile's top-left. */
-export function drawPortAnchor(p: Port, x: number, y: number): void {
-  drawKeyed(p, 30010, rect(0, 0, 32, 30), rect(x, y, x + 32, y + 30));
+/** main.c DrawPortAnchor (PPC FUN_1000419c): PICT 30010 (0,0)-(32,30) at the tile's top-left.
+ *  `sc` shrinks the blit to the tile's scale (the wide mode's map zoom). */
+export function drawPortAnchor(p: Port, x: number, y: number, sc = 1): void {
+  const w = Math.round(32 * sc), h = Math.round(30 * sc);
+  drawKeyed(p, 30010, rect(0, 0, 32, 30), rect(x, y, x + w, y + h));
 }

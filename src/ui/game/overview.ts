@@ -16,7 +16,7 @@ import { drawKeyed } from '../../gfx/sprites';
 import type { Win } from '../wm';
 import type { MouseEv } from '../events';
 import type { GameController } from './controller';
-import { MAP_VIEW_H, MAP_VIEW_W, OVERVIEW } from './layout';
+import { MAP_VIEW_H, MAP_VIEW_W } from './layout';
 
 export const OV_W = MAP_W * 2, OV_H = MAP_H * 2;   // 224 x 312
 const WATER = 5, PLACEHOLDER = 15, WHITE = 0;          // pltt 1000 indices
@@ -125,11 +125,14 @@ export function drawOverview(p: Port, ctl: GameController, left: number, top: nu
 
   if (mode === 'window') {
     // the viewport: a 2-px white frame of (px/20, py/20, (px+W+19)/20+1, (py+H+19)/20+1) inset -2
-    // (the window's port clips it to the content)
+    // (the window's port clips it to the content); the view size/origin are view px at the
+    // zoom, halved again for the overview's 2 px per tile
     const v = ctl.view, savedClip = p.clip;
+    const vw = Math.round(MAP_VIEW_W * ctl.tile()), vh = Math.round(MAP_VIEW_H * ctl.tile());
+    // view px -> overview px: /sc back to map px, then /20 (2 px per tile) at half scale
     p.clip = intersect(rect(left, top, left + OV_W, top + OV_H), savedClip);
-    const vr = rect(left + Math.trunc(v.x / 20) - 2, top + Math.trunc(v.y / 20) - 2,
-      left + Math.trunc((v.x + MAP_VIEW_W + 19) / 20) + 1 + 2, top + Math.trunc((v.y + MAP_VIEW_H + 19) / 20) + 1 + 2);
+    const vr = rect(left + Math.trunc(v.x / ctl.tile() / 20) - 2, top + Math.trunc(v.y / ctl.tile() / 20) - 2,
+      left + Math.trunc((v.x / ctl.tile() + vw / ctl.tile() + 19) / 20) + 1 + 2, top + Math.trunc((v.y / ctl.tile() + vh / ctl.tile() + 19) / 20) + 1 + 2);
     p.foreIndex(white);
     p.penSize(2, 2);
     p.frameRect(vr);
@@ -161,27 +164,32 @@ export function drawOverviewMarker(p: Port, left: number, top: number, x: number
   p.clip = savedClip;
 }
 
-/** The overview floater (main.c:35700 sOverviewWindow, "Stategy Map"). */
+/** The overview floater (main.c:35700 sOverviewWindow, "Stategy Map"): the layout places it
+ *  (right-pinned in wide mode, the classic rect otherwise). */
 export class OverviewWindow implements Win {
   readonly name = 'overview';
   readonly layer = 'floating' as const;
   constructor(readonly ctl: GameController) {}
   private tracking = false;
-  frame(): Rect { return floatFrame(OVERVIEW); }
+  private content(): Rect { return this.ctl.layout.overview; }
+  frame(): Rect { return floatFrame(this.content()); }
   draw(p: Port, active: boolean): void {
     void active;
-    drawFloatWindow(p, OVERVIEW, true);   // the floaters always look active in M2
-    drawOverview(p, this.ctl, OVERVIEW.left, OVERVIEW.top, 'window');
+    const c = this.content();
+    drawFloatWindow(p, c, true);   // the floaters always look active in M2
+    drawOverview(p, this.ctl, c.left, c.top, 'window');
   }
   /** PPC FUN_100845a0 (main.c HandleMouseDown, overview): a press in the content, and every
    *  drag after it, centres the map on the tile under the pointer (MacApp's TrackMouse passes
    *  mouseDidMove on the press too, so a plain click recentres). */
   private recentre(e: MouseEv): void {
-    this.ctl.centerOn(Math.trunc((e.x - OVERVIEW.left) / 2), Math.trunc((e.y - OVERVIEW.top) / 2));
+    const c = this.content();
+    this.ctl.centerOn(Math.trunc((e.x - c.left) / 2), Math.trunc((e.y - c.top) / 2));
     this.ctl.onChange();
   }
   mouseDown(e: MouseEv): void {
-    if (e.x < OVERVIEW.left || e.x >= OVERVIEW.right || e.y < OVERVIEW.top || e.y >= OVERVIEW.bottom) return;
+    const c = this.content();
+    if (e.x < c.left || e.x >= c.right || e.y < c.top || e.y >= c.bottom) return;
     this.tracking = true;
     this.recentre(e);
   }

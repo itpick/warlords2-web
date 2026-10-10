@@ -17,7 +17,6 @@ import type { MouseEv } from '../events';
 import type { StackSlot } from '../../engine/stack';
 import type { GameController } from './controller';
 import { intersect } from './controlwin';
-import { INFO } from './layout';
 
 const ABITS = 10004;
 const EMBARKED = 0x10;   // Army.status (main.c ARMY_EMBARKED_BIT)
@@ -240,23 +239,27 @@ export function drawInfoArea(p: Port, ctl: GameController, r: Rect): void {
   }
 }
 
-/** The info floater (main.c:35700-35790 gStatusWindow, "Info Window"). */
+/** The info floater (main.c:35700-35790 gStatusWindow, "Info Window"): the layout places it
+ *  (right-pinned in wide mode, the classic rect otherwise). */
 export class InfoWindow implements Win {
   readonly name = 'info';
   readonly layer = 'floating' as const;
   constructor(readonly ctl: GameController) {}
-  frame(): Rect { return floatFrame(INFO); }
+  private content(): Rect { return this.ctl.layout.info; }
+  frame(): Rect { return floatFrame(this.content()); }
   /** main.c HandleMouseDown, status window: stack panel clicks while the controls are live. */
   mouseDown(e: MouseEv): void {
+    const c = this.content();
     if (!this.ctl.controlsLive || this.ctl.panelState() !== 'stack') return;
-    stackPanelClick(this.ctl, e.x - INFO.left, e.y - INFO.top);
+    stackPanelClick(this.ctl, e.x - c.left, e.y - c.top);
   }
   draw(p: Port, active: boolean): void {
     void active;
-    drawFloatWindow(p, INFO, true);   // the floaters always look active in M2
+    const c = this.content();
+    drawFloatWindow(p, c, true);   // the floaters always look active in M2
     const saved = p.clip;
-    p.clip = intersect(INFO, saved);
-    drawInfoArea(p, this.ctl, INFO);
+    p.clip = intersect(c, saved);
+    drawInfoArea(p, this.ctl, c);
     p.clip = saved;
   }
 }

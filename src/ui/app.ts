@@ -289,10 +289,12 @@ export class App {
   }
 
   /** The desktop, the menu bar, then the windows back to front. Outside the windows the desktop is
-   *  plain black: the original shows Mac OS's desktop there, which the replica leaves out. */
+   *  plain black: the original shows Mac OS's desktop there, which the replica leaves out. In
+   *  wide mode the port is the viewport's size, so the menu bar stretches across the whole top
+   *  (the menus stay left-anchored) and the desktop fills the rest; classic clips to 1024x768. */
   render(): void {
-    const p = this.port;
-    p.origin = { x: 0, y: 0 }; p.clip = rect(0, 0, SCREEN_W, SCREEN_H);
+    const p = this.port, screen = rect(0, 0, p.width, p.height);
+    p.origin = { x: 0, y: 0 }; p.clip = screen;
     p.rgbForeColor(0, 0, 0); p.paintRect(p.clip);
     if (this.game) {
       const t = menuTitles(this.game.ctl);
@@ -305,7 +307,7 @@ export class App {
     if (this.wm.helmet) drawHelmet(p, this.wm.helmet, this.helmetDeps, this.helmetTicks++);
     // the menu bar after the windows: it stays in front of them, as on the Mac (its black bottom
     // line, row 19, over the inactive map window's top frame line: banner_t1_full.png)
-    p.origin = { x: 0, y: 0 }; p.clip = rect(0, 0, SCREEN_W, SCREEN_H);
+    p.origin = { x: 0, y: 0 }; p.clip = screen;
     this.menuBar.draw(p);
     p.origin = { x: 0, y: 0 }; p.clip = null;
     this.menus.draw(p);

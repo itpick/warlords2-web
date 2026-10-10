@@ -6,13 +6,13 @@
 import type { Port } from '../../gfx/port';
 import { rect, type Rect } from '../../gfx/bitmap';
 import { drawFloatWindow, floatFrame } from '../../gfx/chrome';
-import { drawT3DBevel, drawT3DDisabledFace } from '../../gfx/controls';
-import { searchEnabled } from '../../engine/search';
+import { drawT3DBevel, drawT3DDisabledFace } from '../../gfx/controls';import { searchEnabled } from '../../engine/search';
 import { hasDestination, movableArmyRemains, pathStepsRemain } from '../../engine/stack';
 import type { Win } from '../wm';
 import type { MouseEv } from '../events';
 import type { GameController } from './controller';
 import { CONTROL } from './layout';
+
 
 /** main.c kBtn*: the buttons in kBtnRect order. */
 export const Btn = { Move: 0, Next: 1, Leave: 2, Guard: 3, Desel: 4, Path: 5, Dele: 6, Help: 7, Dipl: 8,
@@ -228,11 +228,12 @@ export class ControlWindow implements Win {
   constructor(readonly ctl: GameController) {}
   /** The button pressed (acts on a release over it, MacApp TrackControl). */
   private pressed: number | null = null;
-  frame(): Rect { return floatFrame(CONTROL); }
+  private content(): Rect { return this.ctl.layout.control; }
+  frame(): Rect { return floatFrame(this.content()); }
   /** main.c HandleMouseDown, control window: the pad acts on the press (3 tiles; its centre
    *  centres on the selection); a button on its release over it, when enabled. */
   mouseDown(e: MouseEv): void {
-    const ctl = this.ctl, hit = buttonAt(e.x - CONTROL.left, e.y - CONTROL.top);
+    const ctl = this.ctl, c = this.content(), hit = buttonAt(e.x - c.left, e.y - c.top);
     this.pressed = null;
     if (hit === null || !ctl.controlsLive || ctl.anim !== null) return;
     if (hit >= 100) {
@@ -241,8 +242,8 @@ export class ControlWindow implements Win {
         const a = ctl.selection ? ctl.state.armies[ctl.selection.lead] : undefined;
         if (a) ctl.centerOn(a.x, a.y);
       } else {
-        const v = ctl.view, dx = (cell % 3) - 1, dy = Math.trunc(cell / 3) - 1;
-        ctl.setView(v.x + dx * 3 * 40, v.y + dy * 3 * 40);
+        const v = ctl.view, tpx = 3 * 40 * ctl.tile(), dx = (cell % 3) - 1, dy = Math.trunc(cell / 3) - 1;
+        ctl.setView(v.x + dx * tpx, v.y + dy * tpx);
       }
       ctl.onChange();
       return;
@@ -250,9 +251,9 @@ export class ControlWindow implements Win {
     if (buttonEnabled(ctl, hit)) this.pressed = hit;
   }
   mouseUp(e: MouseEv): void {
-    const b = this.pressed;
+    const b = this.pressed, c = this.content();
     this.pressed = null;
-    if (b === null || e.cancelled || buttonAt(e.x - CONTROL.left, e.y - CONTROL.top) !== b) return;
+    if (b === null || e.cancelled || buttonAt(e.x - c.left, e.y - c.top) !== b) return;
     if (!buttonEnabled(this.ctl, b) || this.ctl.anim !== null) return;
     const act = BUTTON_COMMANDS[b]!;
     if (act.kind === 'command') this.ctl.command(act.id);
@@ -261,10 +262,11 @@ export class ControlWindow implements Win {
   }
   draw(p: Port, active: boolean): void {
     void active;
-    drawFloatWindow(p, CONTROL, true);   // the floaters always look active in M2
+    const c = this.content();
+    drawFloatWindow(p, c, true);   // the floaters always look active in M2
     const saved = p.clip;
-    p.clip = intersect(CONTROL, saved);
-    drawButtonArea(p, this.ctl, CONTROL.left, CONTROL.top);
+    p.clip = intersect(c, saved);
+    drawButtonArea(p, this.ctl, c.left, c.top);
     p.clip = saved;
   }
 }
