@@ -105,6 +105,14 @@ export class Port {
       this.paintRect(rect(ir, y, or, y + 1));
     }
   }
+  /** PaintRoundRect: paintOval's corner approximation over the rect's rounded shape — the
+   *  fill twin of frameRoundRect (the Sound Volumes dialog's slider wells, main.c 20688). */
+  paintRoundRect(r: Rect, ow: number, oh: number) {
+    for (let y = r.top; y < r.bottom; y++) {
+      const i = Port.cornerInset(ow, oh, Math.min(y - r.top, r.bottom - 1 - y));
+      this.paintRect(rect(r.left + i, y, r.right - i, y + 1));
+    }
+  }
   /** PaintOval / FrameOval: a round rect whose corner oval is the whole rect (same corner
    *  approximation as frameRoundRect; not yet checked against an original oval). */
   paintOval(r: Rect) {

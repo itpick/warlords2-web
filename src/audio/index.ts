@@ -27,6 +27,65 @@ function storage(): Storage | null {
  *  options dialog; M5 wires the flag only). */
 export const MUTE_KEY = 'wl.mute';
 
+/** The Sound Volumes dialog's three sliders (main.c sSoundMaster / sSoundEffects /
+ *  sSoundMusic, 0..10, defaults 7 / 7 / 5), remembered per browser like the mute. */
+export const VOLUME_KEY = 'wl.volumes';
+
+export type Volumes = { master: number; effects: number; music: number };
+export const DEFAULT_VOLUMES: Volumes = { master: 7, effects: 7, music: 5 };
+
+function storedVolumes(): Volumes {
+  try {
+    const raw = storage()?.getItem(VOLUME_KEY);
+    if (raw) {
+      const v = JSON.parse(raw) as Partial<Volumes>;
+      const clamped = (n: unknown, dflt: number) =>
+        typeof n === 'number' && n >= 0 && n <= 10 && Number.isInteger(n) ? n : dflt;
+      return {
+        master: clamped(v.master, DEFAULT_VOLUMES.master),
+        effects: clamped(v.effects, DEFAULT_VOLUMES.effects),
+        music: clamped(v.music, DEFAULT_VOLUMES.music),
+      };
+    }
+  } catch {
+    // absent or corrupt: the defaults
+  }
+  return { ...DEFAULT_VOLUMES };
+}
+
+let volumesFlag: Volumes = storedVolumes();
+
+/** The current slider values (0..10 each). */
+export function volumes(): Volumes {
+  return { ...volumesFlag };
+}
+
+/** Sets any of the three sliders (clamped to 0..10) and remembers them. Listeners run
+ *  whenever a value changed, so live adjustments (the music's TuneSetVolume) follow. */
+export function setVolumes(v: Partial<Volumes>): void {
+  const next: Volumes = {
+    master: Math.min(10, Math.max(0, Math.trunc(v.master ?? volumesFlag.master))),
+    effects: Math.min(10, Math.max(0, Math.trunc(v.effects ?? volumesFlag.effects))),
+    music: Math.min(10, Math.max(0, Math.trunc(v.music ?? volumesFlag.music))),
+  };
+  try {
+    storage()?.setItem(VOLUME_KEY, JSON.stringify(next));
+  } catch {
+    // private mode: the values live until the page reloads
+  }
+  const changed = next.master !== volumesFlag.master || next.effects !== volumesFlag.effects ||
+    next.music !== volumesFlag.music;
+  volumesFlag = next;
+  if (changed) for (const f of volumeListeners) f(volumesFlag);
+}
+
+const volumeListeners: Array<(v: Volumes) => void> = [];
+
+/** `f` runs whenever a volume slider changes (src/audio/music keeps its gain live). */
+export function onVolumeChange(f: (v: Volumes) => void): void {
+  volumeListeners.push(f);
+}
+
 function storedMute(): boolean {
   try {
     return storage()?.getItem(MUTE_KEY) === '1';
@@ -135,6 +194,7 @@ export function reset(): void {
   ctx = null;
   broken = false;
   base = '';
+  volumesFlag = storedVolumes();   // the tests' memStorage swaps under reset
 }
 
 function urlOf(name: string): string {
@@ -209,9 +269,11 @@ function start(b: AudioBuffer, volume: number): void {
     const src = ctx.createBufferSource();
     src.buffer = b;
     const g = ctx.createGain();
-    // the original plays effects at amplitude sSoundEffects * 25 of 255 (~0.7 of full);
-    // one gain node per source keeps overlaps independent
-    g.gain.value = volume * 0.7;
+    // PlaySound's amplitude is sSoundEffects * 25 of 255 (main.c:223) — the master gates
+    // only at 0 (main.c:214) and the voice channel's own amplitude (main.c:499) is a
+    // separate command on a separate channel: the effect gain is effects alone, the old
+    // fixed model's 0.7 being 7 * 25 / 250 rather than of full scale
+    g.gain.value = volume * (volumesFlag.effects / 10) * (10 / 7) * 0.7;
     src.connect(g).connect(ctx.destination);
     src.onended = () => { playing.delete(src); };
     src.start();

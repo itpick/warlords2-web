@@ -30,6 +30,10 @@ import { TouchAdapter } from './touch';
 import { MUSIC, musicEnabled, selectMusic, setMusicEnabled } from '../audio/music';
 import { playVoice, voiceSeconds, VOICE } from '../audio/voice';
 import { drawHelmet, showHelmet, hideHelmet, voiceSecondsToTicks, type HelmetDeps } from './game/helmet';
+import { SoundVolumesWindow } from './game/volumewin';
+import { LobbyScreen } from './lobby';
+import { openRelay, resolveHubUrl, hostOf, seatOrder } from '../net/relay';
+import { Lobby, roomCode } from '../net/multi';
 
 export const SCREEN_W = 1024, SCREEN_H = 768;
 /** main.c:35132: at the picker Edit..History (menus 3-8) are disabled; File, Game stay enabled. */
@@ -94,7 +98,7 @@ export function toGame(clientX: number, clientY: number, canvasRect: DOMRect, sc
   return { x: Math.trunc((clientX - canvasRect.left) / scale), y: Math.trunc((clientY - canvasRect.top) / scale) };
 }
 
-export type ScreenName = 'boot' | 'picker' | 'setup' | 'game' | 'placeholder';
+export type ScreenName = 'boot' | 'picker' | 'setup' | 'lobby' | 'game' | 'placeholder';
 
 /** The seed when none is pinned: the Mac's GetDateTime (seconds since 1904), masked to 31 bits
  *  (the original seeds randSeed from it). The one place outside the engine that makes a seed. */
@@ -110,6 +114,11 @@ export function gameSeed(n: number): number {
 }
 
 export type AppOptions = { seed?: number; store?: SaveStore; pickOpen?: PickOpen };
+
+/** The page's query (?net=1&room=CODE at the network lobby; main.ts owns the params object). */
+function devParams(): URLSearchParams {
+  return typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
+}
 
 export class App {
   port: Port;
@@ -223,10 +232,11 @@ export class App {
     });
   }
 
-  /** Whether menu command `cmd` is enabled: the music switch always (its menu decides); during a
-   *  game the phase rules (ui/game/menus.ts); before one, none. */
+  /** Whether menu command `cmd` is enabled: the music switch and Sound Volumes… always (their
+   *  menu decides — the original opens the dialog from the picker too); during a game the
+   *  phase rules (ui/game/menus.ts); before one, none. */
   commandEnabled(cmd: number): boolean {
-    if (cmd === CMD_MUSIC) return true;          // whenever the Game menu is enabled
+    if (cmd === CMD_MUSIC || cmd === CMD_SOUND_VOLUMES) return true;   // whenever the Game menu is enabled
     if (cmd === CMD_CLEAR_CACHE) return !!this.menuBar.isEnabled(FILE_MENU);
     return this.game ? gameCommandEnabled(this.game.ctl, cmd) : false;
   }
@@ -234,6 +244,7 @@ export class App {
   command(cmd: number): void {
     if (cmd === CMD_MUSIC) { setMusicEnabled(!musicEnabled()); this.onInvalidate(); return; }
     if (cmd === CMD_CLEAR_CACHE) { clearCachesAndReload(); return; }
+    if (cmd === CMD_SOUND_VOLUMES) { this.showSoundVolumes(); return; }
     if (!this.game) return;
     if (cmd === CMD_EXPORT_SAVE_FILE) {
       // the current game as a device file: the share sheet where files are sharable, else the
@@ -257,25 +268,85 @@ export class App {
    *  text back through Files.importText). */
   onImportSaveFile: () => void = () => {};
 
-  /** The current screen: 'game' while a game runs (its banner and windows are modals over it),
-   *  else the top modal window's name (the last one between two windows). */
-  get screenName(): ScreenName {
-    if (this.game) return 'game';
-    const m = this.wm.topModal();
-    if (m) this.lastName = m.name as ScreenName;
-    return this.lastName;
+  /** Game > Sound Volumes… (main.c ShowSoundVolumesDialog, command 1908): the modal slider
+   *  dialog. The audio modules read the values live, so the music shifts as a slider moves;
+   *  the dialog holds the flow exactly like the original's modal loop. */
+  private showSoundVolumes(): void {
+    const win = new SoundVolumesWindow(this.a);
+    void this.wm.run(win, win.closed).then(() => this.onInvalidate());
+    this.onInvalidate();
   }
 
-  /** The helmet's tick counter, advanced once per rendered frame while it shows (the
-   *  blink reads it; the flow's pause drives the timing, the render only samples it). */
-  private helmetTicks = 0;
-  /** Begin Game: GameInit with the chosen options (newGame), the game windows, then turn 1's
-   *  events (banner, hero offer, production windows) play. The new controller takes the wide
-   *  mode's state: the layout of the current viewport and the persisted zoom level. */
-  private startGame(st: SetupState): void {
+  /** The network lobby (File > New with ?net=1, the Phase A screen; ui/lobby.ts): the host
+   *  opens a room (the code shows for sharing), a joiner lands in the same room by code
+   *  (?room=). Start resolves with the broadcast seed+setup; both devices then run the same
+   *  newGame (startGame takes the seed override). The lobby stays under the game (its relay
+   *  lives on for Phase B's turn relay). */
+  private async runLobby(joinRoom: string | null): Promise<void> {
+    const code = joinRoom ?? roomCode();
+    const relay = openRelay({ room: code, name: this.netName(), url: resolveHubUrl() });
+    const screen = new LobbyScreen(this.a);
+    screen.code = code;
+    const seed = gameSeed(this.opts.seed ?? macSeed());
+    const started = new Promise<void>(resolve => {
+      screen.onStart = () => resolve();
+    });
+    // the lobby machine once the relay knows us (the first roster carries our peer id)
+    const wire = (): void => {
+      const peers = seatOrder(screen.view?.peers ?? []);
+      const me = peers.find(p => p.id === relay.selfId) ?? hostOf(peers);
+      if (!me || !screen.lobby) { setTimeout(wire, 50); return; }
+      screen.selfId = me.id;
+    };
+    // build the machine here: the screen renders, the app owns the relay and the machine
+    screen.lobby = null;   // set below once the first roster arrives
+    const firstRoster = new Promise<void>(res => {
+      relay.onroster = peersList => {
+        const me = peersList.find(p => p.id === relay.selfId);
+        if (!me) return;
+        if (!screen.lobby) {
+          const lobby = new Lobby(relay, me);
+          lobby.startSetup = null;
+          screen.lobby = lobby;
+          screen.selfId = me.id;
+          if (me.id === hostOf(peersList)?.id) {
+            // the host publishes the first config: the default scenario, the first used side claimable
+            const idx = 0;
+            const info = this.a.scenarios[idx]!;
+            const firstUsed = Math.max(0, info.sides.findIndex(s => s.used));
+            lobby.publishConfig({ scenario: idx, scenarioName: info.name, claimable: [firstUsed] });
+          }
+          screen.seed = seed;
+          res();
+        }
+        screen.pump(screen.lobby.view());
+        this.onInvalidate();
+      };
+    });
+    this.wm.add(screen);
+    this.onInvalidate();
+    await firstRoster;
+    // the pump (screen.done resolves when wl2:lobby:start arrives)
+    screen.onLobbyView = () => this.onInvalidate();
+    const r = await Promise.race([screen.done.then(v => ({ v })), started.then(() => ({ v: null }))]);
+    void r;
+    // wait for the start (screen.done resolves with it)
+    const result = await Promise.race([screen.done, started.then(() => null)]);
+    if (!result || result.kind !== 'lobbyStart' || !screen.lobby) { relay.close(); this.wm.remove(screen); return; }
+    const st = result.view.started!.setup;
+    // the claims turn into the setup's human sides; the seed came from the host
+    this.startNetGame(st, result.view.started!.seed);
+  }
+
+  /** The relay display name: the wl2 stored name, else 'Player'. */
+  private netName(): string {
+    try { return localStorage.getItem('wl2.name') ?? 'Player'; } catch { return 'Player'; }
+  }
+
+  /** Starts the network game (runLobby's tail): as startGame, with the host's seed. */
+  private startNetGame(st: SetupState, seed: number): void {
     const info = this.a.scenarios[st.scenario]!;
     const world = loadWorld(this.a, info.file);
-    const seed = gameSeed(this.opts.seed ?? macSeed());
     this.seed = seed;
     this.saveName = null;
     const start = newGame(world, st, seed);
@@ -292,12 +363,52 @@ export class App {
     flow.spawn(flow.play(start.events));
   }
 
-  /** The boot flow; resolves when the game (or the random-map placeholder) is up. */
+  /** The current screen: 'game' while a game runs (its banner and windows are modals over it),
+   *  else the top modal window's name (the last one between two windows). */
+  get screenName(): ScreenName {
+    if (this.game) return 'game';
+    const m = this.wm.topModal();
+    if (m) this.lastName = m.name as ScreenName;
+    return this.lastName;
+  }
+  /** The helmet's tick counter, advanced once per rendered frame while it shows (the
+   *  blink reads it; the flow's pause drives the timing, the render only samples it). */
+  private helmetTicks = 0;
+  /** Begin Game: GameInit with the chosen options (newGame), the game windows, then turn 1's
+   *  events (banner, hero offer, production windows) play. The new controller takes the wide
+   *  mode's state: the layout of the current viewport and the persisted zoom level. The seed
+   *  override is the network lobby's (the host's broadcast seed; the local game rolls its own). */
+  private startGame(st: SetupState, seedOverride?: number): void {
+    const info = this.a.scenarios[st.scenario]!;
+    const world = loadWorld(this.a, info.file);
+    const seed = seedOverride ?? gameSeed(this.opts.seed ?? macSeed());
+    this.seed = seed;
+    this.saveName = null;
+    const start = newGame(world, st, seed);
+    const ctl = new GameController(this.a, world, start.state);
+    ctl.layout = gameLayout(this.viewport, this.zoom);
+    ctl.zoom = this.zoom;
+    ctl.onChange = () => this.onInvalidate();
+    ctl.onCursor = id => this.setCursor(id);
+    openGameWindows(this.wm, ctl);
+    const flow = new GameFlow(this.a, this.wm, ctl);
+    this.game = { ctl, flow };
+    this.onInvalidate();
+    flow.onError = err => this.onError(err);
+    flow.spawn(flow.play(start.events));
+  }
+
+  /** The boot flow; resolves when the game (or the random-map placeholder) is up. ?net=1
+   *  routes the boot through the network lobby instead of the picker (the Phase A two-tab
+   *  story: tab 1 ?net=1 hosts, tab 2 ?net=1&room=CODE joins; the seed and setup then make
+   *  both tabs run the same newGame). */
   async run(): Promise<void> {
     // the title music under the picker and Game Setup (main.c:38905 LoadAndPlayMusic(
     // MUSIC_STATE_TITLE) before the splash; PPC FUN_1005887c SelectMusic(0)); it starts with
     // the first gesture (browsers keep the AudioContext silent until then) and loops
     selectMusic(MUSIC.title);
+    const net = import.meta.env.DEV ? devParams().get('net') : null;
+    if (net === '1') { await this.runLobby(devParams().get('room')); return; }
     for (;;) {
       const picker = new PickerScreen(this.a);
       const r = await this.wm.run(picker, picker.done);

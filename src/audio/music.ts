@@ -16,7 +16,7 @@
 // with the C remake run with music OFF (sSoundMusic 0 returns before any Dice), so the web
 // must not touch the engine RNG (src/engine/rng.ts) here: the pick uses Math.random (or a
 // test's injected source) and the game's rolls stay identical with music on or off.
-import { assetBase, audioContext, muted, onMuteChange, onReady } from './index';
+import { assetBase, audioContext, muted, onMuteChange, onReady, onVolumeChange, volumes, type Volumes } from './index';
 import { loadBank, presetKey, regionsFor, sampleVoice, velocityGain, type Bank, type SampleVoice } from './soundfont';
 
 /** PPC FUN_10092484's state ids (main.c MUSIC_STATE_*). */
@@ -250,7 +250,7 @@ function loadSong(id: number): Promise<Song | null> {
 function masterGain(ctx: AudioContext): GainNode {
   if (!master || masterCtx !== ctx) {
     master = ctx.createGain();
-    master.gain.value = MUSIC_GAIN;
+    master.gain.value = musicGain();
     if (typeof ctx.createDynamicsCompressor === 'function') {
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -12;
@@ -262,6 +262,19 @@ function masterGain(ctx: AudioContext): GainNode {
   }
   return master;
 }
+
+/** The Music slider (main.c sSoundMusic 0..10, default 5) scales the fixed MUSIC_GAIN the
+ *  way TuneSetVolume did: fixedVol = (sSoundMusic * 3) << 11 against the tune's own volume
+ *  (main.c:449), a plain proportion. Kept live on every slider change (the dialog's
+ *  real-time update, main.c:20780). */
+export function musicGain(): number {
+  return MUSIC_GAIN * (volumes().music / MUSIC_VOLUME);
+}
+
+/** Wiring: the master gain follows the Sound Volumes dialog's Music slider. */
+onVolumeChange(() => {
+  if (master) master.gain.value = musicGain();
+});
 
 function noiseBuffer(ctx: AudioContext): AudioBuffer {
   if (!noise) {
@@ -539,6 +552,7 @@ export function musicEnabled(): boolean { return musicOn; }
  *  when it goes, the tune stops (the state is kept). */
 function restore(): void {
   if (!audible()) { stopPlayback(); return; }
+  if (master) master.gain.value = musicGain();   // the slider may have changed while stopped
   if (!wanted || starting === wanted.state) return;
   if (!(current && current.state === wanted.state && !current.done)) start(wanted);
 }

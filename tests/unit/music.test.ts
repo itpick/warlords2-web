@@ -215,7 +215,7 @@ describe('state -> track (main.c LoadAndPlayMusic, PPC FUN_10092484)', () => {
     const src = readFileSync(join(ROOT, 'src', 'audio', 'music.ts'), 'utf8');
     // no import reaches the engine (its rng.ts or the state's rolls): only ./index
     expect(src.match(/^import .*$/gm)).toEqual([
-      "import { assetBase, audioContext, muted, onMuteChange, onReady } from './index';",
+      "import { assetBase, audioContext, muted, onMuteChange, onReady, onVolumeChange, volumes, type Volumes } from './index';",
       "import { loadBank, presetKey, regionsFor, sampleVoice, velocityGain, type Bank, type SampleVoice } from './soundfont';",
     ]);
     expect(readFileSync(join(ROOT, 'src', 'audio', 'soundfont.ts'), 'utf8')).not.toMatch(/^import /m);

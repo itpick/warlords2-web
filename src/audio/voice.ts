@@ -16,7 +16,7 @@
 // Gain: PlayVoice sets amplitude sSoundMaster * 25 (main.c:499-501), the effects' own
 // amplitude is sSoundEffects * 25 (main.c:223) which the web renders as 0.7 of full
 // (src/audio start); the voice plays at the same 0.7 for one master at full.
-import { audioContext, muted } from './index';
+import { audioContext, muted, volumes } from './index';
 
 /** assets/sounds stems of the voice lines (src/data/assets.ts SOUND_NAMES 1008+). */
 export const VOICE = {
@@ -67,7 +67,7 @@ export function voiceSeconds(name: VoiceName): number {
 /** The master mute only (PlayVoice's sSoundMaster == 0 test, main.c:491): the effects'
  *  mute does not exist in the web's model and the speed does not gate the voice. */
 export function voiceAudible(): boolean {
-  return audioContext() !== null && !muted();
+  return audioContext() !== null && !muted() && volumes().master > 0;
 }
 
 /** PlayVoice (main.c:485): fetch, decode and fire one line, cancelling the previous one.
@@ -87,12 +87,14 @@ export async function playVoice(name: VoiceName, load?: (b: string) => Promise<A
     if (got) buffers.set(name, got);   // a failed decode fetches again next time
     buf = got ?? undefined;
   }
-  if (!buf || !audioContext() || muted() || gen !== generation) return;
+  if (!buf || !audioContext() || muted() || volumes().master <= 0 || gen !== generation) return;
   try {
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const g = ctx.createGain();
-    g.gain.value = 0.7;                // PlayVoice's ampCmd: master * 25, as the effects' 0.7
+    // PlayVoice's ampCmd: sSoundMaster * 25 of 255 (main.c:499-501) — the master slider
+    // alone (the effects' amplitude is the other channel's command, main.c:223)
+    g.gain.value = (volumes().master / 10) * 0.7 * (10 / 7);
     src.connect(g).connect(ctx.destination);
     playing = { src, gen };
     const me = gen;
