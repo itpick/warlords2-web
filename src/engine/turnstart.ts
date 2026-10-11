@@ -3,6 +3,7 @@ import type { World } from '../data/world';
 import { roadTile, MAP_H, MAP_W } from '../data/scenario';
 import { terrainAt } from './terrain';
 import type { GameState } from './state';
+import { MAX_ARMIES } from './state';
 import { EMPTY, NEUTRAL, cityAt, clearBlessed, newArmy, recalcArmyStrength, removeArmy } from './armies';
 import { fogUpdatePlayer } from './fog';
 import { ITEM_ST_CARRIED, ITEM_ST_GROUND, aiTurnOneHero } from './heroes';
@@ -41,7 +42,7 @@ export function playerIncome(s: GameState, p: number): number {
  *  (in transit); at least 4 for an embarked unit. */
 export function playerUpkeep(s: GameState, p: number): number {
   let sum = 0;
-  for (const a of s.armies.slice(0, 100)) {
+  for (const a of s.armies) {
     if (a.owner !== p || a.x < 0 || a.y < 0) continue;
     for (let k = 0; k < 4; k++) {
       if (a.types[k] === EMPTY) continue;
@@ -62,7 +63,7 @@ function transitArrivalTile(s: GameState, p: number, dst: number): { x: number; 
   for (; t < 4; t++) {
     x = c.x + (t & 1); y = c.y + (t >> 1);
     let units = 0;
-    for (const a of s.armies.slice(0, 100)) if (a.x === x && a.y === y) units += a.types.filter(u => u !== EMPTY).length;
+    for (const a of s.armies) if (a.x === x && a.y === y) units += a.types.filter(u => u !== EMPTY).length;
     if (units < 8) break;
   }
   if (t >= 4 || x < 0 || x >= MAP_W || y < 0 || y >= MAP_H) return null;
@@ -112,14 +113,14 @@ export function processVectorTransit(s: GameState, w: World, p: number): void {
       if (c.owner === p && c.vector === VECTOR_STANDARD) c.vector = -1;
     }
   }
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0; i--) {
     const a = s.armies[i]!;
     const tr = a.transit;
     if (a.owner !== p || !tr || (a.x !== -1 && a.x !== -2) || a.y !== -1) continue;
     if (tr.stage === 'e') { tr.stage = 'f'; continue; }
     if (a.x === -2) {
       let units = 0;
-      if (std) for (const o of s.armies.slice(0, 100)) if (o.x === std.x && o.y === std.y) units += o.types.filter(u => u !== EMPTY).length;
+      if (std) for (const o of s.armies) if (o.x === std.x && o.y === std.y) units += o.types.filter(u => u !== EMPTY).length;
       if (std && units <= 7 && transitTileOpen(s, w, p, a.types[0]!, std.x, std.y)) {
         a.x = std.x; a.y = std.y;
         delete a.transit;
@@ -177,7 +178,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
   // --- 0c2. Land embarked stacks standing in a city (PPC FUN_1006616c), before income
   // and the MP reset. Combat can set the embarked bit; a stack that took a coastal city
   // therefore starts the next turn on land movement.
-  for (const a of s.armies.slice(0, 100)) {
+  for (const a of s.armies) {
     if (a.owner !== p || a.x < 0 || a.y < 0) continue;
     if ((a.status & EMBARKED) === 0) continue;
     if (cityAt(s, a.x, a.y) >= 0) a.status &= ~EMBARKED;
@@ -198,7 +199,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
 
   // The human's production runs after its MP reset (FUN_10065b2c), the computer's before
   // (FUN_100651cc): the records that exist before production
-  const preProduction = Math.min(s.armies.length, 100);
+  const preProduction = s.armies.length;
 
   // --- 2. Production
   for (let i = 0; i < cc; i++) {
@@ -217,7 +218,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
       const vt = city.vector ?? -1;
       if ((vt >= 0 && vt < s.cityCount) || vt === VECTOR_STANDARD) {
         let made = false;
-        if (s.armies.length < 100) {
+        if (s.armies.length < MAX_ARMIES) {
           const a = newArmy();
           a.x = vt === VECTOR_STANDARD ? -2 : -1; a.y = -1;  // off the map (FUN_1004a5f0: -2 for the Standard, p + 100)
           a.name = (w.units[t]?.name ?? '').slice(0, 15);
@@ -257,7 +258,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
         return v;
       };
       let made = false;
-      if (tx >= 0 && s.armies.length < 100) {
+      if (tx >= 0 && s.armies.length < MAX_ARMIES) {
         // FUN_1004a5f0: a new unit record
         const a = newArmy();
         a.x = tx; a.y = ty;
@@ -274,10 +275,10 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
         s.armies.push(a);
         made = true;
       } else if (tx >= 0) {
-        // the 100-record table is full: into a free slot of an own record on the city's 2x2
+        // the record table is full: into a free slot of an own record on the city's 2x2
         for (let ti = 0; ti < 4 && !made; ti++) {
           const x = city.x + (ti & 1), y = city.y + (ti >> 1);
-          for (const a of s.armies.slice(0, 100)) {
+          for (const a of s.armies) {
             if (a.x !== x || a.y !== y || a.owner !== p) continue;
             const k = a.types.indexOf(EMPTY);
             if (k < 0) continue;
@@ -297,7 +298,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
   }
 
   // --- 2b. Cleanup of records with no living unit (68k CODE_080 FUN_00000098)
-  for (const a of s.armies.slice(0, 100)) {
+  for (const a of s.armies) {
     if (a.owner !== p || a.types[0] === EMPTY) continue;
     let live = 0;
     for (let k = 0; k < 4; k++) if (a.types[k] !== EMPTY && a.strength[k]! > 0) live++;
@@ -307,12 +308,12 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
   // defending group), on-map records only, counted per unit. A tag one unit carries is cleared.
   {
     const count = new Array<number>(256).fill(0);
-    for (const a of s.armies.slice(0, 100)) {
+    for (const a of s.armies) {
       if (a.owner !== p || a.types[0] === EMPTY || a.x < 0) continue;
       if (a.group < 2 || a.group > 254) continue;
       for (let k = 0; k < 4; k++) if (a.types[k] !== EMPTY) count[a.group]!++;
     }
-    for (const a of s.armies.slice(0, 100)) {
+    for (const a of s.armies) {
       if (a.owner !== p || a.types[0] === EMPTY || a.x < 0) continue;
       if (a.group >= 2 && a.group <= 254 && count[a.group] === 1) a.group = 0;
     }
@@ -320,7 +321,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
 
   // --- 3. Moves reset (PPC FUN_10064f24, 68k CODE_080 FUN_000029ba): carry = min(left, 2);
   // base + carry, or 20 + carry when embarked; cap 99. The computer's new records are included.
-  const limit = human ? preProduction : Math.min(s.armies.length, 100);
+  const limit = human ? preProduction : s.armies.length;
   for (let i = 0; i < limit; i++) {
     const a = s.armies[i]!;
     if (a.owner !== p || a.types[0] === EMPTY) continue;
@@ -350,7 +351,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
 
   // --- 3d. PPC FUN_100558f8: status word 0x0240 cleared (+0x2C bit 0x02, +0x2D bit 0x40); the
   // Next Group reference goes back to the capital
-  for (const [i, a] of s.armies.slice(0, 100).entries()) {
+  for (const [i, a] of s.armies.entries()) {
     if (a.owner !== p || a.types[0] === EMPTY) continue;
     a.status &= ~0x02;
     a.fortify &= ~0x40;

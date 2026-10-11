@@ -238,7 +238,7 @@ export class CityWindow implements Win {
     // the transit records: out of this city (origin, at most 2) and into it (destination,
     // at most 4 per row; 'f' next turn, 'e' the turn after)
     const outT: number[] = [], inT: number[][] = [[], []];
-    for (const a of s.armies.slice(0, 100)) {
+    for (const a of s.armies) {
       if (a.owner !== player) continue;
       if (a.x !== -1 && a.x !== -2) continue;
       const tr = a.transit;

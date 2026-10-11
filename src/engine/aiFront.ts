@@ -6,6 +6,7 @@
 import type { World } from '../data/world';
 import { MAP_H, MAP_W } from '../data/scenario';
 import type { GameState } from './state';
+import { MAX_ARMIES } from './state';
 import type { GameEvent } from './commands';
 import { dice } from './rng';
 import { terrainAt } from './terrain';
@@ -510,7 +511,7 @@ function frontValidateStacks(s: GameState, p: number, f: number): void {
   for (let k = 3; k >= 0; k--) {
     const u = fr.stacks[k]!;
     if (u === -1) continue;
-    if (u >= Math.min(s.armies.length, 100) || !aiRecMine(s, p, u) || s.aiOrders[u]!.front !== f + 1) fr.stacks[k] = -1;
+    if (u >= s.armies.length || !aiRecMine(s, p, u) || s.aiOrders[u]!.front !== f + 1) fr.stacks[k] = -1;
   }
 }
 
@@ -634,7 +635,7 @@ function fieldAttack(s: GameState, w: World, p: number, st: number[], targetPlay
       if (!(tf & 0x10) || (tf & 0x0f) !== targetPlayer) continue;
       // FUN_1001f0ac: every unit on the tile, whoever's
       let units = 0, str = 0, heroes = 0;
-      for (let i = 0; i < Math.min(s.armies.length, 100); i++) {
+      for (let i = 0; i < Math.min(s.armies.length, MAX_ARMIES); i++) {
         const a = s.armies[i]!;
         if (a.x !== px || a.y !== py || a.types[0] === 0xff) continue;
         for (let k = 0; k < 4; k++) if (a.types[k] !== 0xff) { units++; str += a.strength[k]!; if (a.types[k] === 0x1c) heroes++; }

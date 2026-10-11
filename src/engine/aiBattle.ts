@@ -5,6 +5,7 @@
 import type { World } from '../data/world';
 import { MAP_H, MAP_W, T } from '../data/scenario';
 import type { GameState } from './state';
+import { MAX_ARMIES } from './state';
 import { EMPTY, NEUTRAL, cityAt } from './armies';
 import { battleRounds, battleValues, terrainClass, type Battle, type BattleUnit, BATTLE_ATT_MAX, BATTLE_DEF_MAX } from './battle';
 import { ARMY_EMBARKED_BIT, PMODE_GROUND, buildFlagGrid, pathBuildStack, unitNaval } from './move';
@@ -38,7 +39,7 @@ export function aiBattleGather(s: GameState, w: World, p: number, recs: number[]
   };
   for (const r of recs) if (s.armies[r]) addUnits(s, w, b.att, BATTLE_ATT_MAX, r);
   let defOwner = -1;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = n - 1; i >= 0; i--) {
     const a = s.armies[i]!;
     if (a.owner === p || a.types[0] === EMPTY) continue;

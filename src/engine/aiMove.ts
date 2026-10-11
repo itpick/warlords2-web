@@ -8,6 +8,7 @@
 import type { World } from '../data/world';
 import { MAP_W, MAP_H } from '../data/scenario';
 import type { GameState, Point } from './state';
+import { MAX_ARMIES } from './state';
 import type { GameEvent } from './commands';
 import { cityAt } from './armies';
 import { pathBuildStack, moversMinMP, wavefrontPath, executeAIPathSteps } from './move';
@@ -57,7 +58,7 @@ export function aiAtWar(s: GameState, me: number, p: number): boolean {
 
 /** main.c AITagStack: the side's records carrying the tag lose it; the stack's records get it. */
 function tagStack(s: GameState, p: number, recs: number[]): void {
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = 0; i < n; i++) {
     const a = s.armies[i]!;
     if (a.owner === p && a.group === AI_GROUP_TAG) a.group = 0;
@@ -70,7 +71,7 @@ function tagStack(s: GameState, p: number, recs: number[]): void {
 function untagStack(s: GameState, p: number, recs: number[]): void {
   recs.length = 0;
   let hero = -1;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = 0; i < n; i++) {
     const a = s.armies[i]!;
     if (a.owner !== p || a.group !== AI_GROUP_TAG) continue;

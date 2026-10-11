@@ -7,6 +7,7 @@ import type { World } from '../data/world';
 import { HERO, S } from '../data/units';
 import { MAP_W, T, scnMaxBonus, scnTutorial } from '../data/scenario';
 import type { GameState, Point } from './state';
+import { MAX_ARMIES } from './state';
 import type { MedalAward } from './commands';
 import { EMPTY, NEUTRAL, cityAt, clearBlessed, recalcArmyStrength, removeArmy } from './armies';
 import { addHistoryLine } from './history';
@@ -83,7 +84,7 @@ export function gatherBattle(s: GameState, w: World, lead: number, to: Point): B
     attacker: me, at: { x: to.x, y: to.y }, city, anchor, terr: tc.terr, cls: tc.cls,
     tileOwner: s.tileFlags[to.y * MAP_W + to.x]! & 0x0f, firstDef: -1, defOwner: NEUTRAL, att: [], def: [], kills: [],
   };
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   const inZone = (x: number, y: number) => (x === to.x && y === to.y) ||
     (city >= 0 && x >= anchor.x && x <= anchor.x + 1 && y >= anchor.y && y <= anchor.y + 1);
   addRecordUnits(s, w, b.att, BATTLE_ATT_MAX, lead);

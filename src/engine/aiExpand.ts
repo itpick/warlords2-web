@@ -3,6 +3,7 @@
 // FUN_10018800 / FUN_10018b14 / FUN_1001a470 / FUN_1001aa9c).
 import type { World } from '../data/world';
 import type { Army, GameState } from './state';
+import { MAX_ARMIES } from './state';
 import type { GameEvent } from './commands';
 import { dice } from './rng';
 import {
@@ -71,7 +72,7 @@ function placeUnits(s: GameState, w: World, p: number, ci: number, placed: { arm
     const x = c.x + (k & 1), y = c.y + (k >> 1);
     if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue;
     const o = y * MAP_W + x;
-    const occupied = s.armies.slice(0, 100).some(a => a.x === x && a.y === y && a.types[0] !== EMPTY);
+    const occupied = s.armies.some(a => a.x === x && a.y === y && a.types[0] !== EMPTY);
     s.tileFlags[o] = occupied ? s.tileFlags[o]! | 0x10 : s.tileFlags[o]! & ~0x10;
   }
 }
@@ -220,7 +221,7 @@ function poolUnits(s: GameState, w: World, p: number, ci: number, R: number, kee
   const c = s.cities[ci]!;
   const cand: { rec: number; slot: number }[] = [];
   let skip = R;
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0 && cand.length < 8; i--) {
+  for (let i = s.armies.length - 1; i >= 0 && cand.length < 8; i--) {
     if (!aiRecMine(s, p, i)) continue;
     const a = s.armies[i]!;
     if (a.x !== c.x || a.y !== c.y) continue;
@@ -330,7 +331,7 @@ function expandPass(s: GameState, w: World, p: number, pass: number, ordered: nu
 export function aiStepExpand(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   const ordered = Array<number>(AI_CITIES).fill(0);
   const cc = Math.min(s.cityCount, AI_CITIES);
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0; i--) {
     if (!aiRecMine(s, p, i)) continue;
     const o = s.aiOrders[i]!;
     if (o.type === 1 && o.target < cc) ordered[o.target] = (ordered[o.target]! + s.armies[i]!.types.filter(t => t !== 0xff).length) & 0xff;

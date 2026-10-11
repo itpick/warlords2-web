@@ -6,6 +6,7 @@
 // AIOrdOnRemove keep their indices in step with RemoveArmy).
 import type { World } from '../data/world';
 import type { Army, GameState } from './state';
+import { MAX_ARMIES } from './state';
 import { EMPTY, newArmy, recalcArmyStrength, removeArmy } from './armies';
 import { ITEM_ST_CARRIED } from './heroes';
 import { clearAIOrder, syncAIOrders } from './ai';
@@ -114,7 +115,7 @@ export function aiRegroup(s: GameState, w: World, p: number, units: AIUnitSnap[]
     let rec: number;
     if (nextInv < slotsOf.length) rec = slotsOf[nextInv++]!;
     else {
-      if (s.armies.length >= 100) { ok = false; break; }
+      if (s.armies.length >= MAX_ARMIES) { ok = false; break; }
       s.armies.push(newArmy());
       rec = s.armies.length - 1;
       syncAIOrders(s);
@@ -167,7 +168,7 @@ export function aiSplitSlots(s: GameState, w: World, p: number, rec: number, slo
     (slots.includes(k) ? sel : rest).push(aiSnapUnit(s, rec, k));
   }
   if (sel.length === 0 || rest.length === 0) return -1;
-  if (s.armies.length >= 100) return -1;
+  if (s.armies.length >= MAX_ARMIES) return -1;
   questTrackBegin(s);
   s.armies.push(newArmy());
   const nr = s.armies.length - 1;

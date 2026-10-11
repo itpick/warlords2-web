@@ -13,6 +13,7 @@ import { NAVY, S, SCOUTS } from '../data/units';
 import type { Level, SetupState } from './setup';
 import type { Applied, GameEvent } from './commands';
 import type { City, GameItem, GameState, Player } from './state';
+import { MAX_ARMIES } from './state';
 import { dice } from './rng';
 import { EMPTY, NEUTRAL, newArmy, recalcArmyStrength } from './armies';
 import { FOG_BYTES_PER_PLAYER, fogAllKnown, fogUpdatePlayer } from './fog';
@@ -557,7 +558,7 @@ function bestCitySlotTypeW(slots: ScnSlot[], set: number): number {
  *  A side's units start with 0 current moves (FUN_1002cae8); neutral ones with their moves,
  *  fortified (+0x2D = 3). */
 function spawnCityUnits(s: GameState, w: World, ci: number, owner: number, type: number, count: number): void {
-  if (s.armies.length >= 100) return;
+  if (s.armies.length >= MAX_ARMIES) return;
   const c = s.cities[ci]!, a = newArmy();
   count = Math.max(1, Math.min(4, count));
   a.x = c.x; a.y = c.y;
@@ -589,7 +590,7 @@ function spawnCityUnits(s: GameState, w: World, ci: number, owner: number, type:
 function startingArmies(s: GameState, w: World, scnSlots: ScnSlot[][]): void {
   const kWeightSet = [1, 6, 2, 3];
   const ns = s.options.neutral;                                  // gs+0x11A
-  for (let ci = Math.min(s.cityCount, 139) - 1; ci >= 0 && s.armies.length < 100; ci--) {
+  for (let ci = Math.min(s.cityCount, 139) - 1; ci >= 0 && s.armies.length < MAX_ARMIES; ci--) {
     const c = s.cities[ci]!;
     if (c.sType !== 0) continue;
     if (s.armies.some(a => a.x === c.x && a.y === c.y)) continue;

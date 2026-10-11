@@ -6,6 +6,7 @@ import { MAP_W } from '../data/scenario';
 import { HERO, S } from '../data/units';
 import type { GameEvent, Line, MedalAward } from './commands';
 import type { GameState, Point } from './state';
+import { MAX_ARMIES } from './state';
 import { EMPTY, NEUTRAL, cityAt, removeArmy } from './armies';
 import { handle } from './registry';
 import { dice } from './rng';
@@ -20,7 +21,7 @@ import { aiQuestAfterBattle } from './aiHeroes';
 
 /** The owner of the army standing on the tile, else the city's, else 15 (no one). */
 function tileOwner(s: GameState, to: Point): number {
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = 0; i < n; i++) {
     const a = s.armies[i]!;
     if (a.x === to.x && a.y === to.y && a.types[0] !== EMPTY) return a.owner;
@@ -35,7 +36,7 @@ const cityIndexAt = (s: GameState, to: Point): number => cityAt(s, to.x, to.y);
 
 /** A record with a unit stands on the tile. */
 function armyOn(s: GameState, to: Point): boolean {
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = 0; i < n; i++) {
     const a = s.armies[i]!;
     if (a.x === to.x && a.y === to.y && a.types[0] !== EMPTY) return true;
@@ -108,7 +109,7 @@ function capture(s: GameState, w: World, ci: number, capturer: number): number {
   // carries its destination there (main.c: stage 'e' / 'f' with this destination, the computer's
   // order type 1)
   if (prev >= 0 && prev < 8)
-    for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+    for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0; i--) {
       const a = s.armies[i]!;
       if (a.owner !== prev || a.x !== -1 || !a.transit || a.transit.dst !== ci) continue;
       if ((s.aiOrders[i]?.type ?? 0) !== 1) continue;

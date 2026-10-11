@@ -55,6 +55,7 @@ import type { GameEvent } from './commands';
 import { fogBit } from './fog';
 import { dice } from './rng';
 import type { AIBlock, AIFront, AIOrder, GameState } from './state';
+import { MAX_ARMIES } from './state';
 import { aiDist } from './move';
 import { terrainAt } from './terrain';
 import { MAP_H, MAP_W } from '../data/scenario';
@@ -187,9 +188,9 @@ export function initAIBlock(s: GameState, p: number): void {
 }
 
 /** main.c AIOrdSync: records that did not exist last time get a cleared order.
- *  Capped at 100 (the record table; 80c0b12 is rejected). Does not shrink. */
+ *  Grows with the table (MAX_ARMIES, commit 80c0b12). Does not shrink. */
 export function syncAIOrders(s: GameState): void {
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   while (s.aiOrders.length < n) s.aiOrders.push(clearAIOrder());
 }
 
@@ -791,11 +792,11 @@ export function aiRecMaxMoves(a: { types: number[]; baseMove: number[] }): numbe
  *  past 8 is skipped, and the scan continues. minMoves 0 does not test
  *  moves; otherwise the record's minimum base-move byte must be at least
  *  that. A lead slot of 0xFF, an x below 0, or another owner is not ours.
- *  The scan stops at 100 records (80c0b12 is rejected). A missing order
+ *  The scan walks the table (MAX_ARMIES records, commit 80c0b12). A missing order
  *  word is not front 0 / type 0. Writes nothing. No dice. Not called from
  *  aiTurn. */
 export function aiStackAt(s: GameState, p: number, x: number, y: number, front: number, type: number, minMoves: number): { recs: number[]; units: number } {
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   const recs: number[] = [];
   let units = 0;
   for (let i = n - 1; i >= 0 && recs.length < 8; i--) {
@@ -816,10 +817,10 @@ export function aiStackAt(s: GameState, p: number, x: number, y: number, front: 
 /** main.c AIStackAtAny (FUN_1001ed3c). The same gather as AIStackAt with no
  *  order test. minMP 0 does not read MP; otherwise the record's mp low byte
  *  must be at least that. A record that would pass eight units is skipped.
- *  The scan stops at 100 records. Writes nothing. No dice. Not called from
+ *  The scan walks the table (MAX_ARMIES records). Writes nothing. No dice. Not called from
  *  aiTurn. */
 export function aiStackAtAny(s: GameState, p: number, x: number, y: number, minMP: number): { recs: number[]; units: number } {
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   const recs: number[] = [];
   let units = 0;
   for (let i = n - 1; i >= 0 && recs.length < 8; i--) {
@@ -881,12 +882,12 @@ export function aiStepHeroCities(s: GameState, w: World, p: number): void {
  *  that this side does not already hold. A counted record is owner p with
  *  a lead slot other than 0xFF, even when x < 0 (not AIRecMine). The group
  *  byte is the order's low 8 bits; a missing order is 0. Group 0 and 255
- *  are never issued. The scan stops at 100 records. If 1..254 are all
+ *  are never issued. The scan walks the table (MAX_ARMIES records). If 1..254 are all
  *  taken the result is 0 (unreachable at this cap). Writes nothing. No
  *  dice. Not called from aiTurn. */
 export function aiNewGroup(s: GameState, p: number): number {
   const used = new Uint8Array(256);
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = n - 1; i >= 0; i--) {
     const a = s.armies[i];
     if (!a || a.owner !== p || (a.types[0] ?? 0xff) === 0xff) continue;
@@ -1070,7 +1071,7 @@ export function aiDisbandRecord(s: GameState, w: World, rec: number): void {
  *  hero's items were already dropped, so this does not drop them again.
  *  No dice. Not called from aiTurn. Not AIMoveStack. */
 export function aiCompactEmpty(s: GameState, w: World, p: number): void {
-  for (let i = s.armies.length - 1; i >= 0; i--) {
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0; i--) {
     const a = s.armies[i]!;
     if (a.owner !== p) continue;
     if ((a.types[0] ?? 0xff) === 0xff) removeArmy(s, w, i);
@@ -1313,7 +1314,7 @@ export function aiGarrisonList(
   const list: { rec: number; slot: number }[] = [];
   let ordered = 0, heroes = 0, flyers = 0, spec = 0, heroRec = -1;
   let disbanded = false;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = n - 1; i >= 0; i--) {
     const a = s.armies[i];
     if (!a) continue;
@@ -1356,7 +1357,7 @@ export function aiGarrisonList(
  *  whose lead slot is not 0xFF and whose x, y are this tile. A lead of
  *  0xFF does not count, and index 100 does not count. Writes nothing. */
 export function aiTileHasUnits(s: GameState, x: number, y: number): boolean {
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = 0; i < n; i++) {
     const a = s.armies[i];
     if (!a) continue;
@@ -1582,7 +1583,7 @@ export function aiGarrisonHeroes(s: GameState, p: number, ci: number): number[] 
   if (!city || !b) return [];
   const cx = city.x, cy = city.y;
   const out: number[] = [];
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = n - 1; i >= 0 && out.length < 8; i--) {
     const a = s.armies[i];
     if (!a || a.owner !== p) continue;
@@ -1638,7 +1639,7 @@ export function aiExploredNear(s: GameState, p: number, x: number, y: number): b
  *  Writes nothing. No dice. Not called from aiTurn. Not a move. */
 export function aiNearestEnemy(s: GameState, p: number, x: number, y: number): number {
   let best = 1000;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = n - 1; i >= 0; i--) {
     const a = s.armies[i];
     if (!a || a.owner === 0x0f || a.owner === p) continue;
@@ -1751,7 +1752,7 @@ export function aiTempleRank(s: GameState, si: number): number {
 export function aiRuinValid(s: GameState, w: World, me: number, si: number, heroRec: number): boolean {
   if (me < 0 || me > 7) return false;
   const site = si >= 0 && si < s.cities.length ? s.cities[si] : undefined;
-  const hero = heroRec >= 0 && heroRec < s.armies.length ? s.armies[heroRec] : undefined;
+  const hero = heroRec >= 0 && heroRec < MAX_ARMIES ? s.armies[heroRec] : undefined;
   if (!site || !hero) return false;
   const turn = s.turn < 2 ? 1 : s.turn;
   let range = turn * 2 + 10;
@@ -1777,11 +1778,11 @@ export function aiRuinValid(s: GameState, w: World, me: number, si: number, hero
  *  stay. The target passed to aiRuinValid is bits 0-6. Writes no
  *  other field. No dice. Not called from aiTurn. Not a move. */
 export function aiDropInvalidRuin(s: GameState, w: World, me: number, heroRec: number): void {
-  const hero = heroRec >= 0 && heroRec < s.armies.length ? s.armies[heroRec] : undefined;
+  const hero = heroRec >= 0 && heroRec < MAX_ARMIES ? s.armies[heroRec] : undefined;
   const ho = hero ? s.aiOrders[heroRec] : undefined;
   if (!hero || !ho || ho.type !== 3) return;
   if (aiRuinValid(s, w, me, ho.target & 0x7f, heroRec)) return;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = n - 1; i >= 0; i--) {
     const a = s.armies[i];
     const o = s.aiOrders[i];
@@ -1833,7 +1834,7 @@ export function aiHeroPickItem(
   s: GameState, w: World, me: number, recs: number[], idx: number,
 ): { item: number; dist: number | null } {
   const heroRec = idx >= 0 && idx < 6 ? recs[idx] : undefined;
-  const hero = heroRec !== undefined && heroRec >= 0 && heroRec < s.armies.length ? s.armies[heroRec] : undefined;
+  const hero = heroRec !== undefined && heroRec >= 0 && heroRec < MAX_ARMIES ? s.armies[heroRec] : undefined;
   if (heroRec === undefined || heroRec < 0 || !hero) return { item: -1, dist: null };
   const n = Math.min(s.items.length, 22);
   let carried = 0;

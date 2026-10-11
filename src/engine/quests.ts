@@ -127,7 +127,7 @@ function cityAtAny(s: GameState, x: number, y: number): number {
   }
   return -1;
 }
-const heroSlot = (s: GameState, r: number): number => (r >= 0 && r < Math.min(s.armies.length, 100) ? s.armies[r]!.types.indexOf(HERO) : -1);
+const heroSlot = (s: GameState, r: number): number => (r >= 0 && r < s.armies.length ? s.armies[r]!.types.indexOf(HERO) : -1);
 /** The quest hero's record while it holds p's hero, else -1 (the hero is dead). */
 function questHeroRec(s: GameState, p: number): number {
   const r = questRec(s, p).hero;
@@ -330,7 +330,7 @@ export function questGenerateAI(s: GameState, w: World, me: number, heroRec: num
         if (!found || att >= 200) continue;
         const n = dice(s, 1, 12, 10);
         let live = 0;
-        for (let r = Math.min(s.armies.length, 100) - 1; r >= 0; r--) {
+        for (let r = s.armies.length - 1; r >= 0; r--) {
           const a = s.armies[r]!;
           if (a.owner !== p || a.x < 0 || a.y < 0) continue;
           for (const u of a.types) if (u !== 0xff) live++;

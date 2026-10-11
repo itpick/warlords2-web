@@ -6,6 +6,7 @@
 import type { World } from '../data/world';
 import { MAP_H, MAP_W, T } from '../data/scenario';
 import type { GameState } from './state';
+import { MAX_ARMIES } from './state';
 import type { GameEvent } from './commands';
 import { EMPTY, recalcArmyStrength, removeArmy } from './armies';
 import { dice } from './rng';
@@ -74,7 +75,7 @@ function siteGuardianFight(s: GameState, w: World, rec: number, si: number): boo
   const scn = w.scenario.scn;
   const gStr = g <= 9 ? ((scn[0x1006 + g * 2]! | (scn[0x1007 + g * 2]! << 8)) << 16) >> 16 : 0;
   let units = 0;
-  for (const o of s.armies.slice(0, 100)) if (o.x === a.x && o.y === a.y) units += o.types.filter(t => t !== EMPTY).length;
+  for (const o of s.armies) if (o.x === a.x && o.y === a.y) units += o.types.filter(t => t !== EMPTY).length;
   const v = (((3 * units + (heroStr + items - gStr) * 5 + 90) << 16) >> 16);
   if (!(v < dice(s, 1, 100, 0))) { c.site.guardian = 0; return true; }
   if (slot >= 0) {
@@ -254,7 +255,7 @@ export function aiSearchSite(s: GameState, w: World, p: number, heroRec: number,
   const o = s.aiOrders[heroRec]!;
   for (const k of aiStackAt(s, p, h.x, h.y, o.front, o.type, 0).recs) s.aiOrders[k]!.flags &= ~AIO_STUCK;
   if (s.options.hiddenMap && kind === SITE_ALLIES) {
-    for (let v = Math.min(s.armies.length, 100) - 1; v >= 0; v--) {
+    for (let v = s.armies.length - 1; v >= 0; v--) {
       if (!aiRecMine(s, p, v)) continue;
       const r = s.armies[v]!;
       if (s.aiOrders[v]!.type === 0 && r.x === sx && r.y === sy && recHasAllyType(w, r)) {
@@ -271,7 +272,7 @@ export function aiSearchSite(s: GameState, w: World, p: number, heroRec: number,
 function splitUnitsOff(s: GameState, rec: number, nLeave: number): void {
   const a = s.armies[rec]!;
   const have = a.types.filter(t => t !== EMPTY).length;
-  if (s.armies.length >= 100 || nLeave <= 0 || nLeave >= have) return;
+  if (s.armies.length >= MAX_ARMIES || nLeave <= 0 || nLeave >= have) return;
   const b = { ...structuredClone(a), types: [EMPTY, EMPTY, EMPTY, EMPTY], baseMove: [0, 0, 0, 0], strength: [0, 0, 0, 0],
     upkeep: [0, 0, 0, 0], xp: [0, 0, 0, 0], medals: [0, 0, 0, 0], items: [0, 0, 0, 0], dest: { x: -1, y: -1 }, name: '' };
   let put = 0;
@@ -320,7 +321,7 @@ export function aiTempleBless(s: GameState, p: number, rec: number): number {
   if (bit === 0) return 0;
   let blessed = 0;
   const x = a.x, y = a.y;
-  for (let i = 0; i < Math.min(s.armies.length, 100); i++) {
+  for (let i = 0; i < Math.min(s.armies.length, MAX_ARMIES); i++) {
     const r = s.armies[i]!, o = s.aiOrders[i];
     if (r.owner !== p || r.x !== x || r.y !== y || r.types[0] === EMPTY || !o) continue;
     if (o.flags & bit) continue;
@@ -476,7 +477,7 @@ export function roamRuin(s: GameState, w: World, p: number, rec: number, ex: num
     if (aiRecHasHero(b2)) aiSearchSite(s, w, p, rec, si, ev);
     else aiTempleBless(s, p, rec);                       // TryTempleBlessing
     if (kind === SITE_ALLIES)
-      for (let v = Math.min(s.armies.length, 100) - 1; v >= 0; v--) {
+      for (let v = s.armies.length - 1; v >= 0; v--) {
         if (!aiRecMine(s, p, v)) continue;
         const r2 = s.armies[v]!;
         if (s.aiOrders[v]!.type === 0 && r2.x === ex && r2.y === ey && recHasAllyType(w, r2)) s.aiOrders[v]!.flags |= AIO_RELEASED;
@@ -554,7 +555,7 @@ export function aiStepRelease(s: GameState, w: World, p: number, ev: GameEvent[]
     if (realCity(s, w, ci) && aiCityOwner(s, ci) === p && b.role[ci] === 7) staging = true;
   b.releasedLand = 0; b.releasedOther = 0;
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+    for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0; i--) {
       if (i >= s.armies.length || !aiRecMine(s, p, i) || !(s.aiOrders[i]!.flags & AIO_RELEASED)) continue;
       const a = s.armies[i]!;
       const hero = aiRecHasHero(a);
@@ -594,7 +595,7 @@ export function aiExpedition(s: GameState, w: World, p: number, recs: number[], 
   for (let si = Math.min(s.cities.length, AI_CITIES) - 1; si >= 0; si--) {
     if (!isSite(s, si)) continue;
     let other = false;
-    for (let j = Math.min(s.armies.length, 100) - 1; j >= 0; j--)
+    for (let j = s.armies.length - 1; j >= 0; j--)
       if (j !== hero && aiRecMine(s, p, j) && aiRecHasHero(s.armies[j]!) && s.aiOrders[j]!.type === 3 && s.aiOrders[j]!.target === si) other = true;
     const c = s.cities[si]!;
     if (other || !aiExploredNear(s, p, c.x, c.y)) continue;
@@ -633,7 +634,7 @@ export function aiExpedition(s: GameState, w: World, p: number, recs: number[], 
 /** main.c AIStepExpeditions (PPC FUN_10014214, step 3): every hero record still marked for an
  *  expedition sets off again while it keeps going. */
 export function aiStepExpeditions(s: GameState, w: World, p: number, ev: GameEvent[]): void {
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0; i--) {
     if (i >= s.armies.length || !aiRecMine(s, p, i) || !(s.aiOrders[i]!.flags & AIO_EXPED)) continue;
     s.aiOrders[i]!.flags &= ~AIO_EXPED;
     if (!aiRecHasHero(s.armies[i]!)) continue;

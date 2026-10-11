@@ -4,6 +4,7 @@
 // FUN_100143b8 / FUN_100145c8 / FUN_1001497c / FUN_10014bcc).
 import type { World } from '../data/world';
 import type { GameState } from './state';
+import { MAX_ARMIES } from './state';
 import type { GameEvent } from './commands';
 import { cityAt } from './armies';
 import { aiDist } from './move';
@@ -26,7 +27,7 @@ import { AIO_CONTINUE, AIO_DONE, AIO_RELEASED, AIO_STUCK, aiFreeRoam } from './a
 function nextOrdered(s: GameState, p: number): number {
   const ref = s.players[p]!.nextRef;
   let best = -1, bestD = 10000;
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0; i--) {
     if (!aiRecMine(s, p, i)) continue;
     if (s.aiOrders[i]!.flags & (AIO_STUCK | AIO_DONE)) continue;
     const a = s.armies[i]!;
@@ -45,7 +46,7 @@ function stackGroup(s: GameState, p: number, u: number): number[] {
   const g = s.aiOrders[u]!.group;
   const out: number[] = [];
   let haveU = false;
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0; i--) {
     if (!aiRecMine(s, p, i)) continue;
     const b = s.armies[i]!;
     if (b.x !== a.x || b.y !== a.y) continue;
@@ -114,7 +115,7 @@ function continueCapture(s: GameState, w: World, p: number, st: number[], ev: Ga
 export function aiStepExecute(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   const b = s.ai[p]!;
   const cc = Math.min(s.cityCount, AI_CITIES);
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0; i--) {
     if (!aiRecMine(s, p, i)) continue;
     const o = s.aiOrders[i]!;
     o.flags &= ~AIO_DONE;
@@ -223,8 +224,8 @@ function redispatch(s: GameState, w: World, p: number, u: number, ev: GameEvent[
  *  re-dispatched. Late: a record with at least its base moves + 2 MP left loses its orders and is
  *  re-dispatched. */
 export function aiStepRedispatch(s: GameState, w: World, p: number, late: boolean, ev: GameEvent[]): void {
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
-    if (i >= Math.min(s.armies.length, 100)) continue;
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0; i--) {
+    if (i >= s.armies.length) continue;
     if (!aiRecMine(s, p, i)) continue;
     const a = s.armies[i]!;
     if (terrainAt(s, w, a.x, a.y) === 10) continue;
@@ -233,7 +234,7 @@ export function aiStepRedispatch(s: GameState, w: World, p: number, late: boolea
       if (aiRecMaxMoves(a) > (a.mp & 0xff)) continue;          // has moved
       if (o.type === 1 && !realCity(s, w, o.target)) {
         const tgt = o.target;
-        for (let j = Math.min(s.armies.length, 100) - 1; j >= 0; j--) {
+        for (let j = s.armies.length - 1; j >= 0; j--) {
           const b2 = s.armies[j]!;
           const oj = s.aiOrders[j]!;
           if (aiRecMine(s, p, j) && b2.x === a.x && b2.y === a.y && oj.type === 1 && oj.target === tgt) { oj.type = 0; oj.front = 0; }

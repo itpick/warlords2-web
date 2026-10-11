@@ -3,6 +3,7 @@
 import type { World } from '../data/world';
 import { HERO } from '../data/units';
 import type { Army, GameState } from './state';
+import { MAX_ARMIES } from './state';
 import { EMPTY } from './armies';
 
 export const MAX_STACK = 8;          // main.c MAX_STACK
@@ -21,7 +22,7 @@ function fightOrderOf(s: GameState, p: number, t: number): number {
  *  order and sorted stably, so a tie goes to the higher record. -1 when p has no record there. */
 export function stackLeadAt(s: GameState, w: World, x: number, y: number, p: number): number {
   void w;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   let best = -1, bestKey = -1;
   for (let i = n - 1; i >= 0; i--) {
     const a = s.armies[i]!;
@@ -44,7 +45,7 @@ function stillDefending(a: Army): boolean {
 function newGroupTag(s: GameState): number {
   const used = new Uint8Array(256);
   const cur = s.current;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = 0; i < n; i++) {
     const a = s.armies[i]!;
     if (a.types[0] === EMPTY || a.owner !== cur || a.x < 0) continue;
@@ -112,7 +113,7 @@ export function buildStack(s: GameState, w: World, lead: number): StackSlot[] {
   const L = s.armies[lead];
   if (!L || lead < 0) return [];
   const slots: StackSlot[] = [{ army: lead, group: 0, selected: true }];
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let ai = 0; ai < n && slots.length < MAX_STACK; ai++) {
     if (ai === lead) continue;
     const a = s.armies[ai]!;
@@ -181,7 +182,7 @@ export function nextGroupLead(s: GameState, w: World, p: number): number {
 function nextGroupPick(s: GameState, w: World, p: number): { idx: number; fromVisited: boolean } {
   void w;
   const ref = s.players[p]!.nextRef;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   let bestNew = -1, bestOld = -1, bestNewDist = 10000, bestOldDist = 10000;
   for (let i = n - 1; i >= 0; i--) {
     const a = s.armies[i]!;
@@ -204,7 +205,7 @@ function nextGroupPick(s: GameState, w: World, p: number): { idx: number; fromVi
 export function selectNextGroup(s: GameState, w: World, p: number): number[] {
   const { idx, fromVisited } = nextGroupPick(s, w, p);
   if (idx < 0) return [];
-  if (fromVisited) for (const a of s.armies.slice(0, 100)) if (a.owner === p) a.visited = false;
+  if (fromVisited) for (const a of s.armies) if (a.owner === p) a.visited = false;
   const pick = s.armies[idx]!;
   s.players[p]!.nextRef = { x: pick.x, y: pick.y };
   return selectGroupOf(s, w, p, idx);
@@ -215,7 +216,7 @@ export function selectNextGroup(s: GameState, w: World, p: number): number[] {
  *  (from the last record down, strictly higher). Returns the selected records, lead first. */
 export function selectGroupOf(s: GameState, w: World, p: number, idx: number): number[] {
   const pick = s.armies[idx]!;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   let lead = idx, best = -1;
   for (let i = n - 1; i >= 0; i--) {
     const a = s.armies[i]!;
@@ -234,7 +235,7 @@ export function selectGroupOf(s: GameState, w: World, p: number, idx: number): n
  *  whose skip bit 0x40 (Leave Group) is clear; visited or not, MP play no part. The control
  *  window's Next and Leave Group buttons are dim without one (FUN_1003d734). Pure. */
 export function movableArmyRemains(s: GameState, p: number): boolean {
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = 0; i < n; i++) {
     const a = s.armies[i]!;
     if (a.owner !== p || a.x < 0 || a.types[0] === EMPTY) continue;

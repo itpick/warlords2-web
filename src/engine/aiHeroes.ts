@@ -5,6 +5,7 @@ import type { World } from '../data/world';
 import { MAP_H, MAP_W, T } from '../data/scenario';
 import { HERO } from '../data/units';
 import type { GameState } from './state';
+import { MAX_ARMIES } from './state';
 import type { GameEvent } from './commands';
 import { dice } from './rng';
 import { terrainAt } from './terrain';
@@ -38,7 +39,7 @@ function heroList(s: GameState, w: World, p: number): HeroInfo {
   };
   b.heroCount = 0;
   let n = 0;
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0 && n < 6; i--) {
+  for (let i = s.armies.length - 1; i >= 0 && n < 6; i--) {
     if (!aiRecMine(s, p, i) || !aiRecHasHero(s.armies[i]!)) continue;
     const a = s.armies[i]!;
     h.rec[n] = i;
@@ -264,7 +265,7 @@ function tracked(s: GameState, p: number): number {
   const a = heroTrack.army;
   if (!a) return -1;
   const r = s.armies.indexOf(a);
-  if (r < 0 || r >= 100 || !aiRecMine(s, p, r) || !aiRecHasHero(a)) return -1;
+  if (r < 0 || r >= MAX_ARMIES || !aiRecMine(s, p, r) || !aiRecHasHero(a)) return -1;
   return r;
 }
 
@@ -282,7 +283,7 @@ export function aiStepHeroes(s: GameState, w: World, p: number, ev: GameEvent[])
   const h = heroList(s, w, p);
   for (let i = 5; i >= 0; i--) {
     let rec = h.rec[i]!;
-    if (rec < 0 || rec >= Math.min(s.armies.length, 100) || !aiRecMine(s, p, rec) || !aiRecHasHero(s.armies[rec]!)) continue;
+    if (rec < 0 || rec >= s.armies.length || !aiRecMine(s, p, rec) || !aiRecHasHero(s.armies[rec]!)) continue;
     heroTrack.army = s.armies[rec]!;
     heroSearchHere(s, w, p, rec, ev);
     rec = tracked(s, p);
@@ -348,7 +349,7 @@ function heroPlaceOnCity(s: GameState, ci: number): { x: number; y: number } {
   for (let t = 0; t < 4; t++) {
     const x = c.x + dx[t]!, y = c.y + dy[t]!;
     let units = 0;
-    for (const a of s.armies.slice(0, 100)) if (a.x === x && a.y === y) units += a.types.filter(u => u !== 0xff).length;
+    for (const a of s.armies) if (a.x === x && a.y === y) units += a.types.filter(u => u !== 0xff).length;
     if (units < 8) return { x, y };
   }
   let x = c.x, y = c.y;
@@ -371,7 +372,7 @@ export function aiHeroOffer(s: GameState, w: World, p: number): void {
   let cnt = 0, totalH = 0, myH = 0;
   for (let ci = 0; ci < cc; ci++) if (s.cities[ci]!.sType < 2 && s.cities[ci]!.owner === p) cnt++;
   const cap = cnt >= 40 ? 6 : 5;
-  for (let r = Math.min(s.armies.length, 100) - 1; r >= 0; r--)
+  for (let r = s.armies.length - 1; r >= 0; r--)
     for (const t of s.armies[r]!.types) if (t === HERO) { totalH++; if (s.armies[r]!.owner === p) myH++; }
   if (totalH >= 40 || myH >= cap) return;
   const cost = myH ? dice(s, 1, 600, 1000) : dice(s, 1, 400, 300);
@@ -401,7 +402,7 @@ export function aiHeroOffer(s: GameState, w: World, p: number): void {
   // places the hero (FUN_1004a350(city, 1)) and makes it (FUN_10033280)
   const { name, female } = pickHeroName(s, w, p);
   const at = heroPlaceOnCity(s, pick);
-  if (s.armies.length >= 100) return;
+  if (s.armies.length >= MAX_ARMIES) return;
   const army = createHero(s, w, p, name, female, at.x, at.y);
   s.armies[army]!.originOwner = p;
   s.players[p]!.gold -= cost;

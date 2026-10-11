@@ -7,6 +7,7 @@ import { EMPTY } from '../../engine/armies';
 import { fogBit } from '../../engine/fog';
 import { ARMY_EMBARKED_BIT, PMODE_FLYING, PMODE_GROUND, pathBuildStack } from '../../engine/move';
 import type { Point } from '../../engine/state';
+import { MAX_ARMIES } from '../../engine/state';
 import type { Mods } from '../events';
 import type { GameController } from './controller';
 
@@ -35,7 +36,7 @@ export function mapCursorType(ctl: GameController, tile: Point, mods: Mods): num
   if (cur < 0 || cur > 7 || !s.players[cur]!.human || ctl.remote) return Cur.None;
   if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) return Cur.None;
   const terr = terrainAt(s, w, tx, ty), isCity = terr === T.CITY;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   let armyBit = false, owner = 15;
   for (let i = 0; i < n; i++) {
     const a = s.armies[i]!;

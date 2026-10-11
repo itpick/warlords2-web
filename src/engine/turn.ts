@@ -4,6 +4,7 @@ import type { World } from '../data/world';
 import { terrainAt } from './terrain';
 import type { GameEvent } from './commands';
 import type { GameState } from './state';
+import { MAX_ARMIES } from './state';
 import { handle } from './registry';
 import { dice } from './rng';
 import { addHistoryLine, historySnapshot } from './history';
@@ -33,7 +34,7 @@ export function processNeutralCities(s: GameState, w: World): void {
     if (techFlag(w, s.current)) { str += 2; if (str > 9) str = 9; }   // the current player's flag
     const mv = citySlotStat(s, w, ci, t, 3);
     const up = slotUpkeep(s, w, ci, t);
-    if (s.armies.length < 100) {
+    if (s.armies.length < MAX_ARMIES) {
       const a = newArmy();
       a.x = c.x; a.y = c.y; a.owner = NEUTRAL; a.originOwner = NEUTRAL;
       a.sprite = w.units[t]?.id ?? t;
@@ -42,8 +43,8 @@ export function processNeutralCities(s: GameState, w: World): void {
       recalcArmyStrength(a);
       s.armies.push(a);
     } else {
-      // the 100-record table is full: a free slot of a neutral record on the anchor only
-      for (const a of s.armies.slice(0, 100)) {
+      // the record table is full: a free slot of a neutral record on the anchor only
+      for (const a of s.armies) {
         if (a.x !== c.x || a.y !== c.y || a.owner !== NEUTRAL) continue;
         const k = a.types.indexOf(EMPTY);
         if (k < 0) continue;
@@ -69,7 +70,7 @@ export function eliminateDeadPlayers(s: GameState, w: World, ev: GameEvent[]): v
     let has = false;
     for (let ci = 0; ci < cc && !has; ci++) if (s.cities[ci]!.sType < 2 && s.cities[ci]!.owner === p) has = true;
     if (has) continue;
-    for (let ri = Math.min(s.armies.length, 100) - 1; ri >= 0; ri--)
+    for (let ri = s.armies.length - 1; ri >= 0; ri--)
       if (s.armies[ri]!.owner === p) removeArmy(s, w, ri);
     pl.gold = 0;                                           // gs+0x186+p*0x14
     for (let q = 0; q < 8; q++) {                          // DIPLO_HOSTILE (1) proposed and effective

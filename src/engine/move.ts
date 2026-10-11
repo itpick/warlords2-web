@@ -11,6 +11,7 @@ import { MAP_W, MAP_H, T } from '../data/scenario';
 import { terrainAt, tileAt } from './terrain';
 import { HERO, S } from '../data/units';
 import type { GameState, PathCacheEntry, Point } from './state';
+import { MAX_ARMIES } from './state';
 import type { GameEvent } from './commands';
 import { EMPTY } from './armies';
 import { handle } from './registry';
@@ -57,7 +58,7 @@ export function armyHasFlightItem(s: GameState, i: number): boolean {
  *  every unit flies, or heroes with flyers only, or a hero carries a flight item; else ground
  *  with the hills/forest abilities OR'ed over the units. */
 export function pathBuildStack(s: GameState, w: World, movers: number[]): PathMode {
-  const ms = movers.filter((m, k) => m >= 0 && m < Math.min(s.armies.length, 100) && movers.indexOf(m) === k).slice(0, 8);
+  const ms = movers.filter((m, k) => m >= 0 && m < s.armies.length && movers.indexOf(m) === k).slice(0, 8);
   const m: PathMode = { mode: PMODE_GROUND, flags: 0, movers: ms, owner: -1 };
   if (ms.length === 0) return m;
   m.owner = s.armies[ms[0]!]!.owner;
@@ -479,7 +480,7 @@ export function previewPath(s: GameState, w: World, movers: number[], dst: Point
  *  there (-1 when none). */
 function unitsAt(s: GameState, m: PathMode, x: number, y: number): { units: number; foreign: number } {
   let units = 0, foreign = -1;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = 0; i < n; i++) {
     const a = s.armies[i]!;
     if (a.x !== x || a.y !== y || a.types[0] === EMPTY) continue;
@@ -520,7 +521,7 @@ function oneMPUseful(s: GameState, w: World, m: PathMode, mp: number, x: number,
     for (let iy = y - 1; iy <= y + 1; iy++) {
       if (ix < 0 || iy < 0 || ix >= 112 || iy >= 156) continue;
       if (terr(s, w, ix, iy) === T.CITY) return true;
-      const n = Math.min(s.armies.length, 100);
+      const n = Math.min(s.armies.length, MAX_ARMIES);
       for (let i = 0; i < n; i++) {
         const a = s.armies[i]!;
         if (a.types[0] === EMPTY || a.x !== ix || a.y !== iy) continue;
@@ -544,7 +545,7 @@ export function moveStackTo(s: GameState, w: World, m: PathMode, nx: number, ny:
     a.x = nx; a.y = ny;
     a.fortify &= 0x40;      // main.c +0x2D = 0; the turn's skip bit 0x40 (FUN_100562e0) survives a move
   }
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (const p of old) {
     if (!onMap(p)) continue;
     let i = 0;
@@ -741,7 +742,7 @@ export function isAdjacentAttackTarget(s: GameState, armyIdx: number, tx: number
   if (dx < -1 || dx > 1 || dy < -1 || dy > 1 || (dx === 0 && dy === 0)) return false;
   const co = cityOwnerAt(s, tx, ty);
   if (co !== -2 && co !== a.owner) return true;
-  const n = Math.min(s.armies.length, 100);
+  const n = Math.min(s.armies.length, MAX_ARMIES);
   for (let i = 0; i < n; i++) {
     const o = s.armies[i]!;
     if (o.types[0] === EMPTY || o.owner === a.owner) continue;
@@ -904,7 +905,7 @@ function moveAllRun(s: GameState, w: World, movers: number[], ev: GameEvent[]): 
 function moveAllPick(s: GameState, p: number): number {
   const ref = s.players[p]!.nextRef;
   let best = -1, bestD = 10000;
-  for (let i = Math.min(s.armies.length, 100) - 1; i >= 0; i--) {
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0; i--) {
     const a = s.armies[i]!;
     if (a.owner !== p || a.x < 0 || a.types[0] === EMPTY) continue;
     if (a.defending || (a.fortify & 0x40)) continue;

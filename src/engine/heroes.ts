@@ -6,6 +6,7 @@ import type { GameEvent } from './commands';
 import { S } from '../data/units';
 import { MAP_H, MAP_W } from '../data/scenario';
 import type { Army, GameState, HeroOffer } from './state';
+import { MAX_ARMIES } from './state';
 import { handle } from './registry';
 import { dice } from './rng';
 import { EMPTY, capitalOf, capitalXY, cityAt, clearBlessed, newArmy, recalcArmyStrength } from './armies';
@@ -65,7 +66,7 @@ export function createHero(s: GameState, w: World, p: number, name: string, fema
 /** main.c AIGiveInitialHero (the original's FUN_10033548 on a computer side's turn 1: the name
  *  pick FUN_1003302c, then FUN_10033280): a free hero at the side's capital with its Standard. */
 export function aiGiveInitialHero(s: GameState, w: World, p: number): void {
-  if (s.armies.length >= 100) return;
+  if (s.armies.length >= MAX_ARMIES) return;
   const { x, y } = capitalXY(s, p);
   if (x <= 0 && y <= 0) return;
   const { name, female } = pickHeroName(s, w, p);
@@ -87,7 +88,7 @@ export function heroOfferCheck(s: GameState, w: World, p: number, initial: boole
   if (s.dominance) return null;
   if (s.turn <= 1) initial = true;
   let total = 0, mine = 0;
-  for (const a of s.armies.slice(0, 100))
+  for (const a of s.armies)
     for (let k = 0; k < 4; k++)                              // every hero unit (FUN_10032a24)
       if (a.types[k] === HERO) { total++; if (a.owner === p) mine++; }
   const cc = Math.min(s.cityCount, 139);
@@ -129,7 +130,7 @@ export function heroAllyType(s: GameState, w: World): number {
  *  and the owner of the first record holding one (0x0F none). */
 function alliesTileUnits(s: GameState, x: number, y: number): { units: number; own: number } {
   let units = 0, own = 0x0f;
-  for (const a of s.armies.slice(0, 100)) {
+  for (const a of s.armies) {
     if (a.x !== x || a.y !== y) continue;
     const c = a.types.filter(t => t !== EMPTY).length;
     if (c > 0 && units === 0) own = a.owner;
@@ -154,7 +155,7 @@ import { aiHeroOffer } from './aiHeroes';
  *  tile, a tile with under 8 units that is the side's or empty, else a random walk of
  *  (Dice(1,3,-2), Dice(1,3,-2)) steps; after 10 failed tries THAT ally is lost and the next one
  *  walks again from the hero. Each ally is a new record (FUN_10021434) with the type's strength
- *  and moves, current MP = moves, upkeep 0; only with the 100-record table full does it go into a
+ *  and moves, current MP = moves, upkeep 0; only with the record table full does it go into a
  *  free slot of a record of the side on the tile. Returns the number of units added. */
 export function addAlliesToStack(s: GameState, w: World, armyIdx: number, type: number, count: number): number {
   const army = s.armies[armyIdx];
@@ -174,14 +175,14 @@ export function addAlliesToStack(s: GameState, w: World, armyIdx: number, type: 
     }
     if (!placed) continue;
     let dst: Army | null = null, ds = 0;
-    if (s.armies.length < 100) {
+    if (s.armies.length < MAX_ARMIES) {
       dst = newArmy();
       dst.x = x; dst.y = y;
       dst.owner = owner;                                  // +0x15
       dst.originOwner = army.originOwner;                 // +0x2F
       s.armies.push(dst);
     } else {
-      for (const a of s.armies.slice(0, 100)) {           // the table is full: a free slot of ours there
+      for (const a of s.armies) {           // the table is full: a free slot of ours there
         if (a.x !== x || a.y !== y || a.owner !== owner) continue;
         const k = a.types.indexOf(EMPTY);
         if (k >= 0) { dst = a; ds = k; break; }

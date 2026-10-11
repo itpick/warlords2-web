@@ -66,7 +66,7 @@ export function fogUpdatePlayer(s: GameState, p: number): void {
   if (p < 0 || p > 7) return;
   if (!s.options.hiddenMap) return;   // the original's fog code does nothing without Hidden Map (gs+0x124 == 0)
   s.fogVisible.fill(0, p * FOG_BYTES_PER_PLAYER, (p + 1) * FOG_BYTES_PER_PLAYER);
-  for (const a of s.armies.slice(0, 100)) {
+  for (const a of s.armies) {
     if (a.owner === p && a.x >= 0) fogReveal(s, p, a.x, a.y);   // not in transit
   }
 }

@@ -8,6 +8,11 @@ import type { HistoryRound, HistorySide } from './history';
 
 export type Point = { x: number; y: number };
 
+/** The army-record table's capacity: the remake's MAX_ARMIES, commit `80c0b12` (the original's
+ *  unit table is 1000 units, PPC FUN_10021434). Every producer of records checks it; the
+ *  walkers below just read `s.armies.length`. */
+export const MAX_ARMIES = 1000;
+
 /** The C remake's army record (gs+0x1604 + i*0x42, main.c:2524; field list main.c:23714 area). */
 export interface Army {
   x: number; y: number;              // +0, +2
@@ -174,7 +179,7 @@ export interface GameState extends RngState {
   players: Player[];                 // 8
   cities: City[];                    // cities, then sites
   cityCount: number;                 // number of real cities (Erythea 80)
-  armies: Army[];                    // <= 100 records
+  armies: Army[];                    // <= MAX_ARMIES records
   tileFlags: Uint8Array;             // MAP byte 1 per tile (owner nibble, 0x10 army, 0x20, 0x80 anchor)
   tiles: Uint8Array;                 // MAP byte 0 per tile (112 wide): Raze changes it
   roadFlags: Uint8Array;             // RD byte per tile (bits 5-7; bits 0-4 never change)

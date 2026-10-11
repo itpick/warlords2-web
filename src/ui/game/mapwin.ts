@@ -130,7 +130,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
   // During the kill steps the map is the pre-battle snapshot, and the selection saved with
   // it, not the live selection looked up in those armies.
   const shown = ctl.display?.map ? ctl.display.selection : ctl.selection;
-  const armies = s.armies.slice(0, 100), lead = shown?.lead ?? -1;
+  const armies = s.armies, lead = shown?.lead ?? -1;
   const sel = lead >= 0 ? armies[lead] : undefined;
   armies.forEach((a, i) => {
     if (!onMap(a)) return;
