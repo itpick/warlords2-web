@@ -13,6 +13,7 @@ import { MBAR_HEIGHT } from './menubar';
 import { Done, type ScreenResult } from './screen';
 import type { KeyEv, MouseEv } from './events';
 import type { Win } from './wm';
+import { drawSmallShield } from './shields';
 
 const SCREEN_W = 1024, SCREEN_H = 768;
 /** main.c:7488 */
@@ -24,8 +25,6 @@ const COMP_FALLBACK = ['Knight', 'Lord', 'Warlord'];
 const LEVELS: ComputerLevel[] = ['knight', 'lord', 'warlord'];
 /** main.c:7517 CMNU 70 items, plus the "Custom" item SyncPresetMenu appends (main.c:6983). */
 const PRESET_ITEMS = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced', custom: 'Custom' };
-/** main.c:3821 sMasterSpriteBgColor: PICT 30010's background, transparent for the shields. */
-const SPRITE_BG = 0xefef;
 
 /** View 3024 rects (main.c:7519-7524). */
 const POP_R = rect(179 + 16, 132 + 20, 179 + 16 + 132, 132 + 20 + 19);
@@ -116,14 +115,9 @@ export class SetupScreen implements Win {
     p.origin = { x: 0, y: 0 }; p.clip = null;
   }
 
-  /** main.c:4676 DrawSmallShieldIcon: the default armies' 11x14 shield from PICT 30010
-   *  (columns x=112/128 for sides 0-3/4-7, rows from y=94 every 14px), transparent on 0xEFEF. */
+  /** main.c:4676 DrawSmallShieldIcon (ui/shields.ts): the default armies' 11x14 shield. */
   private drawSmallShield(p: Port, side: number, d: Rect) {
-    const col = Math.trunc(side / 4), row = side % 4;
-    const sx = 112 + col * 16, sy = 94 + row * 14;
-    p.rgbBackColor(SPRITE_BG, SPRITE_BG, SPRITE_BG);
-    p.copyBits(this.a.pict(30010), rect(sx, sy, sx + 11, sy + 14), d, 'transparent');
-    p.rgbBackColor(0xffff, 0xffff, 0xffff);
+    drawSmallShield(this.a, p, side, d);
   }
 
   /** main.c:7867 DrawDimLabel: 0xAAAA text one pixel down and right. */

@@ -8,6 +8,7 @@ export type ScreenResult =
   | { kind: 'scenario'; index: number }
   | { kind: 'random' }
   | { kind: 'setup'; state: SetupState }
+  | { kind: 'lobbyStart'; view: import('../net/multi').LobbyView }
   | { kind: 'cancel' };
 
 /** The once-only `done` promise shared by screens. */

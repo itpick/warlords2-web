@@ -109,9 +109,10 @@ export class Lobby {
   /** Claims this client has staked but not yet seen echoed (its own optimistic view). */
   private pending: Claim | null = null;
 
-  constructor(private readonly relay: Relay, private readonly self: RelayPeer) {
+  constructor(private readonly relay: Relay, private readonly self: RelayPeer, initialPeers: RelayPeer[] = []) {
     relay.onmessage = m => { if (isLobbyPayload(m)) this.onRelay(m); };
     relay.onroster = peers => { this.setPeers(peers); };
+    this.setPeers(initialPeers);   // the roster that may have fired before we existed
   }
 
   /** The current view (also pushed through onView). */
@@ -138,12 +139,18 @@ export class Lobby {
   private emit(): void { this.onView(this.view()); }
 
   private setPeers(peers: RelayPeer[]): void {
+    const before = this.peers.size;
     this.peers.clear();
     for (const p of peers) this.peers.set(p.id, p);
     // a departed peer's claims and readiness go with it (the side frees for another claim)
     for (const [side, pid] of [...this.claims]) if (!this.peers.has(pid)) this.claims.delete(side);
     for (const pid of [...this.ready.keys()]) if (!this.peers.has(pid)) this.ready.delete(pid);
     this.emit();
+    // a member arrived after the config was published: republish it for the newcomer (the
+    // relay has no history — a roster is presence, not state)
+    if (this.config && peers.length > before && this.view().amHost) {
+      this.relay.send({ type: 'wl2:lobby:config', config: this.config });
+    }
   }
 
   // ---- host: config ---------------------------------------------------------------

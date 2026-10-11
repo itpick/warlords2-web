@@ -32,7 +32,7 @@ import { playVoice, voiceSeconds, VOICE } from '../audio/voice';
 import { drawHelmet, showHelmet, hideHelmet, voiceSecondsToTicks, type HelmetDeps } from './game/helmet';
 import { SoundVolumesWindow } from './game/volumewin';
 import { LobbyScreen } from './lobby';
-import { openRelay, resolveHubUrl, hostOf, seatOrder } from '../net/relay';
+import { openRelay, resolveHubUrl } from '../net/relay';
 import { Lobby, roomCode } from '../net/multi';
 
 export const SCREEN_W = 1024, SCREEN_H = 768;
@@ -288,54 +288,41 @@ export class App {
     const screen = new LobbyScreen(this.a);
     screen.code = code;
     const seed = gameSeed(this.opts.seed ?? macSeed());
-    const started = new Promise<void>(resolve => {
-      screen.onStart = () => resolve();
-    });
-    // the lobby machine once the relay knows us (the first roster carries our peer id)
-    const wire = (): void => {
-      const peers = seatOrder(screen.view?.peers ?? []);
-      const me = peers.find(p => p.id === relay.selfId) ?? hostOf(peers);
-      if (!me || !screen.lobby) { setTimeout(wire, 50); return; }
-      screen.selfId = me.id;
-    };
-    // build the machine here: the screen renders, the app owns the relay and the machine
-    screen.lobby = null;   // set below once the first roster arrives
+    // build the machine once the relay knows us (the roster carries our peer id); the host
+    // (the tab that opened the room, not a ?room= joiner) publishes the first config: the
+    // default scenario, the first used side claimable
+    let lobby: Lobby | null = null;
     const firstRoster = new Promise<void>(res => {
       relay.onroster = peersList => {
         const me = peersList.find(p => p.id === relay.selfId);
         if (!me) return;
-        if (!screen.lobby) {
-          const lobby = new Lobby(relay, me);
-          lobby.startSetup = null;
+        if (!lobby) {
+          lobby = new Lobby(relay, me, peersList);
           screen.lobby = lobby;
           screen.selfId = me.id;
-          if (me.id === hostOf(peersList)?.id) {
-            // the host publishes the first config: the default scenario, the first used side claimable
+          screen.seed = seed;
+          // every machine change redraws through the screen (its pump stores the view)
+          lobby.onView = v => { screen.pump(v); this.onInvalidate(); };
+          if (joinRoom === null) {
             const idx = 0;
             const info = this.a.scenarios[idx]!;
             const firstUsed = Math.max(0, info.sides.findIndex(s => s.used));
             lobby.publishConfig({ scenario: idx, scenarioName: info.name, claimable: [firstUsed] });
           }
-          screen.seed = seed;
           res();
         }
-        screen.pump(screen.lobby.view());
+        screen.pump(lobby.view());
         this.onInvalidate();
       };
     });
     this.wm.add(screen);
     this.onInvalidate();
     await firstRoster;
-    // the pump (screen.done resolves when wl2:lobby:start arrives)
-    screen.onLobbyView = () => this.onInvalidate();
-    const r = await Promise.race([screen.done.then(v => ({ v })), started.then(() => ({ v: null }))]);
-    void r;
-    // wait for the start (screen.done resolves with it)
-    const result = await Promise.race([screen.done, started.then(() => null)]);
-    if (!result || result.kind !== 'lobbyStart' || !screen.lobby) { relay.close(); this.wm.remove(screen); return; }
-    const st = result.view.started!.setup;
-    // the claims turn into the setup's human sides; the seed came from the host
-    this.startNetGame(st, result.view.started!.seed);
+    // the machine's changes pump the screen (wired at construction); the screen resolves
+    // its done with wl2:lobby:start (or cancels)
+    const result = await screen.done;
+    if (result.kind !== 'lobbyStart' || !lobby) { relay.close(); this.wm.remove(screen); return; }
+    this.startNetGame(result.view.started!.setup, result.view.started!.seed);
   }
 
   /** The relay display name: the wl2 stored name, else 'Player'. */
