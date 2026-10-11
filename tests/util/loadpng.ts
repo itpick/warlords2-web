@@ -36,8 +36,9 @@ export function loadAssetsFs(dir = 'assets'): Assets {
     const hot = readJson<Record<string, { hotX: number; hotY: number }>>(`${dir}/data/cursors.json`);
     for (const id of manifest.cursors) cursors.set(id, { image: loadPng(`${dir}/cursors/${id}.png`), hotX: hot[String(id)]!.hotX, hotY: hot[String(id)]!.hotY });
   }
+  const cty = readJson<Record<string, Record<string, string>>>(`${dir}/data/cty.json`);
   return {
-    ...gameDataAccessors(bins, manifest.scenarioDirs ?? {}, cursors),
+    ...gameDataAccessors(bins, manifest.scenarioDirs ?? {}, cursors, new Map(Object.entries(cty))),
     pal: readJson<RGB[]>(`${dir}/data/pltt1000.json`),
     strings: readJson<Record<string, string[]>>(`${dir}/data/strings.json`),
     dat: readJson<string[]>(`${dir}/data/dat1000.json`),
