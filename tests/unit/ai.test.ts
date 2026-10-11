@@ -14,7 +14,9 @@ import { aiNeighbourEnsure } from '../../src/engine/aiNb';
 import { turn1, END_TURN_T1_CALLS } from '../util/game';
 import { aiSetupZones } from '../../src/engine/init';
 import { razeCity } from '../../src/engine/victory';
-import type { AIOrder, GameState } from '../../src/engine/state';
+import { MAX_ARMIES, type AIOrder, type GameState } from '../../src/engine/state';
+
+const CAP = MAX_ARMIES;                                        // the record table's edge
 
 const biases = (s: GameState, p: number) => {
   const b = s.ai[p]!;
@@ -1224,10 +1226,10 @@ test('a stack is this side\'s records on the tile, newest first, at most eight u
   const eight = aiStackAt(t, 1, 4, 5, 0, 0, 0);
   expect(eight.units).toBe(8);
   expect(eight.recs).toEqual([top, top - 1, top - 2, top - 3, top - 4, top - 5, top - 6, top - 7]);
-  // index 100 is past the record table
+  // index CAP is past the record table
   t.armies.length = before;
   for (const a of t.armies) { a.x = 0; a.y = 0; }
-  while (t.armies.length < 100) {
+  while (t.armies.length < CAP) {
     const a = structuredClone(proto);
     a.x = 0; a.y = 0; a.owner = 1;
     t.armies.push(a);
@@ -1236,7 +1238,7 @@ test('a stack is this side\'s records on the tile, newest first, at most eight u
   past.x = 4; past.y = 5; past.owner = 1; past.types = [1, 0xff, 0xff, 0xff];
   t.armies.push(past);
   syncAIOrders(t);
-  expect(t.armies.length).toBe(101);
+  expect(t.armies.length).toBe(CAP + 1);
   expect(aiStackAt(t, 1, 4, 5, 0, 0, 0)).toEqual({ recs: [], units: 0 });
   expect(t.rngCalls).toBe(calls);
   const played = apply(s, { type: 'endTurn' }, w).state;
@@ -1350,7 +1352,7 @@ test('an idle hero city becomes role 13 and the hero is not sent', () => {
   expect(played.ai[1]!.role[owned]).not.toBe(13);
 });
 
-test('a new group id is the first unused id from 1 and stops at 100 records', () => {
+test('a new group id is the first unused id from 1 and walks the whole table', () => {
   const { w, s } = turn1();
   const t = structuredClone(s);
   syncAIOrders(t);
@@ -1390,17 +1392,17 @@ test('a new group id is the first unused id from 1 and stops at 100 records', ()
   t.aiOrders[hi]!.group = 1;
   expect(aiNewGroup(t, 1)).toBe(3);                 // 1 and 2 taken
   for (const a of t.armies) a.types = [0xff, 0xff, 0xff, 0xff];
-  while (t.armies.length < 101) {
+  while (t.armies.length < CAP + 1) {
     const a = structuredClone(proto);
     a.owner = 1;
     a.types = [0xff, 0xff, 0xff, 0xff];
     t.armies.push(a);
   }
-  t.armies[100]!.owner = 1;
-  t.armies[100]!.types = [1, 0xff, 0xff, 0xff];
-  t.aiOrders[100] = clearAIOrder();
-  t.aiOrders[100]!.group = 1;                       // index 100 is past the record table
-  expect(t.armies.length).toBeGreaterThan(100);
+  t.armies[CAP]!.owner = 1;
+  t.armies[CAP]!.types = [1, 0xff, 0xff, 0xff];
+  t.aiOrders[CAP] = clearAIOrder();
+  t.aiOrders[CAP]!.group = 1;                       // index CAP is past the record table
+  expect(t.armies.length).toBeGreaterThan(CAP);
   expect(aiNewGroup(t, 1)).toBe(1);
   expect(t.aiOrders[mine]!.group).toBe(2);          // nothing was written
   expect(t.armies[mine]!.x).toBe(x);
@@ -2279,7 +2281,7 @@ test('listing a city does not move its units', () => {
   const cb = cap.ai[1]!;
   const capMine = cap.armies[mine]!;
   const capCity = cap.cities[ci]!;
-  while (cap.armies.length < 100) {
+  while (cap.armies.length < CAP) {
     const a = structuredClone(capMine);
     a.x = capCity.x + 5; a.y = capCity.y; a.owner = 1;
     cap.armies.push(a);
@@ -2295,9 +2297,9 @@ test('listing a city does not move its units', () => {
   }
   cb.cflags[ci] = 0;
   const ignored = aiGarrisonList(cap, w, 1, ci);
-  expect(cap.armies.length).toBe(101);
+  expect(cap.armies.length).toBe(CAP + 1);
   expect(ignored.list).toEqual([]);
-  expect(cb.unitCount[ci]).toBe(0);                       // index 100 is past the table
+  expect(cb.unitCount[ci]).toBe(0);                       // index CAP is past the table
   expect(past.types[0]).toBe(2);
   expect(past.x).toBe(capCity.x);
   expect(cb.cflags[ci]).toBe(0x04);
@@ -2510,7 +2512,7 @@ test('a passing stack and the performance skip do not place it', () => {
   cap.rng = 1;
   const capMine = cap.armies[mine]!;
   const capCity = cap.cities[ci]!;
-  while (cap.armies.length < 100) {
+  while (cap.armies.length < CAP) {
     const a = structuredClone(capMine);
     a.x = capCity.x + 5; a.y = capCity.y; a.owner = 1;
     cap.armies.push(a);
@@ -2529,14 +2531,14 @@ test('a passing stack and the performance skip do not place it', () => {
   const capAgain = { rng: 1, rngCalls: 0 };
   const capRoll = dice(capAgain, 1, 6, -1);
   const capAt = cap.rngCalls;
-  expect(aiGarrisonHold(cap, w, 1, ci, false, 4, 4, 2, 0, false)).toBe(capRoll !== 0); // index 100 does not count
+  expect(aiGarrisonHold(cap, w, 1, ci, false, 4, 4, 2, 0, false)).toBe(capRoll !== 0); // index CAP does not count
   expect(cap.rng).toBe(capAgain.rng);
   expect(cap.rngCalls - capAt).toBe(capAgain.rngCalls);
   expect(past.types[0]).toBe(2);
   expect(past.x).toBe(capCity.x + 1);
   expect(cb.role[ci]).toBe(0);
   expect(cb.unitCount[ci]).toBe(4);
-  expect(cap.armies.length).toBe(101);
+  expect(cap.armies.length).toBe(CAP + 1);
 
   expect(t.armies[survivor()]!.x).toBe(homeX);
   expect(t.armies[survivor()]!.y).toBe(homeY);
@@ -2955,11 +2957,11 @@ test("the city's heroes are listed and do not move", () => {
     t.armies.push(spot([0x1c], 0, cy));
     nine.push(t.armies.length - 1);
   }
-  while (t.armies.length < 100) t.armies.push(spot([1], 4, cy));
+  while (t.armies.length < CAP) t.armies.push(spot([1], 4, cy));
   t.armies.push(spot([0x1c], 0, cy));
-  const index100 = 100;
-  expect(t.armies.length).toBe(101);
-  expect(index100).toBe(100);
+  const indexCap = CAP;
+  expect(t.armies.length).toBe(CAP + 1);
+  expect(indexCap).toBe(CAP);
   syncAIOrders(t);
   const high = nine[8]!;
   const hx = t.armies[high]!.x, hy = t.armies[high]!.y;
@@ -2980,8 +2982,8 @@ test("the city's heroes are listed and do not move", () => {
   expect(listed).not.toContain(emptyAt);
   expect(listed).not.toContain(outsideAt);
   expect(listed).not.toContain(belowAt);
-  expect(listed).not.toContain(index100);
-  expect(t.armies[index100]!.types[0]).toBe(0x1c);
+  expect(listed).not.toContain(indexCap);
+  expect(t.armies[indexCap]!.types[0]).toBe(0x1c);
   expect(t.items[0]!.carrier).toBe(high);
   expect(t.items[1]!.carrier).toBe(high);
   expect(t.items[0]!.status).toBe(3);
@@ -3155,15 +3157,15 @@ test('the nearest enemy unit does not move', () => {
   const before = t.armies.length;
   t.armies.push(spot(1, 5, 0), spot(0x0f, 5, 0), spot(2, 5, 0, 0xff));
   const far = before, near = before + 1, tie = before + 2;
-  while (t.armies.length < 100) t.armies.push(spot(1, 5, 0));
+  while (t.armies.length < CAP) t.armies.push(spot(1, 5, 0));
   t.armies.push(spot(2, 5, 0, 0x1c));
-  const index100 = 100;
-  expect(t.armies.length).toBe(101);
+  const indexCap = CAP;
+  expect(t.armies.length).toBe(CAP + 1);
   syncAIOrders(t);
   const qx = 0, qy = 0;
   expect(aiNearestEnemy(t, 1, qx, qy)).toBe(1000);
-  expect(t.armies[index100]!.owner).toBe(2);
-  expect(t.armies[index100]!.types[0]).toBe(0x1c);
+  expect(t.armies[indexCap]!.owner).toBe(2);
+  expect(t.armies[indexCap]!.types[0]).toBe(0x1c);
 
   const put = (rec: number, owner: number, x: number, y: number, lead = 2) => {
     const a = t.armies[rec]!;
@@ -3197,7 +3199,7 @@ test('the nearest enemy unit does not move', () => {
   expect(aiNearestEnemy(t, 1, qx, qy)).toBe(5);
 
   for (const a of t.armies) if (a) a.owner = 1;
-  t.armies[index100]!.owner = 1;
+  t.armies[indexCap]!.owner = 1;
   t.options.hiddenMap = false;
   put(near, 8, 4, 0);                                    // outside 0..7, and not 0x0F
   expect(aiNearestEnemy(t, 1, qx, qy)).toBe(4);
@@ -3576,13 +3578,12 @@ test('an invalid ruin order does not move', () => {
   stamp(away, 3, 0x11);
   stamp(cityOrder, 1, 0x7f);
 
-  while (t.armies.length < 100) t.armies.push(spot(1, 0, 0));
+  while (t.armies.length < CAP) t.armies.push(spot(1, 0, 0));
   t.armies.push(spot(1, homeX, homeY));
-  const past = 100;
+  const past = CAP;
   syncAIOrders(t);
-  expect(t.aiOrders).toHaveLength(100);
+  expect(t.aiOrders).toHaveLength(CAP);
   t.aiOrders.push({ type: 3, target: 0x7f, front: 2, home: 9, group: 4, flags: 0x80, destX: 5, destY: 6 });
-
   aiDropInvalidRuin(t, w, 1, mine);
 
   expect(t.aiOrders[mine]!.type).toBe(0);
@@ -3607,6 +3608,7 @@ test('an invalid ruin order does not move', () => {
   expect(t.aiOrders[past]!.type).toBe(3);
   expect(t.aiOrders[past]!.target).toBe(0x7f);
   expect(t.aiOrders[past]!.destX).toBe(5);
+  expect(t.aiOrders[past]!.destY).toBe(6);
 
   const si = t.cities.findIndex(c => c.sType >= 2);
   expect(si).toBeGreaterThanOrEqual(0);

@@ -193,6 +193,7 @@ describe('Erythea, Intermediate (Quests on): the computer sides take quests in p
     for (let i = 0; i < 20; i++) {
       if (s.pending) s = apply(s, { type: 'answerHero', hire: false, name: '', female: false }, w).state;
       if (s.decision?.kind === 'victory') s = apply(s, { type: 'answerVictory', choice: 0 }, w).state;
+      if (s.over) break;                                   // at 1000 records a computer side can win outright
       s = apply(s, { type: 'endTurn' }, w).state;
       for (let p = 1; p < 8; p++) {
         const r = questRec(s, p);

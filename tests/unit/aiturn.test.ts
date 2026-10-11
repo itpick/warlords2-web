@@ -7,6 +7,7 @@ import { PRESETS, type Level } from '../../src/engine/setup';
 import type { GameState } from '../../src/engine/state';
 import type { World } from '../../src/data/world';
 import { erythea, turn1 } from '../util/game';
+import { MAX_ARMIES } from '../../src/engine/state';
 
 function play(w: World, s: GameState, rounds: number): { s: GameState; events: GameEvent[][] } {
   const events: GameEvent[][] = [];
@@ -54,8 +55,8 @@ describe('Erythea Campaign, Beginner (seven Knights): ten rounds of End Turn', (
   });
 
   test('the state stays consistent: the orders follow the records, the shown stacks are on the map', () => {
-    expect(r.s.aiOrders.length).toBeGreaterThanOrEqual(Math.min(r.s.armies.length, 100) - 30);
-    expect(r.s.armies.length).toBeLessThanOrEqual(100);
+    expect(r.s.aiOrders.length).toBeGreaterThanOrEqual(Math.min(r.s.armies.length, MAX_ARMIES) - 30);
+    expect(r.s.armies.length).toBeLessThanOrEqual(MAX_ARMIES);
     for (const a of r.s.armies) if (a.types[0] !== 0xff) expect(a.x >= 0 && a.x < 112 && a.y >= 0 && a.y < 156).toBe(true);
     for (const e of r.events.flat()) if (e.type === 'aiShow') expect(e.armies[e.lead]).toBeDefined();
   });
