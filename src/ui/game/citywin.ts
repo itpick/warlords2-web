@@ -19,6 +19,7 @@ import type { Assets } from '../../data/assets';
 import { S } from '../../data/units';
 import { capitalXY } from '../../engine/armies';
 import { citySlotStat } from '../../engine/production';
+import { standardPlanted, VECTOR_STANDARD } from '../../engine/turnstart';
 import type { KeyEv, MouseEv } from '../events';
 import type { Win } from '../wm';
 import { speed as currentSpeed, type Speed } from '../speed';
@@ -47,6 +48,11 @@ const STOP = rect(PL + 200, PT + 80, PL + 236, PT + 116);  // cicn 3310
 const BUILD_PICT = rect(PL + 15, PT + 121, PL + 15 + 130, PT + 121 + 130);
 // View 3302 (Build): the three T3DButtons 48x36 at (16, 123/171/219), captions at (72, +1)
 const BLD = [0, 1, 2].map(i => rect(PL + 16, PT + 123 + 48 * i, PL + 16 + 48, PT + 123 + 48 * i + 36));
+// View 3304 (Vectoring): See all (208,41) 40x40; vector-to (16,161) and change-destination
+// (16,212) 40x40 (cicn 3321 / 3320)
+const VSEE = rect(PL + 208, PT + 41, PL + 248, PT + 81);
+const VTO = rect(PL + 16, PT + 161, PL + 56, PT + 201);
+const VDEST = rect(PL + 16, PT + 212, PL + 56, PT + 252);
 /** The edge pictures: [PICT, left, top, right, bottom] (as View 3200's). */
 const EDGES: [number, number, number, number, number][] = [
   [1004, 0, 0, W, 7], [1005, 0, 7, 7, H], [1006, 0, H - 7, W, H], [1008, W - 7, 0, W, H]];
@@ -79,7 +85,7 @@ export class CityWindow implements Win {
   private readonly now: () => number;
   private readonly opened: number;
   /** The button pressed (it acts on the release inside it, TrackControl). */
-  private pressed: { kind: 'done' | 'stop' | 'tab' | 'build'; i: number } | null = null;
+  private pressed: { kind: 'done' | 'stop' | 'tab' | 'build' | 'vto' | 'vdest' | 'vsee' | 'over'; i: number } | null = null;
   /** Set on a Build-pane Raze: the flow plays the engine's raze + the ruins notice (the
    *  original's ShowCityWindow ends with done = cancelled = true). */
   razed = false;
@@ -213,6 +219,70 @@ export class CityWindow implements Win {
     }
   }
 
+  /** main.c ShowCityWindow's tab 3 (View 3304 Vectoring): "Current:" (1,49) + this city's
+   *  production view (64,43) + "%dt" (101,49); this city's armies in transit out (go-1 / go-2
+   *  at 128/168, 43); See all (208,41); the "Next turn:" / "Turn after:" prompts (14,95 /
+   *  10,128) and the incoming rings (96 + 40k, 89 / 122, at most 4 each); the vector-to
+   *  (16,161, cicn 3321) and change-destination (16,212, cicn 3320) buttons with their
+   *  two-line prompts (DAT 764/765, 766/767 and 768/769, 770/771 by vecState); the current
+   *  vector target drawn as a yellow line on the overview. Transit: a[0x30] 'f' arrives next
+   *  turn, 'e' the turn after; +0x31 destination, +0x27 origin. */
+  private drawVectoring(p: Port, s: GameState, c: City, player: number): void {
+    const w = this.ctl.w;
+    drawSunkenText(p, rect(PL + 1, PT + 49, PL + 62, PT + 68), this.a.dat[760] ?? 'Current:', 'Illuria', 17, -2);
+    drawProdView(p, this.a, PL + 64, PT + 43, player, this.selected, w.units.length);
+    if (this.selected >= 0) {
+      const turns = (this.a.dat[761] ?? '%dt').replace('%d', String(citySlotStat(s, w, this.city, this.selected, 1)));
+      drawSunkenText(p, rect(PL + 101, PT + 49, PL + 126, PT + 68), turns, 'Illuria', 17, -2);
+    }
+    // the transit records: out of this city (origin, at most 2) and into it (destination,
+    // at most 4 per row; 'f' next turn, 'e' the turn after)
+    const outT: number[] = [], inT: number[][] = [[], []];
+    for (const a of s.armies.slice(0, 100)) {
+      if (a.owner !== player) continue;
+      if (a.x !== -1 && a.x !== -2) continue;
+      const tr = a.transit;
+      if (!tr || (tr.stage !== 'e' && tr.stage !== 'f')) continue;
+      if (tr.org === this.city && outT.length < 2) outT.push(a.types[0]!);
+      const row = tr.stage === 'f' ? 0 : 1;
+      if (a.x === -1 && tr.dst === this.city && inT[row]!.length < 4) inT[row]!.push(a.types[0]!);
+    }
+    drawProdView(p, this.a, PL + 128, PT + 43, player, outT[0] ?? -1, w.units.length);
+    drawProdView(p, this.a, PL + 168, PT + 43, player, outT[1] ?? -1, w.units.length);
+    for (let row = 0; row < 2; row++) for (let k = 0; k < 4; k++) {
+      const t = inT[row]![k] ?? -1;
+      drawProdView(p, this.a, PL + 96 + 40 * k, PT + (row === 0 ? 89 : 122), player, t, w.units.length);
+    }
+    drawT3DButton2(p, VSEE, this.str(3300, 10, 'See\rall'));
+    drawSunkenText(p, rect(PL + 14, PT + 95, PL + 94, PT + 114), this.a.dat[762] ?? 'Next turn:', 'Illuria', 17, -2);
+    drawSunkenText(p, rect(PL + 10, PT + 128, PL + 94, PT + 147), this.a.dat[763] ?? 'Turn after:', 'Illuria', 17, -2);
+    drawT3DIconButton(p, VTO, 3321, this.selected >= 0);
+    drawSunkenText(p, rect(PL + 64, PT + 161, PL + 255, PT + 180), this.a.dat[this.vecState === 1 ? 766 : 764] ?? '', 'Illuria', 17, -2);
+    drawSunkenText(p, rect(PL + 64, PT + 181, PL + 255, PT + 200), this.a.dat[this.vecState === 1 ? 767 : 765] ?? '', 'Illuria', 17, -2);
+    drawT3DIconButton(p, VDEST, 3320, this.incoming(s) > 0);
+    drawSunkenText(p, rect(PL + 64, PT + 212, PL + 255, PT + 231), this.a.dat[this.vecState === 2 ? 770 : 768] ?? '', 'Illuria', 17, -2);
+    drawSunkenText(p, rect(PL + 64, PT + 232, PL + 255, PT + 251), this.a.dat[this.vecState === 2 ? 771 : 769] ?? '', 'Illuria', 17, -2);
+    // the current vector target on the overview (a yellow 2px line)
+    const vt = c.vector ?? -1;
+    if (vt >= 0 && vt < s.cityCount) {
+      const tc = s.cities[vt]!;
+      const saved = p.foreColorIndex();
+      p.rgbForeColor(0xffff, 0xffff, 0);
+      p.penSize(2, 2);
+      p.moveTo(OVER.left + c.x * 2 + 2, OVER.top + c.y * 2 + 2);
+      p.lineTo(OVER.left + tc.x * 2 + 2, OVER.top + tc.y * 2 + 2);
+      p.penSize(1, 1);
+      p.foreIndex(saved);
+    }
+  }
+
+  /** main.c ShowCityWindow's `incoming`: the cities vectored to this one. */
+  private incoming(s: GameState): number {
+    let n = 0;
+    for (let ci = 0; ci < s.cityCount; ci++) if (s.cities[ci]!.vector === this.city) n++;
+    return n;
+  }
+
   // main.c ShowCityWindow (the redraw block)
   draw(p: Port, _active = true): void {
     const s = this.ctl.state, c = s.cities[this.city]!, w = this.ctl.w, player = s.current;
@@ -249,6 +319,7 @@ export class CityWindow implements Win {
     // the pane (View 3301 Info / 3302 Build / 3303 Production / 3304 Vectoring)
     if (this.tab === INFO_TAB) this.drawInfo(p, s, c);
     else if (this.tab === BUILD_TAB) this.drawBuild(p, s, c);
+    else if (this.tab === VECTOR_TAB) this.drawVectoring(p, s, c, player);
     else {
     // View 3303: the CAPITAL banner when this city is any side's capital, in that side's colours
     for (let side = 0; side < 8; side++) {
@@ -293,6 +364,9 @@ export class CityWindow implements Win {
   /** The window asks through a modal (main.c AskText / AskYesNo inside ShowCityWindow's loop):
    *  the flow installs this to pose an AskWindow and resolve with its answer. */
   ask: ((lines: string[], name?: string) => Promise<{ yes: boolean; text?: string }>) | null = null;
+  /** main.c's vecState: 0 idle, 1 picking a vector target on the overview, 2 picking a new
+   *  destination for armies in transit (the prompts swap, the overview click acts). */
+  vecState = 0;
 
   /** Build > Rename (PPC FUN_10025e44): View 3400 AskText, at most 15 characters; an empty
    *  answer or Cancel keeps the name. The name is UI state (the original writes sCityNames[]
@@ -330,11 +404,21 @@ export class CityWindow implements Win {
     if (this.selected >= 0 && inside(STOP, x, y)) { this.pressed = { kind: 'stop', i: 0 }; return; }
     const ti = TABS.findIndex(r => inside(r, x, y));
     if (ti >= 0) { if (ti !== this.tab) this.pressed = { kind: 'tab', i: ti }; return; }
+    const mine = this.ctl.state.cities[this.city]!.owner === this.ctl.state.current;
     // the Build pane's three buttons (main.c: bldR[0] Rename, bldR[1] Raze, bldR[2] Build Prod;
     // only for the player's own city)
-    if (this.tab === BUILD_TAB && this.ctl.state.cities[this.city]!.owner === this.ctl.state.current) {
+    if (this.tab === BUILD_TAB && mine) {
       const bi = BLD.findIndex(r => inside(r, x, y));
       if (bi >= 0) { this.pressed = { kind: 'build', i: bi }; return; }
+    }
+    // the Vectoring pane (main.c: vToR toggles vecState 1, vDestR vecState 2 — only own cities
+    // and with the guards; while a state is armed, a click on the overview picks the target)
+    if (this.tab === VECTOR_TAB && mine) {
+      if (this.vecState === 0 && this.selected >= 0 && inside(VTO, x, y)) { this.pressed = { kind: 'vto', i: 0 }; return; }
+      if (this.vecState === 0 && this.incoming(this.ctl.state) > 0 && inside(VDEST, x, y)) { this.pressed = { kind: 'vdest', i: 0 }; return; }
+      if (this.vecState !== 0 && inside(OVER, x, y)) { this.pressed = { kind: 'over', i: 0 }; return; }
+      // See all: jump the view to the vectored-to city (main.c: a city window open on it)
+      if (inside(VSEE, x, y)) { this.pressed = { kind: 'vsee', i: 0 }; return; }
     }
     // a slot (TProdView) takes the press
     const si = ARM.findIndex((r, i) => i < this.types.length && inside(r, x, y));
@@ -355,6 +439,58 @@ export class CityWindow implements Win {
       else if (b.i === 0) void this.renameCity();
       else if (b.i === 1) void this.razeCity();
     }
+    else if (b.kind === 'vto' && inside(VTO, x, y)) { this.vecState = this.vecState === 1 ? 0 : 1; this.ctl.onChange(); }
+    else if (b.kind === 'vdest' && inside(VDEST, x, y)) { this.vecState = this.vecState === 2 ? 0 : 2; this.ctl.onChange(); }
+    else if (b.kind === 'over' && inside(OVER, x, y)) this.pickVectorTarget(x, y);
+    else if (b.kind === 'vsee' && inside(VSEE, x, y)) {
+      // See all: the window jumps to the vectored-to city (the target's production view)
+      const vt = this.ctl.state.cities[this.city]!.vector ?? -1;
+      if (vt >= 0 && vt < this.ctl.state.cityCount) {
+        this.city = vt;
+        const t = this.ctl.state.cities[vt]!.production;
+        this.selected = t >= 0 ? t : -1;
+      }
+      this.ctl.onChange();
+    }
+  }
+
+  /** The overview click while vecState is armed (main.c PPC FUN_10048138): the player's city
+   *  nearest the click — the clicked city itself cancels vectoring; a planted Standard closer
+   *  than the nearest own city takes it (-2, at most 4 cities vectored there); an own city
+   *  takes the vector when fewer than 4 point at it. vecState ends. */
+  private pickVectorTarget(x: number, y: number): void {
+    const s = this.ctl.state;
+    const tx = Math.trunc((x - OVER.left) / 2), ty = Math.trunc((y - OVER.top) / 2);
+    let best = -1, bd = Infinity;
+    for (let ci = 0; ci < s.cityCount; ci++) {
+      const c2 = s.cities[ci]!;
+      if (c2.sType >= 2 || c2.owner !== s.current) continue;
+      const dx = tx - c2.x, dy = ty - c2.y, d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = ci; }
+    }
+      if (best >= 0) {
+        const bc = s.cities[best]!;
+      const dcx = tx - bc.x, dcy = ty - bc.y;
+      let target = best;
+      const std = standardPlanted(s, s.current);
+      if (std) {
+        const dsx = tx - std.x, dsy = ty - std.y;
+        if (dsx * dsx + dsy * dsy < dcx * dcx + dcy * dcy) target = VECTOR_STANDARD;
+      }
+      const clone = structuredClone(s);
+      if (target === VECTOR_STANDARD) {
+        const nstd = clone.cities.filter((cc, i) => i < clone.cityCount && cc.owner === s.current && cc.vector === VECTOR_STANDARD).length;
+        if (nstd < 4) clone.cities[this.city]!.vector = VECTOR_STANDARD;
+      } else if (best === this.city) {
+        clone.cities[this.city]!.vector = -1;
+      } else {
+        const in4 = clone.cities.filter((cc, i) => i < clone.cityCount && cc.vector === best).length;
+        if (in4 < 4) clone.cities[this.city]!.vector = best;
+      }
+      this.ctl.state = clone;
+      }
+    this.vecState = 0;
+    this.ctl.onChange();
   }
 
   /** main.c ShowCityWindow's key handling: Return / Enter = Done, Escape cancels. */
