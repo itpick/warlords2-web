@@ -373,12 +373,14 @@ export class App {
       });
       this.netSession = session;
       session.begin(start.state);
+      ctl.viewer = session.view().mySide ?? -1;   // the claimed side's fog (Phase C; -1 watches)
       ctl.send = (c: Command): GameEvent[] => session.send(c);
       session.onReplay = (state, events) => {
         // the broadcast's state is already ctl.state (the apply replaced it on the host;
         // the client's was decoded) — the events play exactly like a local turn's: the
         // claimed side's own turn keeps the controls, another side's lands in 'remote'
         const mine = session.view().mySide === state.current;
+        ctl.viewer = session.view().mySide ?? -1;
         flow.spawn(flow.play(events, mine ? null : state.current));
       };
     }

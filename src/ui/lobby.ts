@@ -13,6 +13,7 @@ import { Done, type ScreenResult } from './screen';
 import type { KeyEv, MouseEv } from './events';
 import type { Win } from './wm';
 import { drawSmallShield } from './shields';
+import { TextField, CARET_TICKS } from './textfield';
 import type { Lobby, LobbyView } from '../net/multi';
 
 const SCREEN_W = 1024, SCREEN_H = 768;
@@ -27,6 +28,10 @@ const START_R = rect(320, 300, 320 + 140, 300 + 29);
 const START_BTN = insetRect(START_R, 4, 4);
 const READY_R = rect(320, 264, 320 + 140, 264 + 22);
 const SIDES_R = rect(232, 48, 232 + 232, 48 + 240);
+/** The chat pane (Phase C): under the scenario preview, left column; the entry field at the
+ *  bottom, the log above it (the last lines visible; the log holds 200, the pane shows 4). */
+const CHAT_LOG_R = rect(16, 306, 16 + 200, 306 + 34);
+const CHAT_FIELD_R = rect(16, 344, 16 + 160, 344 + 20);
 
 /** The side rows inside SIDES_R: one row per scenario side, 24 px tall. */
 const SIDE_ROW_H = 24;
@@ -60,7 +65,7 @@ export class LobbyScreen implements Win {
     return altDBoxFrame(rect(ox, oy, ox + W, oy + H));
   }
 
-  private get v(): LobbyView { return this.view ?? { peers: [], host: null, amHost: false, config: null, claims: [], ready: new Map(), started: null }; }
+  private get v(): LobbyView { return this.view ?? { peers: [], host: null, amHost: false, config: null, claims: [], ready: new Map(), chat: [], started: null }; }
 
   draw(p: Port, _active = true): void {
     const { x: ox, y: oy } = this.origin, v = this.v;
@@ -106,10 +111,10 @@ export class LobbyScreen implements Win {
     if (v.amHost) {
       const scn = info ? info.name : '(no scenario)';
       drawSunkenText(p, SCN_R, scn, 'Geneva', 12, 0);
-      drawT3DButton(p, rect(16, 300, 36, 322), '<');
-      drawT3DButton(p, rect(44, 300, 64, 322), '>');
+      drawT3DButton(p, rect(16, 258, 36, 280), '<');
+      drawT3DButton(p, rect(44, 258, 64, 280), '>');
       p.rgbForeColor(0, 0, 0);
-      p.moveTo(72, 314); p.drawString('scenario');
+      p.moveTo(72, 272); p.drawString('scenario');
       if (v.config) {
         p.textFont('Geneva'); p.textSize(10);
         const desc = info ? info.title : '';
@@ -118,7 +123,23 @@ export class LobbyScreen implements Win {
       }
     } else {
       drawSunkenText(p, SCN_R, v.config ? this.a.scenarios[v.config.scenario]?.name ?? '?' : 'waiting for the host…', 'Geneva', 12, 0);
+      // the spectator's mark (Phase C): no claim and the sides are set — this device will
+      // watch the game (unclaimed sides' view, read-only)
+      const me2 = v.peers.find(pp => pp.id === this.selfId);
+      if (me2 && !v.claims.some(c => c.peer.id === me2.id) && v.config)
+        drawSunkenText(p, SCN_PREV_R, 'watching (no side claimed)', 'Geneva', 10, 0);
     }
+
+    // the chat pane (Phase C): the log's last lines, then the entry field with the caret
+    p.textFont('Geneva'); p.textSize(9); p.textFace(0);
+    p.rgbForeColor(0, 0, 0);
+    const lines = v.chat.slice(-4);
+    lines.forEach((line, i) => {
+      p.moveTo(CHAT_LOG_R.left, CHAT_LOG_R.top + 8 + i * 8);
+      p.drawString(`${line.name}: ${line.text}`.slice(0, 46));
+    });
+    this.chatField.draw(p, this.caret);
+    p.textFont('Chicago');
 
     // ready + start
     const me = v.peers.find(pp => pp.id === this.selfId);
@@ -136,6 +157,10 @@ export class LobbyScreen implements Win {
 
   /** My relay id, set by the app (the lobby knows its own peer). */
   selfId = '';
+
+  /** The chat entry field (Phase C) and its caret tick. */
+  readonly chatField = new TextField(CHAT_FIELD_R, '', 40);
+  private caret = false;
 
   /** The lobby view pump: the app re-renders on every change. */
   onLobbyView: (v: LobbyView) => void = () => {};
@@ -156,6 +181,9 @@ export class LobbyScreen implements Win {
     if (lx < 0 || ly < 0 || lx >= W || ly >= H) return;   // FindWindow: inContent only
     const inR = (r: Rect) => lx >= r.left && lx < r.right && ly >= r.top && ly < r.bottom;
     const v = this.view;
+    // the chat field: the caret lands where pressed
+    if (inR(CHAT_FIELD_R)) { this.chatField.mouseDown(lx, ly); this.caret = true; this.invalidate(); return; }
+    this.caret = false;
 
     // a side row: a joiner claims an open claimable side (or releases its own); the host toggles human/cpu
     const info = v.config ? this.a.scenarios[v.config.scenario] : null;
@@ -208,13 +236,23 @@ export class LobbyScreen implements Win {
 
   key(e: KeyEv): boolean {
     if (this.finish.finished) return false;
-    if (e.key === 'Enter' && this.view?.amHost && this.view.claims.length > 0 &&
-        this.view.claims.every(c => this.view!.ready.get(c.peer.id) === true)) {
-      if (!this.lobby?.startSetup) return true;
-      this.lobby.start(this.seed);
+    // the chat field takes typing (the caret ticks on); Enter sends the line (or starts for
+    // the host with no chat pending)
+    if (e.key === 'Return' || e.key === 'Enter') {
+      const t = this.chatField.text.trim();
+      if (t) {
+        this.chatField.text = '';
+        this.chatField.selectAll();
+        this.lobby?.say(t);
+      } else if (this.view?.amHost && this.view.claims.length > 0 &&
+                 this.view.claims.every(c => this.view!.ready.get(c.peer.id) === true)) {
+        if (!this.lobby?.startSetup) return true;
+        this.lobby.start(this.seed);
+      }
       return true;
     }
     if (e.key === 'Escape') { this.finish.resolve({ kind: 'cancel' }); return true; }
+    if (this.chatField.key(e)) { this.caret = true; this.invalidate(); return true; }
     return false;
   }
 

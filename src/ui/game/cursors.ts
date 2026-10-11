@@ -32,7 +32,7 @@ function cityOwnerAt(ctl: GameController, x: number, y: number): number {
  *  Shift, 0x3A Option, 0x37 Command. */
 export function mapCursorType(ctl: GameController, tile: Point, mods: Mods): number {
   const s = ctl.state, w = ctl.w, cur = s.current, tx = tile.x, ty = tile.y;
-  if (cur < 0 || cur > 7 || !s.players[cur]!.human) return Cur.None;
+  if (cur < 0 || cur > 7 || !s.players[cur]!.human || ctl.remote) return Cur.None;
   if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) return Cur.None;
   const terr = terrainAt(s, w, tx, ty), isCity = terr === T.CITY;
   const n = Math.min(s.armies.length, 100);

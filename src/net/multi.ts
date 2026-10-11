@@ -36,6 +36,8 @@ export interface LobbyView {
   claims: Claim[];
   /** Ready flags keyed by peer id (the host watches them; Start needs every claim ready). */
   ready: Map<string, boolean>;
+  /** The chat lines, oldest last ({player name, text}); the relay carries them to everyone. */
+  chat: Array<{ name: string; text: string }>;
   /** True once wl2:lobby:start arrived (the game's seed and setup ride it). */
   started: LobbyStart | null;
 }
@@ -57,6 +59,7 @@ export type LobbyPayload =
   | { type: 'wl2:lobby:config'; config: LobbyConfig }
   | { type: 'wl2:lobby:claim'; side: number; player: string | null }
   | { type: 'wl2:lobby:ready'; player: string; ready: boolean }
+  | { type: 'wl2:lobby:chat'; player: string; text: string }
   | { type: 'wl2:lobby:start'; seed: number; setup: SetupState; claims: { side: number; player: string }[] }
   | { type: 'wl2:lobby:wantstate'; from: string }
   | { type: 'wl2:lobby:state'; from: string; save: string };
@@ -106,6 +109,8 @@ export class Lobby {
   private readonly claims = new Map<number, string>();   // side -> peer id
   private readonly ready = new Map<string, boolean>();
   private started: LobbyStart | null = null;
+  /** The chat lines (the relay's; everyone keeps the same log). */
+  private chatLines: Array<{ name: string; text: string }> = [];
   /** Claims this client has staked but not yet seen echoed (its own optimistic view). */
   private pending: Claim | null = null;
 
@@ -129,8 +134,20 @@ export class Lobby {
       config: this.config,
       claims: claims.filter((c, i) => claims.findIndex(x => x.side === c.side) === i),
       ready: new Map(this.ready),
+      chat: [...this.chatLines],
       started: this.started,
     };
+  }
+
+  /** Sends one chat line to the room (the relay carries it; my view gains it on the echo). */
+  say(text: string): void {
+    const t = text.trim();
+    if (!t) return;
+    this.relay.send({ type: 'wl2:lobby:chat', player: this.self.id, text: t });
+    // the channel relay does not echo to the sender: log my own line at once
+    this.chatLines.push({ name: this.self.name, text: t });
+    if (this.chatLines.length > 200) this.chatLines.splice(0, this.chatLines.length - 200);
+    this.emit();
   }
 
   /** My relay peer id (the ready map's key from the outside). */
@@ -249,6 +266,11 @@ export class Lobby {
       }
       case 'wl2:lobby:ready':
         this.ready.set(String(m.player), m.ready === true);
+        this.emit();
+        break;
+      case 'wl2:lobby:chat':
+        this.chatLines.push({ name: this.peers.get(String(m.player))?.name ?? '?', text: String(m.text ?? '') });
+        if (this.chatLines.length > 200) this.chatLines.splice(0, this.chatLines.length - 200);
         this.emit();
         break;
       case 'wl2:lobby:start': {

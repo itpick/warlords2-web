@@ -13,6 +13,7 @@ import { MAP_H, MAP_W, TILE, T, roadTile } from '../../data/scenario';import { t
 import { HERO } from '../../data/units';
 import { EMPTY } from '../../engine/armies';
 import { ARMY_EMBARKED_BIT, unitNaval } from '../../engine/move';
+import { fogBit } from '../../engine/fog';
 import type { Army, City, GameState } from '../../engine/state';
 import type { Win } from '../wm';
 import type { KeyEv, MouseEv } from '../events';
@@ -44,7 +45,10 @@ export function siteTile(s: Pick<GameState, 'options'>, c: Pick<City, 'sType' | 
 /** The map at TILE*sc px tiles, clipped to the view, in screen coordinates via the port origin.
  *  Everything inside is one of three transforms: a tile rect scaled by `sc` (terrain, roads,
  *  sites), a fixed-size sprite anchored inside a tile (armies, flags, the halo, the rings) or a
- *  fixed-size overlay centred on a tile (the WAR explosion). */
+ *  fixed-size overlay centred on a tile (the WAR explosion). `viewer` (null without Hidden Map
+ *  or on the hot-seat host where s.current already picks the fog) is the multiplayer claimed
+ *  side whose fog bits mask the map (the spec's Phase C): an unexplored tile draws plain land
+ *  and nothing on it (main.c DrawMapInWindow's FogGetBit checks, PPC FUN_10039230). */
 export function drawMapView(p: Port, ctl: GameController): void {
   const s = ctl.drawState(), w = ctl.w, sc = ctl.tile(), L = ctl.layout, v = ctl.view;
   const viewW = L.mapViewW, viewH = L.mapViewH, tsc = TILE * sc;
@@ -57,6 +61,10 @@ export function drawMapView(p: Port, ctl: GameController): void {
   const at = (tx: number, ty: number) => ({ x: Math.trunc(tx * tsc - v.x), y: Math.trunc(ty * tsc - v.y) });
   const visible = (sx: number, sy: number) => sx >= -tsc && sx < viewW && sy >= -tsc && sy < viewH;
   const c2i = (c: [number, number, number]) => p.clut.color2Index(c);
+  // the fog: only a device with a claimed side and Hidden Map on masks (the host's own turn
+  // keeps s.current's fog through the engine; a spectator sees all)
+  const fogOn = !!s.options.hiddenMap && ctl.viewer >= 0 && ctl.viewer < 8;
+  const known = (tx: number, ty: number) => !fogOn || fogBit(s.fogExplored, ctl.viewer, tx, ty);
 
   // --- terrain (main.c:8512): PICT 30022 tiles 0-95, 30023 tiles 96-191, srcCopy
   for (let ty = vy; ty < vy + tilesHigh && ty < MAP_H; ty++)
@@ -64,6 +72,12 @@ export function drawMapView(p: Port, ctl: GameController): void {
       const idx = tileAt(s, tx, ty), local = idx % TERRAIN_TILES_PER_SHEET;
       const sx = (local % TERRAIN_COLS) * TILE, sy = Math.trunc(local / TERRAIN_COLS) * TILE;
       const d = at(tx, ty);
+      if (!known(tx, ty)) {
+        // an unexplored tile is plain land with no features (the fog's black square is the
+        // remake's; the original draws PLAINS, PPC FUN_10039230's fog branch)
+        p.copyBits(p.pictures(30022), rect(0, 0, TILE, TILE), rect(d.x, d.y, d.x + tsc, d.y + tsc), 'copy', c2i);
+        continue;
+      }
       p.copyBits(p.pictures(idx < TERRAIN_TILES_PER_SHEET ? 30022 : 30023), rect(sx, sy, sx + TILE, sy + TILE),
         rect(d.x, d.y, d.x + tsc, d.y + tsc), 'copy', c2i);
     }
@@ -71,6 +85,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
   // --- roads (main.c:8580): RD & 0x1F, 1..17, PICT 30021 13 per row on a 48-px stride, mode 36
   for (let ty = vy; ty < vy + tilesHigh && ty < MAP_H; ty++)
     for (let tx = vx; tx < vx + tilesWide && tx < MAP_W; tx++) {
+      if (!known(tx, ty)) continue;
       const rd = roadTile(w.scenario, tx, ty);
       if (rd === 0 || rd > 17) continue;
       const t = rd - 1, sx = (t % ROADS_PER_ROW) * ROAD_STRIDE, sy = Math.trunc(t / ROADS_PER_ROW) * TILE;
@@ -81,6 +96,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
   // --- port anchors (main.c:8633, PPC FUN_1000419c): MAP byte 1 bit 0x80
   for (let ty = vy; ty < vy + tilesHigh && ty < MAP_H; ty++)
     for (let tx = vx; tx < vx + tilesWide && tx < MAP_W; tx++) {
+      if (!known(tx, ty)) continue;
       if (!(s.tileFlags[ty * MAP_W + tx]! & 0x80)) continue;
       const d = at(tx, ty);
       drawPortAnchor(p, d.x, d.y, sc);
@@ -92,6 +108,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
     for (let i = 0; i < n; i++) {
       const c = s.cities[i]!;
       if ((pass === 0) !== (c.sType >= 2)) continue;
+      if (!known(c.x, c.y)) continue;
       const d = at(c.x, c.y);
       if (!visible(d.x, d.y)) continue;
       if (c.sType >= 2) {
@@ -117,6 +134,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
   const sel = lead >= 0 ? armies[lead] : undefined;
   armies.forEach((a, i) => {
     if (!onMap(a)) return;
+    if (fogOn && !fogBit(s.fogVisible, ctl.viewer, a.x, a.y)) return;   // a unit out of sight
     if (sel && sel.x === a.x && sel.y === a.y) {
       if (i !== lead) return;
     } else {
@@ -145,6 +163,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
   // and the owner's pennant, its length the units there (1..4), 5..8 adding a full one 8 px lower
   armies.forEach((a, i) => {
     if (!onMap(a)) return;
+    if (fogOn && !fogBit(s.fogVisible, ctl.viewer, a.x, a.y)) return;   // no flag out of sight
     if (armies.some((b, j) => j < i && b.types[0] !== EMPTY && b.x === a.x && b.y === a.y)) return;
     let units = 0;
     for (const b of armies) if (b.types[0] !== EMPTY && b.x === a.x && b.y === a.y) units += b.types.filter(t => t !== EMPTY).length;

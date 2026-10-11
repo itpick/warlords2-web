@@ -73,6 +73,10 @@ export class GameController {
    *  the controls grey, the turn strip and the info panel highlight the side (the spec's
    *  Phase B "the UI locks like the AI turns do"; the strip already tracks ctl.ai). */
   remote: { player: number } | null = null;
+  /** The multiplayer viewer (the claimed side, the spec's Phase C): whose fog bits the map
+   *  renders (Hidden Map per side on remote devices). -1 = no claimed side (the hot-seat's
+   *  own-turn fog through s.current, or a spectator's unmasked view). */
+  viewer = -1;
   onChange: () => void = () => {};
   /** The map cursor shown (crsr 1000 + MapCursorType; -1 = the arrow / unknown) and its hook. */
   cursorId = -1;

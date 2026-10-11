@@ -41,10 +41,11 @@ export class MapInput {
   private track: Track | null = null;
   constructor(readonly ctl: GameController) {}
 
-  /** The controls take input: the human's turn is up (sControlsLive) and no move is animating. */
+  /** The controls take input: the human's turn is up (sControlsLive), no move is animating,
+   *  and this device owns the turn (the 'remote' phase greys everything, the spec's Phase B). */
   private live(): boolean {
     const c = this.ctl, p = c.state.players[c.state.current];
-    return c.controlsLive && c.phase === 'play' && c.anim === null && !!p?.human;
+    return c.controlsLive && c.phase === 'play' && c.anim === null && !c.remote && !!p?.human;
   }
 
   /** The selected stack's lead when it is the current side's. */
