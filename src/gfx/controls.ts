@@ -89,6 +89,21 @@ export function drawT3DButtonDisabled(p: Port, r: Rect, label: string) {
   }
 }
 
+// main.c DrawT3DButton2 (View 3302's Re-name / Raze / Build Prod, 3304's See all): a bevel
+// button whose label may hold a '\r' — one line centred at the middle baseline + 3, two lines
+// at top+13 / top+29 (measured on the original's 36-high 'rena').
+export function drawT3DButton2(p: Port, r: Rect, label: string): void {
+  drawT3DBevel(p, r);
+  p.textFont('Chicago'); p.textSize(12); p.textFace(0);
+  const lines = label.split('\r');
+  const baselines = lines.length >= 2 ? [r.top + 13, r.top + 29] : [Math.trunc((r.top + r.bottom) / 2) + 3];
+  lines.forEach((ln, i) => {
+    const w = p.stringWidth(ln);
+    const x = Math.trunc((r.left + r.right - w + 1) / 2) - 1;
+    drawEmbossedStringIn(p, ln, x, baselines[i]!, BLACK, 0x8888, 0xdddd);
+  });
+}
+
 /* ===================================================================
  * MacApp "3D" look helpers (pixel-verified against the original on 8.6)
  * =================================================================== */
@@ -166,6 +181,14 @@ export function drawSunkenTextColor(p: Port, v: Rect, s: string, family: string,
 // main.c:7162 DrawSunkenText
 export function drawSunkenText(p: Port, v: Rect, s: string, family: string, size: number, just: number) {
   drawSunkenTextColor(p, v, s, family, size, just, CREAM);
+}
+
+// main.c DrawSunkenText2 (View 3302's button captions): a '\r' break, the first line in the
+// rect's top 19, the wrapped one 16 lower (measured, View 3302).
+export function drawSunkenText2(p: Port, v: Rect, s: string, family: string, size: number, just: number) {
+  const [a, b] = s.split('\r');
+  drawSunkenText(p, rect(v.left, v.top, v.right, v.top + 19), a ?? '', family, size, just);
+  if (b) drawSunkenText(p, rect(v.left, v.top + 16, v.right, v.top + 16 + 19), b, family, size, just);
 }
 
 // main.c:7199 DrawPaletteArt — pltt 1000 indices, -1 = transparent.

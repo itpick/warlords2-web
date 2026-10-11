@@ -6,6 +6,7 @@ import { handlers } from './registry';
 // the modules whose handlers register themselves with handle()
 import './heroes';
 import './production';
+import './cityraze';
 import './move';
 import './turn';
 import './attack';
@@ -16,6 +17,7 @@ import './search';
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
   | { type: 'setProduction'; city: number; unitType: number }      // -1 = stop (STOP + Done)
+  | { type: 'raze'; city: number }                                  // Build > Raze (FUN_1004f388)
   | { type: 'select'; armies: number[] }                           // marks them visited
   | { type: 'move'; armies: number[]; to: Point }                  // set orders and run (click / drag release)
   | { type: 'setPath'; armies: number[]; to: Point }               // Command-click: orders only

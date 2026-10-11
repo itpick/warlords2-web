@@ -12,7 +12,7 @@
 import type { Port } from '../../gfx/port';
 import { rect, insetRect, type Rect } from '../../gfx/bitmap';
 import { drawSoftShadow, softShadowFrame } from '../../gfx/chrome';
-import { drawDefaultRing, drawPaletteArt, drawSunkenText, drawT3DButton, drawT3DFrame } from '../../gfx/controls';
+import { drawDefaultRing, drawPaletteArt, drawSunkenText, drawSunkenText2, drawT3DButton, drawT3DButton2, drawT3DFrame } from '../../gfx/controls';
 import { kTabPressedArt } from '../../gfx/art';
 import { drawKeyed } from '../../gfx/sprites';
 import type { Assets } from '../../data/assets';
@@ -45,6 +45,8 @@ const PL = 245, PT = 20;
 const ARM = [0, 1, 2, 3].map(i => rect(PL + 8 + 48 * i, PT + 82, PL + 8 + 48 * i + 32, PT + 82 + 30));   // arm1-4
 const STOP = rect(PL + 200, PT + 80, PL + 236, PT + 116);  // cicn 3310
 const BUILD_PICT = rect(PL + 15, PT + 121, PL + 15 + 130, PT + 121 + 130);
+// View 3302 (Build): the three T3DButtons 48x36 at (16, 123/171/219), captions at (72, +1)
+const BLD = [0, 1, 2].map(i => rect(PL + 16, PT + 123 + 48 * i, PL + 16 + 48, PT + 123 + 48 * i + 36));
 /** The edge pictures: [PICT, left, top, right, bottom] (as View 3200's). */
 const EDGES: [number, number, number, number, number][] = [
   [1004, 0, 0, W, 7], [1005, 0, 7, 7, H], [1006, 0, H - 7, W, H], [1008, W - 7, 0, W, H]];
@@ -77,7 +79,10 @@ export class CityWindow implements Win {
   private readonly now: () => number;
   private readonly opened: number;
   /** The button pressed (it acts on the release inside it, TrackControl). */
-  private pressed: { kind: 'done' | 'stop' | 'tab'; i: number } | null = null;
+  private pressed: { kind: 'done' | 'stop' | 'tab' | 'build'; i: number } | null = null;
+  /** Set on a Build-pane Raze: the flow plays the engine's raze + the ruins notice (the
+   *  original's ShowCityWindow ends with done = cancelled = true). */
+  razed = false;
 
   constructor(private readonly a: Assets, private readonly ctl: GameController, city: number, opts: CityWindowOptions = {}) {
     this.done = new Promise(res => { this.settle = res; });
@@ -154,6 +159,28 @@ export class CityWindow implements Win {
     return fmt.replace(/%d/g, String(n));
   }
 
+  /** main.c ShowCityWindow's tab 1 (View 3302 Build): the same shields / income / defence /
+   *  owner as Info (one pixel lower), then the Re-name / Raze / Build Prod buttons 48x36 at
+   *  (16, 123/171/219) with their two-line captions at (72, +1) (STR# 3300 indices 3/4/5 and
+   *  7/8/11). Raze acts only for the player's own city (the click path checks `mine`). */
+  private drawBuild(p: Port, s: GameState, c: City): void {
+    const side = c.owner >= 0 && c.owner < 8 ? c.owner : 8;
+    this.drawSidePlate(p, side, PL + 8, PT + 42);
+    this.drawSidePlate(p, side, PL + 208, PT + 42);
+    drawSunkenText(p, rect(PL + 52, PT + 47, PL + 52 + 156, PT + 47 + 19), this.fmt(this.a.dat[602] ?? 'Income: %d gold', c.income), 'Illuria', 17, -2);
+    drawSunkenText(p, rect(PL + 52, PT + 67, PL + 52 + 156, PT + 67 + 19), this.fmt(this.a.dat[603] ?? 'Defence: %d', c.defence), 'Illuria', 17, -2);
+    const ownerLine = c.owner >= 0 && c.owner < 8
+      ? (this.a.dat[606] ?? 'Owner: %s').replace('%s', s.players[c.owner]?.name ?? '')
+      : (this.a.dat[605] ?? 'Owner: Neutral City');
+    drawSunkenText(p, rect(PL + 52, PT + 91, PL + 52 + 203, PT + 91 + 19), ownerLine, 'Illuria', 17, -2);
+    const lbl = [this.str(3300, 3, 'Re\rname'), this.str(3300, 4, 'Raze'), this.str(3300, 5, 'Build\rProd')];
+    const cap = [this.str(3300, 7, ''), this.str(3300, 8, ''), this.str(3300, 11, '')];
+    for (let b = 0; b < 3; b++) {
+      drawT3DButton2(p, BLD[b]!, lbl[b]!);
+      drawSunkenText2(p, rect(PL + 72, PT + 124 + 48 * b, PL + 72 + 183, PT + 124 + 48 * b + 40), cap[b]!, 'Illuria', 17, -2);
+    }
+  }
+
   /** main.c ShowCityWindow's tab 0 (View 3301 Info): the owner's shields 'sid1' (8,42) /
    *  'sid2' (208,42); "Income: %d gold" (52,46), "Defence: %d" (52,66), the owner line (52,90)
    *  (DAT 602/603, 606 with the side's name or 605 for neutral); the CAPITAL banner at (107,110)
@@ -221,6 +248,7 @@ export class CityWindow implements Win {
 
     // the pane (View 3301 Info / 3302 Build / 3303 Production / 3304 Vectoring)
     if (this.tab === INFO_TAB) this.drawInfo(p, s, c);
+    else if (this.tab === BUILD_TAB) this.drawBuild(p, s, c);
     else {
     // View 3303: the CAPITAL banner when this city is any side's capital, in that side's colours
     for (let side = 0; side < 8; side++) {
@@ -262,6 +290,38 @@ export class CityWindow implements Win {
 
   private local(e: MouseEv): [number, number] { return [e.x - CITY_CONTENT.left, e.y - CITY_CONTENT.top]; }
 
+  /** The window asks through a modal (main.c AskText / AskYesNo inside ShowCityWindow's loop):
+   *  the flow installs this to pose an AskWindow and resolve with its answer. */
+  ask: ((lines: string[], name?: string) => Promise<{ yes: boolean; text?: string }>) | null = null;
+
+  /** Build > Rename (PPC FUN_10025e44): View 3400 AskText, at most 15 characters; an empty
+   *  answer or Cancel keeps the name. The name is UI state (the original writes sCityNames[]
+   *  directly), so the window edits a clone through the controller's state field. */
+  private async renameCity(): Promise<void> {
+    if (!this.ask) return;
+    const ans = await this.ask(['Rename City', 'Type the new name for', 'this city'], this.ctl.state.cities[this.city]!.name);
+    const name = ans.yes ? (ans.text ?? '').trim() : '';
+    if (name.length > 0) {
+      const clone = structuredClone(this.ctl.state);
+      clone.cities[this.city]!.name = name.slice(0, 15);
+      this.ctl.state = clone;
+    }
+    this.ctl.onChange();
+  }
+
+  /** Build > Raze (PPC FUN_1004f388): only when the game option allows razing "always", the
+   *  AskYesNo "raze <city>?", then the engine's raze command; the window closes without
+   *  committing production (main.c: done = true, cancelled = true). */
+  private async razeCity(): Promise<void> {
+    const s = this.ctl.state, c = s.cities[this.city]!;
+    if (!this.ask || s.options.razing !== 'always') return;
+    const ans = await this.ask(['Raze City', 'Are you sure that you', 'want to', `raze ${c.name}?`, "You won't be popular!"]);
+    if (!ans.yes) { this.ctl.onChange(); return; }
+    this.ctl.send({ type: 'raze', city: this.city });
+    this.razed = true;
+    this.finish(false);
+  }
+
   mouseDown(e: MouseEv): void {
     if (this.settled) return;
     const [x, y] = this.local(e);
@@ -270,6 +330,12 @@ export class CityWindow implements Win {
     if (this.selected >= 0 && inside(STOP, x, y)) { this.pressed = { kind: 'stop', i: 0 }; return; }
     const ti = TABS.findIndex(r => inside(r, x, y));
     if (ti >= 0) { if (ti !== this.tab) this.pressed = { kind: 'tab', i: ti }; return; }
+    // the Build pane's three buttons (main.c: bldR[0] Rename, bldR[1] Raze, bldR[2] Build Prod;
+    // only for the player's own city)
+    if (this.tab === BUILD_TAB && this.ctl.state.cities[this.city]!.owner === this.ctl.state.current) {
+      const bi = BLD.findIndex(r => inside(r, x, y));
+      if (bi >= 0) { this.pressed = { kind: 'build', i: bi }; return; }
+    }
     // a slot (TProdView) takes the press
     const si = ARM.findIndex((r, i) => i < this.types.length && inside(r, x, y));
     if (si >= 0 && this.selected !== this.types[si]) { this.selected = this.types[si]!; this.ctl.onChange(); }
@@ -283,6 +349,12 @@ export class CityWindow implements Win {
     if (b.kind === 'done' && inside(DONE_BTN, x, y)) this.finish(true);
     else if (b.kind === 'stop' && inside(STOP, x, y)) { this.selected = -1; this.ctl.onChange(); }
     else if (b.kind === 'tab' && inside(TABS[b.i]!, x, y)) this.pickTab(b.i);
+    else if (b.kind === 'build' && inside(BLD[b.i]!, x, y)) {
+      // main.c: Rename -> ShowBuildProduction is bldR[2]; Raze -> bldR[1]; Build Prod -> bldR[2]
+      if (b.i === 2) { this.tab = PROD_TAB; this.ctl.onChange(); }
+      else if (b.i === 0) void this.renameCity();
+      else if (b.i === 1) void this.razeCity();
+    }
   }
 
   /** main.c ShowCityWindow's key handling: Return / Enter = Done, Escape cancels. */
