@@ -107,8 +107,10 @@ export class GameFlow {
   }
 
   /** Plays `events` (from newGame or a command) in order; when the outermost flow ends the player
-   *  has the controls (main.c: the main loop sets sControlsLive). */
-  async play(events: GameEvent[]): Promise<void> {
+   *  has the controls (main.c: the main loop sets sControlsLive). `remote` marks the claimed
+   *  human side whose turn this is on another device (multiplayer): the play ends in the
+   *  'remote' phase — controls grey, the strips highlight the side — instead of live. */
+  async play(events: GameEvent[], remote: number | null = null): Promise<void> {
     this.running++;
     try {
       // Begin Game: the helmet says vbegin on the bare desktop before the game windows open
@@ -123,9 +125,10 @@ export class GameFlow {
     }
     if (this.running === 0) {
       const c = this.ctl;
-      c.phase = c.state.over ? 'over' : 'play';
-      c.controlsLive = true;
-      c.shortcutsLive = true;
+      c.phase = c.state.over ? 'over' : remote !== null && c.state.current === remote ? 'remote' : 'play';
+      c.remote = remote !== null && c.state.current === remote && !c.state.over ? { player: remote } : null;
+      c.controlsLive = c.phase === 'play';
+      c.shortcutsLive = c.phase === 'play';
       c.onChange();
     }
   }

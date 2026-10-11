@@ -19,7 +19,7 @@ import { OverviewWindow } from './overview';
 import { ControlWindow } from './controlwin';
 import { InfoWindow } from './infowin';
 
-export type Phase = 'play' | 'banner' | 'hero' | 'city' | 'ai' | 'busy' | 'battle' | 'dialog' | 'over';
+export type Phase = 'play' | 'banner' | 'hero' | 'city' | 'ai' | 'remote' | 'busy' | 'battle' | 'dialog' | 'over';
 export type Selection = { lead: number; slots: StackSlot[] };
 /** What the map interaction asks of screens other tasks build (city window: Task 17; the rest
  *  milestone 3/5), and the SysBeep (sound is milestone 5). */
@@ -69,6 +69,10 @@ export class GameController {
   /** The computer side whose turn runs and its strip (main.c sAITurnPlayer / sAIProgress); `msg`
    *  is main.c sInfoMsg ("<side>, you are being attacked!") shown over it for 15 ticks. */
   ai: { player: number; progress: number; msg?: string } | null = null;
+  /** The claimed human side whose turn runs on ANOTHER device (multiplayer's 'remote' phase):
+   *  the controls grey, the turn strip and the info panel highlight the side (the spec's
+   *  Phase B "the UI locks like the AI turns do"; the strip already tracks ctl.ai). */
+  remote: { player: number } | null = null;
   onChange: () => void = () => {};
   /** The map cursor shown (crsr 1000 + MapCursorType; -1 = the arrow / unknown) and its hook. */
   cursorId = -1;
@@ -394,14 +398,16 @@ export class GameController {
   /** What the info window shows (main.c HandleUpdate, info area): the AI strip while a computer
    *  side moves (sAITurnPlayer >= 0), else nothing while the controls are not live, the stack
    *  panel with a selection, the treasury otherwise. */
-  panelState(): 'blank' | 'treasury' | 'stack' | 'ai' {
+  panelState(): 'blank' | 'treasury' | 'stack' | 'ai' | 'remote' {
     if (this.ai) return 'ai';
+    if (this.remote) return 'remote';
     if (!this.controlsLive) return 'blank';
     return this.selection && this.selection.slots.length > 0 ? 'stack' : 'treasury';
   }
 
-  /** apply() a command, keep the new state, return its events. */
-  send(c: Command): GameEvent[] {
+  /** apply() a command, keep the new state, return its events. In a net game the app
+   *  replaces this with the session's send (the host applies; a client relays). */
+  send: (c: Command) => GameEvent[] = (c: Command): GameEvent[] => {
     const before = this.state;
     const sel = this.selection;
     const r = apply(before, c, this.w);

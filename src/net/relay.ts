@@ -219,8 +219,8 @@ export class BcRelay implements Relay {
 
   close(): void {
     if (this.closed) return;
+    this.post({ type: 'wl2:sys:bye' });   // the room hears before the flag stops further posts
     this.closed = true;
-    this.post({ type: 'wl2:sys:bye' });
     this.ch.close();
   }
 }

@@ -43,7 +43,7 @@ export function menuTitles(ctl: GameController): Record<number, boolean> {
     case 'banner': case 'over': on = [FILE, HELP_MENU_ID]; break;
     case 'city': case 'battle': case 'dialog': on = [HELP_MENU_ID]; break;
     case 'hero': on = [EDIT, HELP_MENU_ID]; break;
-    case 'ai': on = [FILE, GAME, HELP_MENU_ID]; break;
+    case 'ai': case 'remote': on = [FILE, GAME, HELP_MENU_ID]; break;   // a remote human's turn greys the commands like a computer's
     default:
       on = [FILE, ORDERS, REPORTS, HEROES, VIEW, GAME, HELP_MENU_ID];
       if (ctl.state.turn >= 2) on.push(HISTORY);

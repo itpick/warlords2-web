@@ -233,8 +233,9 @@ export function drawTurnStrip(p: Port, ctl: GameController): void {
     if (slot > 7) break;
     const sx = 67 + slot * SHIELD_SLOT_W;
     // during a computer turn the strip tracks the moving side (gs+0x110), not the
-    // human whose turn the engine already advanced to
-    const lit = ctl.ai ? ctl.ai.player : s.current;
+    // human whose turn the engine already advanced to; a remote human's turn lights
+    // its side the same way (the spec's Phase B strip highlight)
+    const lit = ctl.ai ? ctl.ai.player : ctl.remote ? ctl.remote.player : s.current;
     if (f === lit) { p.rgbForeColor(0, 0, 0); p.paintRect(rect(sx - 3, top + 1, sx + SHIELD_ICON_W + 3, H)); }
     drawSmallShield(p, ctl.a, f, sx, top + 2);
     slot++;

@@ -229,6 +229,10 @@ export class Lobby {
 
   // ---- the relay in ---------------------------------------------------------------
 
+  /** The session (src/net/session.ts) threads the relay's lobby payloads here: it owns
+   *  relay.onmessage once constructed and must not lose the machine's route. */
+  relayIn(m: LobbyPayload): void { this.onRelay(m); }
+
   private onRelay(m: LobbyPayload): void {
     switch (m.type) {
       case 'wl2:lobby:config':

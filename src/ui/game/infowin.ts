@@ -226,6 +226,18 @@ function drawAiStrip(p: Port, ctl: GameController, r: Rect): void {
   }
 }
 
+/** The remote-turn strip (the multiplayer 'remote' phase, src/net/session.ts): the claimed
+ *  side's name in its flag colour over the marble — the AI strip's name line without the
+ *  progress bar (the side is not "progressing"; it is another player thinking). The turn
+ *  strip on the map carries the highlight; this tells the player WHOSE turn it is. */
+function drawRemoteStrip(p: Port, ctl: GameController, r: Rect): void {
+  const player = ctl.remote!.player;
+  const name = (ctl.state.players[player]?.name ?? '').slice(0, 14);
+  const col = flagColour(p, player) ?? [0xff, 0xff, 0xff];
+  const c16: C16 = [col[0] * 257, col[1] * 257, col[2] * 257];
+  drawSunkenTextColor(p, rect(r.left - 1, r.top + 12, r.right - 1, r.top + 31), `${name} (remote)`, 'Illuria', 17, 1, c16);
+}
+
 /** main.c HandleUpdate, the info area: PICT 1001 aligned to the window's bottom, then the
  *  panel of ctl.panelState(). */
 export function drawInfoArea(p: Port, ctl: GameController, r: Rect): void {
@@ -233,6 +245,7 @@ export function drawInfoArea(p: Port, ctl: GameController, r: Rect): void {
   p.drawPicture(1001, r.left, r.bottom - marble.height);
   switch (ctl.panelState()) {
     case 'ai': drawAiStrip(p, ctl, r); break;
+    case 'remote': drawRemoteStrip(p, ctl, r); break;
     case 'stack': drawStackPanel(p, ctl, r.left, r.top); break;
     case 'treasury': drawTreasury(p, ctl, r.left, r.top); break;
     case 'blank': break;

@@ -10,6 +10,7 @@ import { Port } from '../gfx/port';
 import { rect } from '../gfx/bitmap';
 import type { Assets, MenuDef, MenuItemDef } from '../data/assets';
 import { newSetup, type SetupState } from '../engine/setup';
+import { apply, type Command, type GameEvent } from '../engine/commands';
 import { loadWorld } from '../data/world';
 import { newGame } from '../engine/init';
 import { GameController, openGameWindows } from './game/controller';
@@ -34,6 +35,7 @@ import { SoundVolumesWindow } from './game/volumewin';
 import { LobbyScreen } from './lobby';
 import { openRelay, resolveHubUrl } from '../net/relay';
 import { Lobby, roomCode } from '../net/multi';
+import { NetSession } from '../net/session';
 
 export const SCREEN_W = 1024, SCREEN_H = 768;
 /** main.c:35132: at the picker Edit..History (menus 3-8) are disabled; File, Game stay enabled. */
@@ -322,7 +324,7 @@ export class App {
     // its done with wl2:lobby:start (or cancels)
     const result = await screen.done;
     if (result.kind !== 'lobbyStart' || !lobby) { relay.close(); this.wm.remove(screen); return; }
-    this.startNetGame(result.view.started!.setup, result.view.started!.seed);
+    this.startNetGame(result.view.started!.setup, result.view.started!.seed, lobby, relay);
   }
 
   /** The relay display name: the wl2 stored name, else 'Player'. */
@@ -330,8 +332,15 @@ export class App {
     try { return localStorage.getItem('wl2.name') ?? 'Player'; } catch { return 'Player'; }
   }
 
-  /** Starts the network game (runLobby's tail): as startGame, with the host's seed. */
-  private startNetGame(st: SetupState, seed: number): void {
+  /** The live multiplayer session (null outside a net game): the game's sends go through it
+   *  (the host applies and broadcasts; a client relays), and every broadcast replays the
+   *  engine's events through the flow while the turn runs on another device. */
+  netSession: NetSession | null = null;
+
+  /** Starts the network game (runLobby's tail): as startGame, with the host's seed, and the
+   *  turn relay wired — the host's device applies every command (its own and the remotes');
+   *  a client's device sends its claimed side's commands and renders the broadcasts. */
+  private startNetGame(st: SetupState, seed: number, lobby: Lobby | null, relay: import('../net/relay').Relay | null): void {
     const info = this.a.scenarios[st.scenario]!;
     const world = loadWorld(this.a, info.file);
     this.seed = seed;
@@ -345,6 +354,34 @@ export class App {
     openGameWindows(this.wm, ctl);
     const flow = new GameFlow(this.a, this.wm, ctl);
     this.game = { ctl, flow };
+    if (lobby && relay) {
+      // the turn relay (Phase B): the host's device applies every command (its own and the
+      // remotes'); a client's device sends its claimed side's commands and renders the
+      // broadcasts. The session's sends replace the controller's local apply; the broadcasts
+      // replay through the flow — the claimed side's own turns keep the controls, a remote
+      // side's turn lands in the 'remote' phase (controls grey, the strips light the side).
+      const session = new NetSession(relay, lobby, world, c => {
+        const before = ctl.state, sel = ctl.selection;
+        const r = apply(before, c, world);
+        ctl.state = r.state;
+        if (r.events.some(e => e.type === 'battle'))
+          ctl.display = { map: before, info: before, selection: sel };
+        else if (r.events.some(e => e.type === 'treaty'))
+          ctl.display = { map: null, info: before, selection: null };
+        ctl.onChange();
+        return r;
+      });
+      this.netSession = session;
+      session.begin(start.state);
+      ctl.send = (c: Command): GameEvent[] => session.send(c);
+      session.onReplay = (state, events) => {
+        // the broadcast's state is already ctl.state (the apply replaced it on the host;
+        // the client's was decoded) — the events play exactly like a local turn's: the
+        // claimed side's own turn keeps the controls, another side's lands in 'remote'
+        const mine = session.view().mySide === state.current;
+        flow.spawn(flow.play(events, mine ? null : state.current));
+      };
+    }
     this.onInvalidate();
     flow.onError = err => this.onError(err);
     flow.spawn(flow.play(start.events));
