@@ -24,6 +24,7 @@ import { NoticeWindow } from './notice';
 import { PillageWindow } from './pillagewin';
 import { VictoryWindow } from './victorywin';
 import { TempleWindow } from './templewin';
+import { StackWindow } from './stackwin';
 import { formatLine } from './dialogs';
 import { stackHasHero, templeUnder } from '../../engine/search';
 import { AskWindow } from './askwin';
@@ -466,11 +467,35 @@ export class GameFlow {
       case 'cityProduction':
         if (this.ctl.phase === 'play') this.spawn(this.play([{ type: 'cityProduction', city: u.city }]));
         return;
+      case 'stackDialog':
+        // G over a multi-record tile (main.c key 'g' -> ShowStackDialog, main.c:23917): the
+        // modal group dialog; its OK commits through the engine, Cancel changes nothing
+        if (this.ctl.selection && this.ctl.selection.slots.length > 1) this.spawn(this.stackDialog());
+        return;
       // milestone 3 (combat, boats), milestone 5 (city Info pane, site info, the Military Advisor,
       // the help screens): placeholders that beep
       default:
         this.placeholder(u.kind);
         this.beep();
+    }
+  }
+
+  /** ShowStackDialog (main.c:23917): the modal group dialog over the selected stack. */
+  private async stackDialog(): Promise<void> {
+    const c = this.ctl;
+    if (!c.selection || c.selection.slots.length <= 1) return;   // "Only one army here"
+    c.phase = 'dialog';
+    c.onChange();
+    this.running++;
+    try {
+      const win = new StackWindow(this.a, c);
+      await this.modal(win, win.closed);
+    } finally {
+      this.running--;
+      if (this.running === 0) {
+        c.phase = c.state.over ? 'over' : 'play';
+        c.onChange();
+      }
     }
   }
 

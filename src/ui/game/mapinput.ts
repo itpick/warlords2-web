@@ -12,8 +12,7 @@ import { MAP_H, MAP_W, TILE } from '../../data/scenario';
 import { scrollBarHit, scrollThumbAt, scrollValueAt, type ScrollPart, type ScrollState } from '../../gfx/chrome';
 import { cityAt } from '../../engine/armies';
 import { isAdjacentAttackTarget, previewPath } from '../../engine/move';
-import { stackLeadAt, type StackSlot } from '../../engine/stack';
-import { stackGroupAll, stackUngroupAll } from './infowin';
+import { stackLeadAt } from '../../engine/stack';
 import type { Point } from '../../engine/state';
 import type { KeyEv, MouseEv } from '../events';
 import type { GameController } from './controller';
@@ -297,19 +296,10 @@ export class MapInput {
       c.onChange();
       return true;
     }
-    // G = Group Stack (main.c key 'g': ShowStackDialog when the tile holds more
-    // than one stack; the web's equivalent of its toggle-all is the panel's Grp)
+    // G = Group Stack (main.c key 'g': ShowStackDialog when the tile holds more than one
+    // record; the dialog edits the groups and commits on OK, ui/game/stackwin.ts)
     if (k === 'g') {
-      const sel = c.selection;
-      if (sel && sel.slots.length > 1) {
-        const all = sel.slots.every(sl => sl.selected);
-        const slots = all ? stackUngroupAll(sel.slots) : stackGroupAll(sel.slots);
-        const first = slots.find(sl => sl.selected)!;
-        const lead = slots.some(sl => sl.selected && sl.army === sel.lead) ? sel.lead : first.army;
-        c.selection = { lead, slots };
-        c.send({ type: 'setGroups', slots: slots.map(sl => ({ army: sl.army, group: sl.group, selected: sl.selected })) });
-        c.onChange();
-      }
+      if (c.selection && c.selection.slots.length > 1) c.onUi({ kind: 'stackDialog' });
       return true;
     }
     if (k === 'Backspace' || k === 'Delete') { c.command(0x057c); return true; }

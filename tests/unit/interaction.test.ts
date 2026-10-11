@@ -482,15 +482,36 @@ describe('scroll bars, overview, control and info windows', () => {
     expect(g.ctl.selectedArmies().length).toBe(2);
   });
 
-  test("G groups the selected stack's slots; G again ungroups (main.c key 'g')", () => {
-    const g = plain();
+  test("G opens the stack group dialog (main.c key 'g' -> ShowStackDialog); OK commits, Escape leaves", async () => {
+    const { w, s } = turn1();
+    const g = gameScreen(w, s, 'map_t1_full.png', c => { c.controlsLive = true; });
+    const { GameFlow } = await import('../../src/ui/game/flow');
+    const flow = new GameFlow(g.ctl.a, g.wm, g.ctl, { wait: () => Promise.resolve() });
+    void flow;
     g.click(398, 380);
     const sel = () => g.ctl.selection!.slots.map(sl => sl.selected);
-    g.key('g');
-    expect(sel()).toEqual([true, true]);
-    expect(g.ctl.selectedArmies().length).toBe(2);
-    g.key('g');
     expect(sel()).toEqual([true, false]);
+    g.key('g');                                   // the dialog opens (a modal 'stack' window)
+    await Promise.resolve(); await Promise.resolve();
+    const top = g.wm.topModal();
+    expect(top?.name).toBe('stack');
+    // toggle the second slot in, then OK commits through the engine
+    const win = top as unknown as { slots: { selected: boolean }[]; mouseDown: (e: { x: number; y: number }) => void; key: (e: { key: string }) => boolean; content: { left: number; top: number } };
+    const sx = win.content.left + 11 + 40, sy = win.content.top + 60 + 1 * 30 + 15;
+    win.mouseDown({ x: sx, y: sy });              // slot 1: into the group
+    expect(win.slots.map(sl => sl.selected)).toEqual([true, true]);
+    win.key({ key: 'Return' });                   // OK: StackCommitGroups
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(g.ctl.selection!.slots.map(sl => sl.selected)).toEqual([true, true]);
+    expect(g.ctl.selectedArmies().length).toBe(2);
+    // a second G opens again; Escape leaves the groups as they are
+    g.key('g');
+    await Promise.resolve(); await Promise.resolve();
+    const win2 = g.wm.topModal() as unknown as { key: (e: { key: string }) => boolean; slots: { selected: boolean }[] };
+    expect(win2?.slots.map(sl => sl.selected)).toEqual([true, true]);
+    win2.key({ key: 'Escape' });
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(g.ctl.selection!.slots.map(sl => sl.selected)).toEqual([true, true]);
   });
 });
 
