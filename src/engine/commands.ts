@@ -2,6 +2,7 @@
 // command's handler on the clone and returns it with the events the UI plays.
 import type { World } from '../data/world';
 import type { Army, GameState, Point, HeroOffer } from './state';
+import type { AiTraceSnapshot } from './aiTrace';
 import { handlers } from './registry';
 // the modules whose handlers register themselves with handle()
 import './heroes';
@@ -44,7 +45,7 @@ export type MedalAward = {
 };
 
 export type GameEvent =
-  | { type: 'turnBegins'; player: number; turn: number }           // banner; the UI centres on the capital first
+  | { type: 'turnBegins'; player: number; turn: number; trace?: AiTraceSnapshot }  // banner; the UI centres on the capital first; trace = the Phase 2 dump at the human's turn start
   | { type: 'heroOffer'; offer: HeroOffer }                        // waits for answerHero
   | { type: 'heroHired'; army: number; allies: number }
   | { type: 'cityProduction'; city: number }                       // turn-1 production windows, one per owned city
@@ -52,7 +53,7 @@ export type GameEvent =
   | { type: 'aiProgress'; player: number; progress: number }       // AISetProgress: the info strip's percentage
   | { type: 'aiShow'; player: number; lead: number; armies: Army[]; owners: number[] }   // AIShowStack: the stack selected (halo), view on it; the armies / city owners as they stand now
   | { type: 'aiStep'; player: number; armies: number[]; at: Point } // AIAnimateStep: the shown stack (indices of the last aiShow) one step on, 1 tick
-  | { type: 'aiTurnEnd'; player: number }                          // FUN_1000d808: the computer side's turn is over
+  | { type: 'aiTurnEnd'; player: number; trace?: AiTraceSnapshot }  // FUN_1000d808: the computer side's turn is over; trace = the Phase 2 dump (before the closing stance-drop)
   | { type: 'moved'; armies: number[]; path: Point[] }             // committed steps, for animation
   | { type: 'moveRefused'; reason: 'noPath' | 'noMoves' }          // noPath beeps SND_CHORD
   | { type: 'stoppedShort'; armies: number[] }                     // moved, stopped before the target, orders kept

@@ -381,7 +381,8 @@ describe('the whole computer turn (ExecuteAITurn)', () => {
     const ev: GameEvent[] = [];
     aiTurn(t, w, 1, ev);
     expect(ev[0]).toEqual({ type: 'aiTurn', player: 1 });
-    expect(ev.at(-1)).toEqual({ type: 'aiTurnEnd', player: 1 });
+    expect(ev.at(-1)!.type).toBe('aiTurnEnd');
+    expect((ev.at(-1) as { player?: number }).player).toBe(1);
     expect(ev.filter(e => e.type === 'aiProgress').map(e => (e as { progress: number }).progress))
       .toEqual([10, 15, 20, 25, 30, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95]);
   });

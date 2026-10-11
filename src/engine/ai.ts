@@ -65,7 +65,7 @@ import { citySlotStat } from './production';
 import { aiNeutralNeighbours, aiNeighbourEnsure, aiNeighbours, AI_NB } from './aiNb';
 import { HERO, S } from '../data/units';
 import { playerIncome, playerUpkeep, techFlag } from './turnstart';
-
+import { aiTraceRecord } from './aiTrace';
 export const AI_CITIES = 140;
 
 const zeros = (n: number) => Array<number>(n).fill(0);
@@ -2200,8 +2200,7 @@ export function aiTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void
   aiStepVectoring(s, w, p);            // step 18 (FUN_1000d7bc): FUN_1000d6a0
   progress(95);
   syncAIOrders(s);                     // step 19 (FUN_1000d808)
-  notorietyOnStanceDrop(s, p);         // FUN_10027448
-  ev.push({ type: 'aiTurnEnd', player: p });
+  ev.push({ type: 'aiTurnEnd', player: p, trace: aiTraceRecord(s, p) });
 }
 
 import { aiStepDiplomacy } from './aiDiplo';

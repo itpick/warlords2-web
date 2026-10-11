@@ -51,6 +51,9 @@ export class GameFlow {
   onError: (err: unknown) => void = err => { console.error(err); };
   /** Test hook: each computer side's strip progress as it is set. */
   onAiProgress: (player: number, progress: number) => void = () => {};
+  /** The AI-trace recorder: set by the harness (tests/e2e), fed every side's dump record. */
+  onAiTrace: (record: { side: number; text: string; seed: number; turn: number }) => void = () => {};
+  /** The AI-trace recorder (the harness sets it): fed every side's dump record. */
   /** The helmet's blink counters (Dice(1,30,10)), for the tests; empty before any line. */
   helmetCycles: number[] = [];
   /** HelmetVoice's Dice(1,30,10) (main.c:32045); the engine's newGame rolls its own copy
@@ -148,6 +151,7 @@ export class GameFlow {
     for (const e of events) {
       switch (e.type) {
         case 'turnBegins': {
+          if (e.trace) this.onAiTrace(e.trace);
           // the computer turns' pictures are done: the map is the state again
           c.display = null; c.anim = null;
           // main.c: selection cleared, centred on the capital (P19: one place for these rules);
@@ -211,6 +215,7 @@ export class GameFlow {
           if (this.aiRun) await this.aiBattle(e);
           break;
         case 'aiTurnEnd':
+          if (e.trace) this.onAiTrace(e.trace);
           await this.aiEnd(e.player);
           break;
         case 'sideEliminated':

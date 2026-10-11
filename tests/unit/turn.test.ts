@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { turn1, END_TURN_T1_CALLS, turnEvents } from '../util/game';
+import { turn1, END_TURN_T1_CALLS, turnEvents, stripTrace } from '../util/game';
 import { apply } from '../../src/engine/commands';
 import { playerIncome, playerUpkeep, processStartOfTurn } from '../../src/engine/turnstart';
 import { stackLeadAt } from '../../src/engine/stack';
@@ -27,7 +27,7 @@ describe('end of turn 1', () => {
     const te = turnEvents(r.events);
     expect(te.map(e => e.type).slice(0, 8)).toEqual([...Array(7).fill('aiTurn'), 'turnBegins']);
     expect(r.events.filter(e => e.type === 'aiTurn').map(e => (e as { player: number }).player)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(te[7]).toEqual({ type: 'turnBegins', player: 0, turn: 2 });
+    expect(stripTrace(te)[7]).toEqual({ type: 'turnBegins', player: 0, turn: 2 });
     expect([r.state.turn, r.state.current]).toEqual([2, 0]);
   });
   test('treasury 268 = 234 + 38 - 4 (original turn-2 shot)', () => {

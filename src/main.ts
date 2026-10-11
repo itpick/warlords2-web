@@ -349,6 +349,8 @@ async function boot() {
       get rng() { return app.game?.ctl.state.rng ?? null; },
       get rngCalls() { return app.game?.ctl.state.rngCalls ?? null; },
       get saveName() { return app.saveName; },
+      /** The game's flow (the trace hook the lockstep harness sets; null outside a game). */
+      get flow() { return app.game?.flow ?? null; },
       /** The current side's living hero tile and MP (null if none). */
       get hero() {
         const s = app.game?.ctl.state;

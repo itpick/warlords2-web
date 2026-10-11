@@ -62,3 +62,13 @@ export function turnEvents<E extends { type: string }>(events: E[]): E[] {
     return !(inAi && inner.has(e.type));
   });
 }
+
+/** Strips the optional `trace` field (the Phase 2 AI-trace dump, engine/aiTrace.ts) off
+ *  turnBegins / aiTurnEnd events, so toEqual on the event shapes stays readable. */
+export function stripTrace<E extends { type: string }>(events: E[]): Array<Omit<E, 'trace'>> {
+  return events.map(e => {
+    const { trace, ...rest } = e as E & { trace?: unknown };
+    void trace;
+    return rest as Omit<E, 'trace'>;
+  });
+}

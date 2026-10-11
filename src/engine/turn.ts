@@ -14,6 +14,7 @@ import { citySlotStat, slotUpkeep } from './production';
 import { heroOfferCheck } from './heroes';
 import { fogUpdatePlayer } from './fog';
 import { aiTurn, notorietyOnStanceDrop } from './ai';
+import { aiTraceRecord } from './aiTrace';
 
 /** main.c ProcessNeutralCities (PPC FUN_1002ce38), at the round boundary, only with Active
  *  neutrals (gs+0x11a > 1): a neutral city on terrain 10 whose attacked-by mask (ext+0x50) is
@@ -141,7 +142,7 @@ function roundBoundary(s: GameState, w: World, ev: GameEvent[]): void {
  *  (Autosave, music, the voice advisor, the TTURN2 tutorial and the quest check are UI or later
  *  milestones; LoadAndPlayMusic's Random() is sound, milestone 5, and is not modelled.) */
 export function beginHumanTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
-  ev.push({ type: 'turnBegins', player: p, turn: s.turn });
+  ev.push({ type: 'turnBegins', player: p, turn: s.turn, trace: aiTraceRecord(s, p) });
   const offer = heroOfferCheck(s, w, p, false);
   if (offer) {
     s.pending = offer;
