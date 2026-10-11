@@ -22,6 +22,7 @@ import { citySlotStat } from '../../engine/production';
 import type { KeyEv, MouseEv } from '../events';
 import type { Win } from '../wm';
 import { speed as currentSpeed, type Speed } from '../speed';
+import type { GameState, City } from '../../engine/state';
 import { drawOverview } from './overview';
 import { drawMarble } from './dialogs';
 import { drawProdView, drawSelectedRing } from './prodview';
@@ -140,6 +141,51 @@ export class CityWindow implements Win {
     p.backIndex(saved);
   }
 
+  /** main.c DrawSidePlate: TSideSymbol 'sid1'/'sid2', the 40x40 plates of PICT 30024's top row
+   *  (side*40, 0) 40x40 copied straight (opaque); the ninth plate is the neutral '?'. */
+  private drawSidePlate(p: Port, side: number, x: number, y: number): void {
+    const plate = side >= 0 && side <= 8 ? side : 8;
+    const pic = this.a.pict(30024);
+    p.copyBits(pic, rect(plate * 40, 0, plate * 40 + 40, 40), rect(x, y, x + 40, y + 40), 'copy');
+  }
+
+  /** main.c FormatHeroLine("%d" form): %d = the number. */
+  private fmt(fmt: string, n: number): string {
+    return fmt.replace(/%d/g, String(n));
+  }
+
+  /** main.c ShowCityWindow's tab 0 (View 3301 Info): the owner's shields 'sid1' (8,42) /
+   *  'sid2' (208,42); "Income: %d gold" (52,46), "Defence: %d" (52,66), the owner line (52,90)
+   *  (DAT 602/603, 606 with the side's name or 605 for neutral); the CAPITAL banner at (107,110)
+   *  32x32 when the owner's capital is this city; the slots arm1-4 (28/84/140/196, 130) — a
+   *  foreign city's only with View Production on (sOptViewProd), one's own always; the CTY
+   *  description segments verbatim at y 199/219/239. */
+  private drawInfo(p: Port, s: GameState, c: City): void {
+    const mine = c.owner === s.current;
+    const side = c.owner >= 0 && c.owner < 8 ? c.owner : 8;
+    this.drawSidePlate(p, side, PL + 8, PT + 42);
+    this.drawSidePlate(p, side, PL + 208, PT + 42);
+    const cap = c.owner >= 0 && c.owner < 8 ? capitalXY(s, c.owner) : { x: -1, y: -1 };
+    if (cap.x === c.x && cap.y === c.y) this.drawCapitalBanner(p, c.owner, PL + 107, PT + 110);
+    drawSunkenText(p, rect(PL + 52, PT + 46, PL + 52 + 150, PT + 46 + 19), this.fmt(this.a.dat[602] ?? 'Income: %d gold', c.income), 'Illuria', 17, -2);
+    drawSunkenText(p, rect(PL + 52, PT + 66, PL + 52 + 150, PT + 66 + 19), this.fmt(this.a.dat[603] ?? 'Defence: %d', c.defence), 'Illuria', 17, -2);
+    const ownerLine = c.owner >= 0 && c.owner < 8
+      ? (this.a.dat[606] ?? 'Owner: %s').replace('%s', s.players[c.owner]?.name ?? '')
+      : (this.a.dat[605] ?? 'Owner: Neutral City');
+    drawSunkenText(p, rect(PL + 52, PT + 90, PL + 52 + 203, PT + 90 + 19), ownerLine, 'Illuria', 17, -2);
+    for (let i = 0; i < 4; i++) {
+      const t = mine || s.options.viewProduction ? c.slots[i]! : -1;
+      drawProdView(p, this.a, PL + 28 + 56 * i, PT + 130, c.owner, t >= 0 && t < this.ctl.w.units.length ? t : -1, this.ctl.w.units.length);
+    }
+    const descs = this.a.cityDescs(s.scenario);
+    const desc = descs[String(this.city)];
+    if (desc) for (let line = 0; line < 3; line++) {
+      const seg = desc.split('|')[line];
+      if (seg === undefined) break;
+      drawSunkenText(p, rect(PL + 6, PT + 199 + 20 * line, PL + 6 + 249, PT + 199 + 20 * line + 19), seg, 'Illuria', 17, -2);
+    }
+  }
+
   // main.c ShowCityWindow (the redraw block)
   draw(p: Port, _active = true): void {
     const s = this.ctl.state, c = s.cities[this.city]!, w = this.ctl.w, player = s.current;
@@ -173,6 +219,9 @@ export class CityWindow implements Win {
     drawDefaultRing(p, DONE_OUTER);
     drawT3DButton(p, DONE_BTN, this.str(1000, 5, 'Done'));
 
+    // the pane (View 3301 Info / 3302 Build / 3303 Production / 3304 Vectoring)
+    if (this.tab === INFO_TAB) this.drawInfo(p, s, c);
+    else {
     // View 3303: the CAPITAL banner when this city is any side's capital, in that side's colours
     for (let side = 0; side < 8; side++) {
       const cap = capitalXY(s, side);
@@ -203,6 +252,7 @@ export class CityWindow implements Win {
         drawSunkenText(p, rect(PL + 151, y, PL + 151 + 104, y + 19), label + citySlotStat(s, w, this.city, sel, which), 'Illuria', 17, -2);
       });
     }
+    }
     p.origin = { x: 0, y: 0 }; p.clip = null;
   }
 
@@ -219,7 +269,8 @@ export class CityWindow implements Win {
     if (inside(DONE_BTN, x, y)) { this.pressed = { kind: 'done', i: 0 }; return; }
     if (this.selected >= 0 && inside(STOP, x, y)) { this.pressed = { kind: 'stop', i: 0 }; return; }
     const ti = TABS.findIndex(r => inside(r, x, y));
-    if (ti >= 0) { if (ti !== this.tab) this.pressed = { kind: 'tab', i: ti }; return; }    // a slot (TProdView) takes the press
+    if (ti >= 0) { if (ti !== this.tab) this.pressed = { kind: 'tab', i: ti }; return; }
+    // a slot (TProdView) takes the press
     const si = ARM.findIndex((r, i) => i < this.types.length && inside(r, x, y));
     if (si >= 0 && this.selected !== this.types[si]) { this.selected = this.types[si]!; this.ctl.onChange(); }
   }
