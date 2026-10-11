@@ -1,0 +1,1238 @@
+{
+ "scenarios/dragon-realms": [
+  {
+   "name": "Ice Keep",
+   "desc": "Ice Keep is home of the|Blue Dragon Queen,|the Lady of Ice"
+  },
+  {
+   "name": "The jewelled tu",
+   "desc": "The jewelled turrets of|Sapphire are famous throughout|the Realms"
+  },
+  {
+   "name": "The citadel of ",
+   "desc": "The citadel of Frost is said|to be the coldest city in|the Realms"
+  },
+  {
+   "name": "Pyriss",
+   "desc": "Pyriss is a tiny village|along the Dragonbrow|Road"
+  },
+  {
+   "name": "Horncrag",
+   "desc": "Horncrag is the only city|of Dwarves in the Dragon|Realms"
+  },
+  {
+   "name": "Also known as '",
+   "desc": "Also known as 'Snout', Wisp|is a poor fishing|village"
+  },
+  {
+   "name": "The village of ",
+   "desc": "The village of Brow is at|the start of the Dragonsbrow|Road"
+  },
+  {
+   "name": "The tall crysta",
+   "desc": "The tall crystal towers of|Whitepeak can be seen for|many miles"
+  },
+  {
+   "name": "Birch",
+   "desc": "Birch is the only remaining|city of the Dragon Realms'|Elven Empire"
+  },
+  {
+   "name": "The village of ",
+   "desc": "The village of Longoaks is|the poorest town in all the|Realms"
+  },
+  {
+   "name": "The village of ",
+   "desc": "The village of Spineway sits|within the shadow of the|Dragon's Spine"
+  },
+  {
+   "name": "Iris",
+   "desc": "Iris is a mystical city in the|middle of the lake known as|the Dragon's Eye"
+  },
+  {
+   "name": "Fang",
+   "desc": "Fang is the home of the|Minotaurs of the Dragon's|Mouth"
+  },
+  {
+   "name": "Southmount",
+   "desc": "Southmount is a tiny village|nestled in a dark|vale"
+  },
+  {
+   "name": "The city of Tey",
+   "desc": "The city of Teyr is right|beside the River of|Tears"
+  },
+  {
+   "name": "Gold Keep",
+   "desc": "Gold Keep is home of the|Lord of All Dragons,|the Golden Lord"
+  },
+  {
+   "name": "Tooth",
+   "desc": "Tooth is a dirty place, full|of mercenaries and|villains"
+  },
+  {
+   "name": "The citadel of ",
+   "desc": "The citadel of Aurax is home|to the Golden Hall, where all|the Dragonlords meet"
+  },
+  {
+   "name": "Dawn",
+   "desc": "Dawn is so named, because it|is the first of the Golden Lord's|cities to see the morning sun"
+  },
+  {
+   "name": "Ruby",
+   "desc": "Ruby is the wealthiest city|in the Isles of|Fire"
+  },
+  {
+   "name": "The city of Mag",
+   "desc": "The city of Magma is|famous for its|siege engines"
+  },
+  {
+   "name": "Steam",
+   "desc": "Steam is located right in|the point of the|Dragon's Mouth"
+  },
+  {
+   "name": "Fire Keep",
+   "desc": "Fire Keep is home of the|Red Dragon Queen,|the Lady of Flame"
+  },
+  {
+   "name": "Jaw",
+   "desc": "Jaw is subject to some of|the worst weather in|the Realms"
+  },
+  {
+   "name": "Argenax",
+   "desc": "Argenax is home to the|great Argent Throne of|Lord Silver"
+  },
+  {
+   "name": "The city of Lib",
+   "desc": "The city of Libros contains|the largest ond oldest library|in the Dragon Realms"
+  },
+  {
+   "name": "The village of ",
+   "desc": "The village of Typ is|famed for its|trackers"
+  },
+  {
+   "name": "The meadows aro",
+   "desc": "The meadows around|Wintergreen are the most|beautiful in the Realms"
+  },
+  {
+   "name": "Ebon's Gap",
+   "desc": "Ebon's Gap is a second line|of defence against the|vicious Lord Ebon"
+  },
+  {
+   "name": "Silver Keep",
+   "desc": "Silver Keep is home of the|Dragonlord, Lord|Silver"
+  },
+  {
+   "name": "The village of ",
+   "desc": "The village of Mirror lies next|to a silver-colored|lake"
+  },
+  {
+   "name": "Silvergard guar",
+   "desc": "Silvergard guards the way into|the lands of Lord|Silver"
+  },
+  {
+   "name": "Few travellers ",
+   "desc": "Few travellers ever return|from the secluded city of|Beard"
+  },
+  {
+   "name": "Muzzle",
+   "desc": "Muzzle is a tiny village|on the west coast of the|lands of Ebon"
+  },
+  {
+   "name": "The citadel of ",
+   "desc": "The citadel of Darkbridge|guards the way into the|lands of Ebon"
+  },
+  {
+   "name": "Thrott",
+   "desc": "Thrott is a small village|on the west coast of|Ebon's lands"
+  },
+  {
+   "name": "Jet",
+   "desc": "Jet is a central trade city in|the lands of|Lord Ebon"
+  },
+  {
+   "name": "Ebony",
+   "desc": "Ebony is the birthplace of|the evil Dragonlord,|Lord Ebon"
+  },
+  {
+   "name": "Nightport",
+   "desc": "Nightport is the chief port|in the lands of|Lord Ebon"
+  },
+  {
+   "name": "Black Keep",
+   "desc": "Black Keep is home to the|evil Dragonlord,|Lord Ebon"
+  }
+ ],
+ "scenarios/erythea-campaign": [
+  {
+   "name": "Kuuria",
+   "desc": "Kuuria is an industrious city|in the northern|Doomlands"
+  },
+  {
+   "name": "Mirea",
+   "desc": "Mirea is the home city of|the Sirian Knights in|Erythea"
+  },
+  {
+   "name": "Axbridge",
+   "desc": "Axbridge is renowned|throughout the lands for its|mighty infantry"
+  },
+  {
+   "name": "Marspray",
+   "desc": "Marspray is a port city|in the Mirean|lands"
+  },
+  {
+   "name": "Myre",
+   "desc": "Myre is a poor rest-stop|for travellers going to and|from Mirea"
+  },
+  {
+   "name": "Deathwater",
+   "desc": "Deathwater is a well-defended|port in the eastern|Doomlands"
+  },
+  {
+   "name": "The wild folk o",
+   "desc": "The wild folk of The Pit|worship an strange and evil|God"
+  },
+  {
+   "name": "Skullport",
+   "desc": "Skullport is a thriving port|in the western|Doomlands"
+  },
+  {
+   "name": "The folk of thi",
+   "desc": "The folk of this village scour|the seas for people to|sacrifice to their God"
+  },
+  {
+   "name": "This",
+   "desc": "This is the capital city|of the Lich-King|Lord Doom"
+  },
+  {
+   "name": "This",
+   "desc": "This is a travellers' rest-stop|on the edge of the Mirean|Swamp"
+  },
+  {
+   "name": "This",
+   "desc": "This is a travellers' rest-stop|on the edge of the Mirean|Swamp"
+  },
+  {
+   "name": "Gwindhor",
+   "desc": "Gwindhor, is on the edge of|the wild and untamed|Osterlin Coast"
+  },
+  {
+   "name": "Celebrin guards",
+   "desc": "Celebrin guards the pass|to the lands of the|Horse Tribes"
+  },
+  {
+   "name": "Kuska",
+   "desc": "Kuska is the nearest city to|the Gap of Larga and a|way-stop for travellers"
+  },
+  {
+   "name": "Ghostwood",
+   "desc": "Ghostwood is a poor village|on the edge of a haunted|forest"
+  },
+  {
+   "name": "Gadrashia",
+   "desc": "Gadrashia is where the Horse|Tribes deal with the|Mireans"
+  },
+  {
+   "name": "Spectre's deep",
+   "desc": "Spectre's deep is surrounded|by leagues and leagues of|haunted forest"
+  },
+  {
+   "name": "The strongly-de",
+   "desc": "The strongly-defended citadel|of Largash is home to the|Knights of Larga"
+  },
+  {
+   "name": "Heruhn",
+   "desc": "Heruhn is a city of the|Gadrash Horse|Tribe"
+  },
+  {
+   "name": "Osterlin Abbey",
+   "desc": "Osterlin Abbey is a|society of warrior|monks"
+  },
+  {
+   "name": "Ethring",
+   "desc": "Ethring is a port city|at the mouth of the|River Maethel"
+  },
+  {
+   "name": "Calmirie - mean",
+   "desc": "Calmirie - meaning 'centre' -|is located at the very hub of|the Middle Kingdoms"
+  },
+  {
+   "name": "This",
+   "desc": "This is a city of the|Eventor Horse|Tribe"
+  },
+  {
+   "name": "Framsburg",
+   "desc": "Framsburg is located at|the base of the giant|Mount Fram"
+  },
+  {
+   "name": "Magreth",
+   "desc": "Magreth is a poor city|deep inside the|Doomlands"
+  },
+  {
+   "name": "This recently-b",
+   "desc": "This recently-built extension|of Ethring is just south of|the River Maethel"
+  },
+  {
+   "name": "This",
+   "desc": "This is a city of the|Eventor Horse|Tribe"
+  },
+  {
+   "name": "Pyre",
+   "desc": "Pyre is famed for its|burials at|sea"
+  },
+  {
+   "name": "Nightleaf",
+   "desc": "Nightleaf is a tree city|of the Dark Elves of|Erythea"
+  },
+  {
+   "name": "Ebony houses th",
+   "desc": "Ebony houses the Dark|Elven school of|magic"
+  },
+  {
+   "name": "Maramit",
+   "desc": "Maramit, beside the gentle|hills of Carvis, is famed for|its tame elephants"
+  },
+  {
+   "name": "This beautiful ",
+   "desc": "This beautiful elven palace is|home to the royal family|of the Forest of Eldaron"
+  },
+  {
+   "name": "This sprawling ",
+   "desc": "This sprawling metropolis is|wedged between the River|Maethel and a mountain"
+  },
+  {
+   "name": "This city is",
+   "desc": "This city is|the capital of the Eventor|Horse Tribe"
+  },
+  {
+   "name": "This city of el",
+   "desc": "This city of elves was|named after the ancient|hero - Eldaron"
+  },
+  {
+   "name": "Set in a giant ",
+   "desc": "Set in a giant black tree,|this is the capital of the|Dark Elves"
+  },
+  {
+   "name": "The evil Duke D",
+   "desc": "The evil Duke Darian lives|here between the forest and|the marsh"
+  },
+  {
+   "name": "Darksword",
+   "desc": "Darksword is the centre|of martial training for|the Dark Elves"
+  },
+  {
+   "name": "This sombre vil",
+   "desc": "This sombre village guards|the pass to the dead city|of Morphia"
+  },
+  {
+   "name": "Rendul",
+   "desc": "Rendul is the religious|centre of the|Middle Kingdoms"
+  },
+  {
+   "name": "Starfire",
+   "desc": "Starfire is the trading|centre of the|Horse Tribes"
+  },
+  {
+   "name": "Pitchflame",
+   "desc": "Pitchflame is a small gathering|of Dark Elves on the Osterlin|Coast"
+  },
+  {
+   "name": "The city of Mor",
+   "desc": "The city of Morphia is|full of crypts and|tombs"
+  },
+  {
+   "name": "This",
+   "desc": "This is the chief city of|the Ailarth Horse|Tribe"
+  },
+  {
+   "name": "This dwarven ci",
+   "desc": "This dwarven citadel is located|next to a pale ghostly|mountain"
+  },
+  {
+   "name": "This",
+   "desc": "This is an enclave|of fierce goblin|warriors"
+  },
+  {
+   "name": "This",
+   "desc": "This is the Dwarven capital,|set in the heart of the Haunted|lands of Glanir"
+  },
+  {
+   "name": "This city belon",
+   "desc": "This city belongs to the|the Ailarth Horse|Tribe"
+  },
+  {
+   "name": "This dwarven ci",
+   "desc": "This dwarven city is set|next to a haunted range|of hills"
+  },
+  {
+   "name": "This",
+   "desc": "This is a small|village of|goblins"
+  },
+  {
+   "name": "Truestone",
+   "desc": "Truestone, despite its noble|name, is a poor|fishing-village"
+  },
+  {
+   "name": "The walls of Zu",
+   "desc": "The walls of Zur are magically|protected to keep out the evil|spirits of Glanir"
+  },
+  {
+   "name": "This small town",
+   "desc": "This small town is set on the|very edge of Glanir|the Haunted Land"
+  },
+  {
+   "name": "This",
+   "desc": "This is the chief city|of the Brill|Horse Tribe"
+  },
+  {
+   "name": "This vilage",
+   "desc": "This vilage is home to|a band of Gnole|raiders"
+  },
+  {
+   "name": "This",
+   "desc": "This is the capital of the|Isle of Lethe, famed for its|unicorns"
+  },
+  {
+   "name": "This village",
+   "desc": "This village is a mixture of|humans and goblins and other|creatures too!"
+  },
+  {
+   "name": "Point Haar",
+   "desc": "Point Haar is a port city|in which the Giants do most|of their trading"
+  },
+  {
+   "name": "This city",
+   "desc": "This city is the chief port|of the Isle of|Lethe"
+  },
+  {
+   "name": "This",
+   "desc": "This is a city belonging to|the Brill Horse|Tribe"
+  },
+  {
+   "name": "New Mirea",
+   "desc": "New Mirea is a recently|established outpost of the|Sirian Knights"
+  },
+  {
+   "name": "The orcs never ",
+   "desc": "The orcs never quite figured|out what to call this city, so|they named it Wot"
+  },
+  {
+   "name": "Norport",
+   "desc": "Norport is a rough and|dangerous seaside|town"
+  },
+  {
+   "name": "A poor outpost ",
+   "desc": "A poor outpost of Giants|along the Haarian|Way"
+  },
+  {
+   "name": "Daasev",
+   "desc": "Daasev is the centre of|the Giants' military|strength"
+  },
+  {
+   "name": "Trogaar",
+   "desc": "Trogaar is the home of the|Giants - ruled by the fire-mage|Conflagris"
+  },
+  {
+   "name": "Moraj",
+   "desc": "Moraj is a poor trading|city on the|coast"
+  },
+  {
+   "name": "Orcport",
+   "desc": "Orcport is a major|orcish sea|port"
+  },
+  {
+   "name": "Darev",
+   "desc": "Darev is a small|village of orcs on the edge|of an evil wood"
+  },
+  {
+   "name": "Chararg",
+   "desc": "Chararg is an unruly city|populated by many different|races"
+  },
+  {
+   "name": "Tempora",
+   "desc": "Tempora is a poor trading|city on the|coast"
+  },
+  {
+   "name": "Mong",
+   "desc": "Mong is an orcish village|renowned for its|fierce warriors"
+  },
+  {
+   "name": "Starmist",
+   "desc": "Starmist is one of the few|cities of Light Elves left in|Erythea"
+  },
+  {
+   "name": "Ussyrus",
+   "desc": "Ussyrus is the largest city|on the Ussyrian|Plains"
+  },
+  {
+   "name": "This orcish vil",
+   "desc": "This orcish village provides|much food to the rest of|Ussyria"
+  },
+  {
+   "name": "It",
+   "desc": "It is said that the markets of|Santoori hold every item|available to man!"
+  },
+  {
+   "name": "Jagrin",
+   "desc": "Jagrin is a small|village of orcs in|southern Ussyria"
+  },
+  {
+   "name": "Sorcerion",
+   "desc": "Sorcerion is the fabled|hidden city of|magic"
+  },
+  {
+   "name": "Xanyrin guards ",
+   "desc": "Xanyrin guards the|way into the|Valley of Mages"
+  }
+ ],
+ "scenarios/hadesha-campaign": [
+  {
+   "name": "This",
+   "desc": "This is where the Dream|Knights welcome travellers to|the Land of Dreams"
+  },
+  {
+   "name": "This city",
+   "desc": "This city is made from marble|and crystal|and satin"
+  },
+  {
+   "name": "Sathorien",
+   "desc": "Sathorien is a stopover|on the way to the Land of|Flight"
+  },
+  {
+   "name": "This",
+   "desc": "This is a city of merchants|outside the|dreamgate"
+  },
+  {
+   "name": "This city",
+   "desc": "This city is home of|the fabled|pegasi"
+  },
+  {
+   "name": "Ruled by the dw",
+   "desc": "Ruled by the dwarf-king,|this is the richest city in|the Lands of Dreams"
+  },
+  {
+   "name": "Morethil",
+   "desc": "Morethil is renowned|for its fine|ships"
+  },
+  {
+   "name": "Situated on the",
+   "desc": "Situated on the Road of|Flight, this is the Land of|Flight's largest port"
+  },
+  {
+   "name": "Next to this ci",
+   "desc": "Next to this city is|a dark and bottomless|chasm"
+  },
+  {
+   "name": "Greed",
+   "desc": "Greed is filled with cheating|back-stabbing|merchants"
+  },
+  {
+   "name": "This",
+   "desc": "This is a poor village on|the border of the|Land of Flight"
+  },
+  {
+   "name": "Hunger",
+   "desc": "Hunger is a city of poor folk|all trying to gain advantage|over each other"
+  },
+  {
+   "name": "Jeras",
+   "desc": "Jeras is a small and|unimportant|village"
+  },
+  {
+   "name": "From Temesset t",
+   "desc": "From Temesset the knights|watch over the land|of greed"
+  },
+  {
+   "name": "This city marks",
+   "desc": "This city marks the border|of the Lands of|Greed"
+  },
+  {
+   "name": "This bleak outp",
+   "desc": "This bleak outpost guards the|way into the Land of|Nightmares"
+  },
+  {
+   "name": "Lyros",
+   "desc": "Lyros is built at the base|of the tall dark Mountains|of Nightmare"
+  },
+  {
+   "name": "Soaria",
+   "desc": "Soaria is home to many|flying|creatures"
+  },
+  {
+   "name": "Aria",
+   "desc": "Aria is a waystop for|travellers on the road to|the Lands of Nightmare"
+  },
+  {
+   "name": "This citadel gu",
+   "desc": "This citadel guards the pass|to the land of the|Dream Knights"
+  },
+  {
+   "name": "The citadel of ",
+   "desc": "The citadel of knowledge is|full of those hungry for|learning"
+  },
+  {
+   "name": "This citadel gu",
+   "desc": "This citadel guards the pass|to the Lands of|Greed"
+  },
+  {
+   "name": "This city",
+   "desc": "This city is famed for|its mighty|griffons"
+  },
+  {
+   "name": "This city guard",
+   "desc": "This city guards the pass|to the Land of|Nightmares"
+  },
+  {
+   "name": "This",
+   "desc": "This is the home of the evil|Lord of|Nightmares"
+  },
+  {
+   "name": "This citadel gu",
+   "desc": "This citadel guards the pass|to the Lands of|Flight"
+  },
+  {
+   "name": "Oblivion",
+   "desc": "Oblivion is full of thoughtless|uncaring|people"
+  },
+  {
+   "name": "This city",
+   "desc": "This city is built upon a|hill, overlooking a griffon's|eyrie"
+  },
+  {
+   "name": "Airithark",
+   "desc": "Airithark is an outlying town|in the Lands of|Greed"
+  },
+  {
+   "name": "Unbeing",
+   "desc": "Unbeing is almost|a city of|ghosts"
+  },
+  {
+   "name": "This city",
+   "desc": "This city, surrounded by hills,|is full of screaming|terrors"
+  },
+  {
+   "name": "This city alway",
+   "desc": "This city always seems to|be covered by the shadows of|the Mountains of Nightmare"
+  },
+  {
+   "name": "Dearth",
+   "desc": "Dearth is a city full of|starving hungry|beggars"
+  },
+  {
+   "name": "This city guard",
+   "desc": "This city guards the bridge|into the Lands of|Beauty"
+  },
+  {
+   "name": "This citadel gu",
+   "desc": "This citadel guards the pass|to the Lands of|Beauty"
+  },
+  {
+   "name": "Ellenith",
+   "desc": "Ellenith is a tiny but beautiful|village on the edge of|the Land of Beauty"
+  },
+  {
+   "name": "This citadel gu",
+   "desc": "This citadel guards the pass|to the Lands of|Power"
+  },
+  {
+   "name": "Seapoint",
+   "desc": "Seapoint is a poor|fishing|village"
+  },
+  {
+   "name": "This",
+   "desc": "This is another|of the cities owned by|Minotaurs"
+  },
+  {
+   "name": "Nightgate lies ",
+   "desc": "Nightgate lies at the foot|of the Mountains|of Nightmare"
+  },
+  {
+   "name": "This city",
+   "desc": "This city is owned|by|Minotaurs"
+  },
+  {
+   "name": "The city of Hig",
+   "desc": "The city of High Vale sits|on the border of three|lands"
+  },
+  {
+   "name": "This",
+   "desc": "This is the city of the|Lord of Power, Master|of Dragons"
+  },
+  {
+   "name": "Many folk mix i",
+   "desc": "Many folk mix in this city,|including the Minotaurs|of Bulldar"
+  },
+  {
+   "name": "Fairway",
+   "desc": "Fairway is a travellers'|stop on the Road|of Beauty"
+  },
+  {
+   "name": "This city",
+   "desc": "This city is home to|a race of|Minotaurs"
+  },
+  {
+   "name": "Uhanith",
+   "desc": "Uhanith is a small|garrison-city in the|Lands of Power"
+  },
+  {
+   "name": "Controll houses",
+   "desc": "Controll houses the biggest|library in all the|dreamlands"
+  },
+  {
+   "name": "The name of thi",
+   "desc": "The name of this city means|'very beautiful' in a long-dead|language"
+  },
+  {
+   "name": "Thord",
+   "desc": "Thord is a city of mighty|warriors, deep inside|the lands of Power"
+  },
+  {
+   "name": "Esge houses the",
+   "desc": "Esge houses the Summer|Palace of the Lord|of Power"
+  },
+  {
+   "name": "Jariz",
+   "desc": "Jariz is a waystop for|travellers on the Road|of Power"
+  },
+  {
+   "name": "The city of Bea",
+   "desc": "The city of Beauty is the|fairest structure in all|the dreamlands"
+  },
+  {
+   "name": "Jarinor",
+   "desc": "Jarinor is a city|of|mercenaries"
+  },
+  {
+   "name": "Fayre",
+   "desc": "Fayre is famous for its|tall Glasspire|Tower"
+  },
+  {
+   "name": "Valepass",
+   "desc": "Valepass is built at the base|of a pass over the|Mountains of Beauty"
+  },
+  {
+   "name": "Bayton",
+   "desc": "Bayton is a small|fishing-village, ignored by|almost everyone"
+  },
+  {
+   "name": "This ancient se",
+   "desc": "This ancient settlement nestles|between the lands of beauty|and sloth"
+  },
+  {
+   "name": "This",
+   "desc": "This is the main port city|of the Lands of|Beauty"
+  },
+  {
+   "name": "Fireport",
+   "desc": "Fireport is the main port|in the lands of|fire"
+  },
+  {
+   "name": "This city guard",
+   "desc": "This city guards the bridge|to the Lands of|Fire"
+  },
+  {
+   "name": "Rose",
+   "desc": "Rose is a city filled with|beautiful things sculpted from|living fire"
+  },
+  {
+   "name": "This castle",
+   "desc": "This castle is near the pass|leading to the Lands|of Beauty"
+  },
+  {
+   "name": "Orodargin",
+   "desc": "Orodargin is a waystop for|those fools wishing to enter|the Lands of Sloth"
+  },
+  {
+   "name": "Redwing",
+   "desc": "Redwing is home of the|Lord of Fire's feared|firebats"
+  },
+  {
+   "name": "Draggorin marks",
+   "desc": "Draggorin marks the edge|of the lands of|Sloth"
+  },
+  {
+   "name": "Sloth",
+   "desc": "Sloth is ruled by a race|of huge and lazy|giants"
+  },
+  {
+   "name": "Dethog",
+   "desc": "Dethog is an untidy|city of giants and|cut-throats"
+  },
+  {
+   "name": "This",
+   "desc": "This is the city of those|injured and maimed by|fire"
+  },
+  {
+   "name": "Fire",
+   "desc": "Fire is a way-stop for|travellers in the lands|of fire"
+  },
+  {
+   "name": "This",
+   "desc": "This is another filthy|marsh-city of the|giants"
+  },
+  {
+   "name": "Flame",
+   "desc": "Flame is a way-stop for|travellers in the lands|of fire"
+  },
+  {
+   "name": "This",
+   "desc": "This is another filthy|marsh-city of the lazy|giants"
+  },
+  {
+   "name": "Redhome",
+   "desc": "Redhome is a poor village in|the lands of|fire"
+  },
+  {
+   "name": "Sludge",
+   "desc": "Sludge is half-buried|deep within the|marsh"
+  },
+  {
+   "name": "Heat",
+   "desc": "Heat is the home of the|Lord of Fire's feared|hellhounds"
+  },
+  {
+   "name": "Hethbright",
+   "desc": "Hethbright is a poor|village in the lands|of fire"
+  },
+  {
+   "name": "Ooze",
+   "desc": "Ooze is built on a small|hill, surrounded by the stench|of the marsh"
+  },
+  {
+   "name": "This citadel",
+   "desc": "This citadel is the capital of|the mad demon-calling|Lord of Fire"
+  },
+  {
+   "name": "The free city o",
+   "desc": "The free city of Point is|not owned by the giants of|the marsh"
+  }
+ ],
+ "scenarios/isladia-campaign": [
+  {
+   "name": "The tiny town o",
+   "desc": "The tiny town of Aislia|is located on the Island|of Berthoric"
+  },
+  {
+   "name": "The humid city ",
+   "desc": "The humid city of Tears|is capital of the Land|of Tierremar"
+  },
+  {
+   "name": "From the walls ",
+   "desc": "From the walls of Grief,|one can often hear the|Weeping God"
+  },
+  {
+   "name": "Northreach",
+   "desc": "Northreach is a wild place|constantly at war with|Zhoraghia"
+  },
+  {
+   "name": "Banik",
+   "desc": "Banik is a small fishing|village renowned for|its boats"
+  },
+  {
+   "name": "The town of Roc",
+   "desc": "The town of Rocksedge|is famous for its mighty|war-mammoths!"
+  },
+  {
+   "name": "The outpost of ",
+   "desc": "The outpost of Rokmarch|is fairly poorly|garrisoned (usually)!"
+  },
+  {
+   "name": "The wailing of ",
+   "desc": "The wailing of the Weeping|God drifts across the River|of Tears to Slatear"
+  },
+  {
+   "name": "The largest cit",
+   "desc": "The largest city on Chimera|Isle is home to some|strange beasts"
+  },
+  {
+   "name": "As well as bein",
+   "desc": "As well as being gateway to|Tierremar, Alethor holds a|mixture of men and elves"
+  },
+  {
+   "name": "This small city",
+   "desc": "This small city houses the|famous Tower of|Ever-Changing Color"
+  },
+  {
+   "name": "Zhoragh",
+   "desc": "Zhoragh is ruled by the|lich-queen of the same|name"
+  },
+  {
+   "name": "Port Zur",
+   "desc": "Port Zur is the|main port of|Zhoraghia"
+  },
+  {
+   "name": "Norpoint operat",
+   "desc": "Norpoint operates a|ferry to the infamous|Chimera Isle"
+  },
+  {
+   "name": "Stonefell",
+   "desc": "Stonefell is the home|of the mighty|Stone Giants"
+  },
+  {
+   "name": "Zhoragh the Unh",
+   "desc": "Zhoragh the Unholy has|built a palace in Necropolis,|the City of Death"
+  },
+  {
+   "name": "The cat-worship",
+   "desc": "The cat-worshipping|Felinorians are all that remain|of a once-mighty empire"
+  },
+  {
+   "name": "Sheaf holds the",
+   "desc": "Sheaf holds the famous|Magical|College"
+  },
+  {
+   "name": "Port Rhul",
+   "desc": "Port Rhul is a small|port in|Zhoraghia"
+  },
+  {
+   "name": "Khathirk",
+   "desc": "Khathirk is the|northernmost of|the Dwarvish cities"
+  },
+  {
+   "name": "Thon",
+   "desc": "Thon is a centre of food|production in|Zhoraghia"
+  },
+  {
+   "name": "Nerig",
+   "desc": "Nerig is a poor|fishing|village"
+  },
+  {
+   "name": "Nith",
+   "desc": "Nith is a centre of food|production in|Zhoraghia"
+  },
+  {
+   "name": "The tall fair c",
+   "desc": "The tall fair city of|Aspenhome is the capital|of the Light Elves"
+  },
+  {
+   "name": "Quartz",
+   "desc": "Quartz is a successful|mining|operation"
+  },
+  {
+   "name": "Khaz Gate",
+   "desc": "Khaz Gate is the main way|across to the wild coast for|Dwarves seeking adventure"
+  },
+  {
+   "name": "Granite",
+   "desc": "Granite is a successful|mining|vilage"
+  },
+  {
+   "name": "The high-walled",
+   "desc": "The high-walled city of|Twenoria is ruled by|Monks and Mages"
+  },
+  {
+   "name": "Tylinith",
+   "desc": "Tylinith is the Twenorian|city of Craftsmen and|Artisans"
+  },
+  {
+   "name": "The citadel of ",
+   "desc": "The citadel of Portalle|guards one of the entrances|to Aspenhome"
+  },
+  {
+   "name": "Neriddin",
+   "desc": "Neriddin is the Twenorian|trade|port"
+  },
+  {
+   "name": "With the help o",
+   "desc": "With the help of a magical|guardian, the Giants watch|the Mercanians from here"
+  },
+  {
+   "name": "Garikh",
+   "desc": "Garikh is a Dwarvish|city famed for its|silver"
+  },
+  {
+   "name": "Greenhaven",
+   "desc": "Greenhaven is the|major port of|Aspenhome"
+  },
+  {
+   "name": "Shattercove",
+   "desc": "Shattercove is the capital|of the Dark Dwarven|empire"
+  },
+  {
+   "name": "Leshnor",
+   "desc": "Leshnor is the nothernmost|city in direct contact|with Goldport"
+  },
+  {
+   "name": "Lindenway",
+   "desc": "Lindenway is the centre|of Elven|history and learning"
+  },
+  {
+   "name": "Jasmon",
+   "desc": "Jasmon is a small trade|outpost along the|Leshnor Way"
+  },
+  {
+   "name": "The wise monks ",
+   "desc": "The wise monks of Trelar|are well-versed in the arts|of war!"
+  },
+  {
+   "name": "When the monast",
+   "desc": "When the monastery at Trelar|overflowed with monks,|another was built here!"
+  },
+  {
+   "name": "Ghag",
+   "desc": "Ghag is a wild outpost|filled with mercenaries|and cut-throats"
+  },
+  {
+   "name": "The city of Elf",
+   "desc": "The city of Elfgard keeps|watch over the Mercanian|border"
+  },
+  {
+   "name": "Pagor",
+   "desc": "Pagor is a Dwarvish outpost|along the Verkanian|Way"
+  },
+  {
+   "name": "The keep of Asp",
+   "desc": "The keep of Aspenwatch|has tried to launch many trade|agreements with the Elves"
+  },
+  {
+   "name": "Tethrahn",
+   "desc": "Tethrahn is the centre of|technology in the Mercanian|Empire"
+  },
+  {
+   "name": "Verkania",
+   "desc": "Verkania is the southern|trading city of the|Dark Dwarves"
+  },
+  {
+   "name": "This keep casts",
+   "desc": "This keep casts its gaze over|all of the|Bloodlands"
+  },
+  {
+   "name": "Goldport",
+   "desc": "Goldport is capital of|the rich Mercanian|Empire"
+  },
+  {
+   "name": "Silverway",
+   "desc": "Silverway is the|sister city to|Goldport"
+  },
+  {
+   "name": "The tiny stocka",
+   "desc": "The tiny stockade of|Theg is usually|poorly defended"
+  },
+  {
+   "name": "Thanbro",
+   "desc": "Thanbro is a lonely outpost|inhabited by both Minotaurs|and humans"
+  },
+  {
+   "name": "Grong",
+   "desc": "Grong is an|Orcish supply|centre"
+  },
+  {
+   "name": "This city takes",
+   "desc": "This city takes its name from|the road which leads towards|the Bloodlands"
+  },
+  {
+   "name": "Jorin",
+   "desc": "Jorin is a poor village on|the edge of a Dark Elven|forest"
+  },
+  {
+   "name": "Axthresh",
+   "desc": "Axthresh is the home of|the Minotaur Lords, oft-time|allies to the Knights"
+  },
+  {
+   "name": "The Mercanians ",
+   "desc": "The Mercanians try to trade|with the Ogres from this|city"
+  },
+  {
+   "name": "Ak-Rhul",
+   "desc": "Ak-Rhul is a Dark Elven|City, having little contact with|anyone"
+  },
+  {
+   "name": "Blademor",
+   "desc": "Blademor is a sprawling town|full of|Minotaurs"
+  },
+  {
+   "name": "Thorg",
+   "desc": "Thorg is a town full|of mercenaries and|cut-throats"
+  },
+  {
+   "name": "Thuril",
+   "desc": "Thuril is a small keep|overlooking the|Highwood River"
+  },
+  {
+   "name": "Thesit",
+   "desc": "Thesit is a poor village|which is often invaded by|many nations"
+  },
+  {
+   "name": "Mercanoi trades",
+   "desc": "Mercanoi trades horses from|the Horselands with the|Mercanians"
+  },
+  {
+   "name": "Knightsport tra",
+   "desc": "Knightsport trades mainly|with Cumulus on the Isle|of Winds"
+  },
+  {
+   "name": "The city of Gn'",
+   "desc": "The city of Gn'thar is|a true mixture of all|races"
+  },
+  {
+   "name": "Cumulus",
+   "desc": "Cumulus is the largest port|city on the Isle of the|Winds"
+  },
+  {
+   "name": "Craag Keep",
+   "desc": "Craag Keep is set high|on a dark rocky|crag"
+  },
+  {
+   "name": "This city",
+   "desc": "This city is the centre|of the Thanoi|horse trade"
+  },
+  {
+   "name": "Horsepeak",
+   "desc": "Horsepeak is built in the|shadow of Mount Equus,|home of the Horse God"
+  },
+  {
+   "name": "Solinor",
+   "desc": "Solinor is a city of Dark|Elven Mages in the|Forest of Whispers"
+  },
+  {
+   "name": "This Horselands",
+   "desc": "This Horselands village|is near a flock of|pegasi"
+  },
+  {
+   "name": "The high city o",
+   "desc": "The high city of Bloodhorn|is ruled by a ruthless|Ogre-Mage"
+  },
+  {
+   "name": "The tall white ",
+   "desc": "The tall white city of Cloudsend|is the home of the|Cloud Knights"
+  },
+  {
+   "name": "Southway",
+   "desc": "Southway is a fishing village|supplying some of their catch|to the Knight's Isle"
+  },
+  {
+   "name": "Manetop",
+   "desc": "Manetop is built within sight|of the holy mountain,|Mount Equus"
+  },
+  {
+   "name": "A city in the H",
+   "desc": "A city in the Horselands|renowned for its fiery|palominos"
+  },
+  {
+   "name": "Stratus",
+   "desc": "Stratus is the major producer|of food on the Isle of the|Winds"
+  },
+  {
+   "name": "The town of Sum",
+   "desc": "The town of Summut|is set upon a small|plateau"
+  },
+  {
+   "name": "Firemane",
+   "desc": "Firemane is the centre for|pilgrims journeying to|Mount Equus"
+  },
+  {
+   "name": "Nimbus",
+   "desc": "Nimbus is the centre of|the Knight's Training on the|Isle of the Winds"
+  },
+  {
+   "name": "Horn",
+   "desc": "Horn is one of the few|places in Isladia where unicorns|can be found"
+  }
+ ],
+ "scenarios/isles-of-sorcery": [
+  {
+   "name": "Hornleaf",
+   "desc": "Hornleaf is a lonely town|on Unicorn|Isle"
+  },
+  {
+   "name": "This city was b",
+   "desc": "This city was built inside|a huge dusty|crater"
+  },
+  {
+   "name": "Crescent",
+   "desc": "Crescent is the major|supplier of food to the|White College"
+  },
+  {
+   "name": "The White Colle",
+   "desc": "The White College is the|centre of learning for all|magicians"
+  },
+  {
+   "name": "The Green Colle",
+   "desc": "The Green College is the|centre of learning for the|Druids"
+  },
+  {
+   "name": "The city of Cal",
+   "desc": "The city of Caldera is|periodically destroyed by|the Volcano"
+  },
+  {
+   "name": "Aentvale",
+   "desc": "Aentvale is a tiny fishing|village on Unicorn|Isle"
+  },
+  {
+   "name": "Moonlight",
+   "desc": "Moonlight is the major|supplier of arms to the|White College"
+  },
+  {
+   "name": "Grave",
+   "desc": "Grave is the home of|the Lich-Lord|Zharikk"
+  },
+  {
+   "name": "Tomstone",
+   "desc": "Tomstone is often referred|to as a 'Ghost of|a town'"
+  },
+  {
+   "name": "This magical ci",
+   "desc": "This magical citadel is|home to the Great Orb|of the Dragon"
+  },
+  {
+   "name": "Gale",
+   "desc": "Gale is famed for its strong|ships and foul|weather"
+  },
+  {
+   "name": "Star",
+   "desc": "Star is the biggest port|on the Isle of the|Star"
+  },
+  {
+   "name": "The city of Soc",
+   "desc": "The city of Socket is|located near a deep|murky lake"
+  },
+  {
+   "name": "The Blue Colleg",
+   "desc": "The Blue College is the|centre of learning for all|Summoners"
+  },
+  {
+   "name": "The citadel of ",
+   "desc": "The citadel of Waste is|home to the Giant-Lord|Kron"
+  },
+  {
+   "name": "Decay",
+   "desc": "Decay is the major port|on|Skull Island"
+  },
+  {
+   "name": "Celeste",
+   "desc": "Celeste is a small fishing|village on the Isle of|the Star"
+  },
+  {
+   "name": "The town of Paa",
+   "desc": "The town of Paarch has not|seen rain for 10|years"
+  },
+  {
+   "name": "The dark Colleg",
+   "desc": "The dark College is the|centre of learning for all|necromancers"
+  }
+ ],
+ "scenarios/tutoria": [
+  {
+   "name": "Skullcrag",
+   "desc": "Skullcrag is the starting city of|your enemy.  When he has no|cities left, you have won!"
+  },
+  {
+   "name": "Dragonwood can ",
+   "desc": "Dragonwood can produce elves|and dragons.  Dragons are|powerful flying armies."
+  },
+  {
+   "name": "Origin",
+   "desc": "Origin is your starting city.|At the beginning of the game|it is the only city you own"
+  },
+  {
+   "name": "Zekond",
+   "desc": "Zekond is the closest city to|your capital.  You should attack|it first!"
+  },
+  {
+   "name": "The city of Isl",
+   "desc": "The city of Isle is on a separate|island from you.  You must turn|your men into boats to cross!"
+  },
+  {
+   "name": "This city",
+   "desc": "This city is aptly named.  The|quickest way here is with a|boat!"
+  }
+ ]
+}

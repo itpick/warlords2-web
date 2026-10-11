@@ -96,15 +96,20 @@ test('STOP then Done sends -1; Escape cancels; a cancelled release fires nothing
   expect(b.g.ctl.state.cities[MIREA]!.production).toBe(-1);
 });
 
-test('the Info, Build and Vectoring tabs beep (milestone 5); the Production tab does nothing', () => {
+test('the tabs switch panes; the Production tab re-selects nothing (citywin panes)', () => {
   const { g, cw } = cityScreen('city_t1_full.png');
   const ui: UiRequest[] = [];
   g.ctl.onUi = u => ui.push(u);
-  for (let i = 0; i < 4; i++) {
-    const x = 249 + 252 + 47 * i + 20, y = 150 + 287 + 20;
+  // Info -> Build -> Vectoring, each a pane switch with no beep; back to Production
+  for (const want of [0, 1, 3]) {
+    const x = 249 + 252 + 47 * want + 20, y = 150 + 287 + 20;
     cw.mouseDown!(ev(x, y)); cw.mouseUp!(ev(x, y));
+    expect(cw.tab).toBe(want);
   }
-  expect(ui).toEqual([{ kind: 'beep' }, { kind: 'beep' }, { kind: 'beep' }]);
+  const x = 249 + 252 + 47 * 2 + 20, y = 150 + 287 + 20;
+  cw.mouseDown!(ev(x, y)); cw.mouseUp!(ev(x, y));
+  expect(cw.tab).toBe(2);
+  expect(ui).toEqual([]);
 });
 
 test('original speed: keys are ignored for the first 30 ticks', async () => {

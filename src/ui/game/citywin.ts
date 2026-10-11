@@ -5,7 +5,9 @@
 // Choosing a slot or STOP changes only the window's selection; Done (or Return / Enter) sends
 // setProduction, but only when the choice differs from the city's production (ruling, M2 Task
 // 17: the remake recommitted on every Done; a running countdown is kept); Escape cancels.
-// The Info, Build and Vectoring panes are milestone 5: their tabs draw, a click on them beeps.
+// The Info (3301), Build (3302) and Vectoring (3304) panes: a tab click switches panes; tabs 1-3
+// on a foreign city jump to the player's own nearest city (PPC FUN_1002bf64; SysBeep when the
+// player has none), tab 0 works on the viewed city, and a foreign city opens on Info.
 // The TPROD / TPROD2 / TSELECT tutorial pages are milestone 5.
 import type { Port } from '../../gfx/port';
 import { rect, insetRect, type Rect } from '../../gfx/bitmap';
@@ -36,7 +38,7 @@ const TITLE = rect(245, 20, 245 + 268, 20 + 39);           // TSunkenText, Illur
 const TABS = [0, 1, 2, 3].map(i => rect(252 + 47 * i, 287, 292 + 47 * i, 327));   // info buil prod vect
 const DONE_OUTER = rect(437, 292, 505, 321);               // 'ok' with its 'outl' ring
 const DONE_BTN = insetRect(DONE_OUTER, 4, 4);
-const PROD_TAB = 2;
+const INFO_TAB = 0, BUILD_TAB = 1, PROD_TAB = 2, VECTOR_TAB = 3;
 // View 3303 (Production), origin P = (245, 20)
 const PL = 245, PT = 20;
 const ARM = [0, 1, 2, 3].map(i => rect(PL + 8 + 48 * i, PT + 82, PL + 8 + 48 * i + 32, PT + 82 + 30));   // arm1-4
@@ -51,7 +53,7 @@ const KEY_GUARD_MS = 30 * 1000 / 60;
 const inside = (r: Rect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 
 export type CityAnswer = { unitType: number } | null;
-export type CityWindowOptions = { speed?: Speed; now?: () => number };
+export type CityWindowOptions = { speed?: Speed; now?: () => number; startTab?: number };
 
 export class CityWindow implements Win {
   readonly name = 'city';
@@ -62,7 +64,11 @@ export class CityWindow implements Win {
   selected: number;
   private settle!: (r: CityAnswer) => void;
   private settled = false;
-  private readonly tab = PROD_TAB;
+  /** The shown pane (main.c's `tab`) and the city it shows: tabs 1-3 on a foreign city jump to
+   *  the player's own nearest city, so the pane's city can differ from the one opened. */
+  tab: number;
+  city: number;
+  private readonly tabArg: number;
   /** The slots shown (arm1..arm4): the city's slot types in slot order, naval types only in a
    *  port, duplicates dropped. */
   private readonly types: number[] = [];
@@ -72,11 +78,15 @@ export class CityWindow implements Win {
   /** The button pressed (it acts on the release inside it, TrackControl). */
   private pressed: { kind: 'done' | 'stop' | 'tab'; i: number } | null = null;
 
-  constructor(private readonly a: Assets, private readonly ctl: GameController, private readonly city: number, opts: CityWindowOptions = {}) {
+  constructor(private readonly a: Assets, private readonly ctl: GameController, city: number, opts: CityWindowOptions = {}) {
     this.done = new Promise(res => { this.settle = res; });
     this.speed = opts.speed ?? currentSpeed();
     this.now = opts.now ?? (() => performance.now());
     this.opened = this.now();
+    this.tabArg = opts.startTab ?? PROD_TAB;
+    this.city = city;
+    // main.c ShowCityWindow: a foreign city opens on Info (its tabs 1-3 jump to an own city)
+    this.tab = ctl.state.cities[city]!.owner === ctl.state.current ? this.tabArg : INFO_TAB;
     const c = ctl.state.cities[city]!, port = (c.flags & 0x08) !== 0;
     for (const t of c.slots) {
       if (t < 0 || t >= ctl.w.units.length) continue;
@@ -95,6 +105,28 @@ export class CityWindow implements Win {
     if (!commit || c.owner !== this.ctl.state.current || this.selected === c.production) { this.settle(null); return; }
     this.ctl.send({ type: 'setProduction', city: this.city, unitType: this.selected });
     this.settle({ unitType: this.selected });
+  }
+
+  /** main.c ShowCityWindow's tab click (PPC FUN_1002bf64): tab 0 shows the viewed city; tabs 1-3
+   *  on a foreign city re-point the window at the player's own city nearest the viewed one
+   *  (squared distance; SysBeep when the player has none) and then switch. */
+  private pickTab(i: number): void {
+    const s = this.ctl.state;
+    if (i !== INFO_TAB && s.cities[this.city]!.owner !== s.current) {
+      const from = s.cities[this.city]!;
+      let best = -1, bd = Infinity;
+      for (let ci = 0; ci < s.cityCount; ci++) {
+        const c2 = s.cities[ci]!;
+        if (c2.sType >= 2 || c2.owner !== s.current) continue;
+        const dx = c2.x - from.x, dy = c2.y - from.y, d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = ci; }
+      }
+      if (best < 0) { this.ctl.onUi({ kind: 'beep' }); return; }
+      this.city = best;
+      this.selected = s.cities[best]!.production >= 0 ? s.cities[best]!.production : -1;
+    }
+    this.tab = i;
+    this.ctl.onChange();
   }
 
   /** main.c ShowCityWindow (tab 2): the CAPITAL banner of PICT 30011 (side*32, 36) 32x23 keyed on
@@ -187,8 +219,7 @@ export class CityWindow implements Win {
     if (inside(DONE_BTN, x, y)) { this.pressed = { kind: 'done', i: 0 }; return; }
     if (this.selected >= 0 && inside(STOP, x, y)) { this.pressed = { kind: 'stop', i: 0 }; return; }
     const ti = TABS.findIndex(r => inside(r, x, y));
-    if (ti >= 0) { if (ti !== this.tab) this.pressed = { kind: 'tab', i: ti }; return; }
-    // a slot (TProdView) takes the press
+    if (ti >= 0) { if (ti !== this.tab) this.pressed = { kind: 'tab', i: ti }; return; }    // a slot (TProdView) takes the press
     const si = ARM.findIndex((r, i) => i < this.types.length && inside(r, x, y));
     if (si >= 0 && this.selected !== this.types[si]) { this.selected = this.types[si]!; this.ctl.onChange(); }
   }
@@ -200,7 +231,7 @@ export class CityWindow implements Win {
     const [x, y] = this.local(e);
     if (b.kind === 'done' && inside(DONE_BTN, x, y)) this.finish(true);
     else if (b.kind === 'stop' && inside(STOP, x, y)) { this.selected = -1; this.ctl.onChange(); }
-    else if (b.kind === 'tab' && inside(TABS[b.i]!, x, y)) this.ctl.onUi({ kind: 'beep' });   // panes: milestone 5
+    else if (b.kind === 'tab' && inside(TABS[b.i]!, x, y)) this.pickTab(b.i);
   }
 
   /** main.c ShowCityWindow's key handling: Return / Enter = Done, Escape cancels. */
