@@ -234,7 +234,7 @@ export function aiStepRedispatch(s: GameState, w: World, p: number, late: boolea
       if (aiRecMaxMoves(a) > (a.mp & 0xff)) continue;          // has moved
       if (o.type === 1 && !realCity(s, w, o.target)) {
         const tgt = o.target;
-        for (let j = s.armies.length - 1; j >= 0; j--) {
+        for (let j = Math.min(s.armies.length, MAX_ARMIES) - 1; j >= 0; j--) {
           const b2 = s.armies[j]!;
           const oj = s.aiOrders[j]!;
           if (aiRecMine(s, p, j) && b2.x === a.x && b2.y === a.y && oj.type === 1 && oj.target === tgt) { oj.type = 0; oj.front = 0; }

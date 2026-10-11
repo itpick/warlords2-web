@@ -147,7 +147,7 @@ export function aiRegroup(s: GameState, w: World, p: number, units: AIUnitSnap[]
     }
   }
   // AICompactEmpty
-  for (let r = s.armies.length - 1; r >= 0; r--) {
+  for (let r = Math.min(s.armies.length, MAX_ARMIES) - 1; r >= 0; r--) {
     const a = s.armies[r]!;
     if (a.owner === p && a.types[0] === EMPTY) removeArmy(s, w, r);
   }

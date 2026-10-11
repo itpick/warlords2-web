@@ -255,12 +255,16 @@ export class GameFlow {
     c.onChange();
   }
 
-  /** The map as the engine stood at an aiShow: its armies and city owners over the final state. */
+  /** The map as the engine stood at an aiShow: the event's sparse armies (the shown stack at its
+   *  record indexes) filled from the final state — the whole-table clone per shown move made
+   *  computer turns crawl at 1000 records. */
   private aiFrame(e: Extract<GameEvent, { type: 'aiShow' }>): GameState {
     const st = this.ctl.state;
+    const armies = st.armies.slice();
+    for (const [i, a] of e.armies.entries()) if (a) armies[i] = a;
     return {
       ...st,
-      armies: e.armies,
+      armies,
       cities: st.cities.map((ct, i) => (e.owners[i] === undefined || e.owners[i] === ct.owner ? ct : { ...ct, owner: e.owners[i]! })),
     };
   }

@@ -39,7 +39,7 @@ function heroList(s: GameState, w: World, p: number): HeroInfo {
   };
   b.heroCount = 0;
   let n = 0;
-  for (let i = s.armies.length - 1; i >= 0 && n < 6; i--) {
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0 && n < 6; i--) {
     if (!aiRecMine(s, p, i) || !aiRecHasHero(s.armies[i]!)) continue;
     const a = s.armies[i]!;
     h.rec[n] = i;
@@ -372,7 +372,7 @@ export function aiHeroOffer(s: GameState, w: World, p: number): void {
   let cnt = 0, totalH = 0, myH = 0;
   for (let ci = 0; ci < cc; ci++) if (s.cities[ci]!.sType < 2 && s.cities[ci]!.owner === p) cnt++;
   const cap = cnt >= 40 ? 6 : 5;
-  for (let r = s.armies.length - 1; r >= 0; r--)
+  for (let r = Math.min(s.armies.length, MAX_ARMIES) - 1; r >= 0; r--)
     for (const t of s.armies[r]!.types) if (t === HERO) { totalH++; if (s.armies[r]!.owner === p) myH++; }
   if (totalH >= 40 || myH >= cap) return;
   const cost = myH ? dice(s, 1, 600, 1000) : dice(s, 1, 400, 300);

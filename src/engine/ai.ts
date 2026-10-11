@@ -377,7 +377,7 @@ export function aiHeroCensus(s: GameState, p: number): void {
   const b = s.ai[p]!;
   b.questCity = aiQuestCityHook(s, p);
   b.heroCount = 0;
-  for (let i = s.armies.length - 1; i >= 0 && b.heroCount < 6; i--) {
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0 && b.heroCount < 6; i--) {
     const a = s.armies[i]!;
     if (a.owner !== p || a.types[0] === 0xff || a.x < 0) continue;
     if (!a.types.some(t => t === 0x1c)) continue;

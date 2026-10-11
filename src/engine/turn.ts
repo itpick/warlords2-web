@@ -70,7 +70,7 @@ export function eliminateDeadPlayers(s: GameState, w: World, ev: GameEvent[]): v
     let has = false;
     for (let ci = 0; ci < cc && !has; ci++) if (s.cities[ci]!.sType < 2 && s.cities[ci]!.owner === p) has = true;
     if (has) continue;
-    for (let ri = s.armies.length - 1; ri >= 0; ri--)
+    for (let ri = Math.min(s.armies.length, MAX_ARMIES) - 1; ri >= 0; ri--)
       if (s.armies[ri]!.owner === p) removeArmy(s, w, ri);
     pl.gold = 0;                                           // gs+0x186+p*0x14
     for (let q = 0; q < 8; q++) {                          // DIPLO_HOSTILE (1) proposed and effective

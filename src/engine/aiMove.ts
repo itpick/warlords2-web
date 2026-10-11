@@ -35,12 +35,18 @@ export function aiMovesShown(s: GameState): boolean {
 
 /** main.c AIShowStack (PPC FUN_100651cc / FUN_10055c64): the stack led by `lead` is selected
  *  (halo), RevealTile keeps it in view and the map is redrawn, one tick. The event carries the
- *  armies and city owners as they stand, which the screen draws until the next aiShow. */
+ *  armies and city owners as they stand, which the screen draws until the next aiShow. At 1000
+ *  records the whole-table clone per shown stack dominated a computer turn (measured ~80%), so
+ *  the event carries a sparse array: the shown stack's records at their own indexes, holes
+ *  elsewhere (the screen fills them from the live state; src/ui/game/flow.ts aiFrame). */
 export function aiShowStack(s: GameState, p: number, lead: number, ev: GameEvent[]): void {
   if (!aiMovesShown(s) || lead < 0 || !s.armies[lead]) return;
+  const shown = s.aiOrders[lead]?.group === AI_GROUP_TAG
+    ? s.armies.map((a, i) => (a.group === AI_GROUP_TAG && a.owner === p ? a : i === lead ? a : undefined))
+    : s.armies.map((a, i) => (i === lead ? a : undefined));
   ev.push({
     type: 'aiShow', player: p, lead,
-    armies: structuredClone(s.armies), owners: s.cities.map(c => c.owner),
+    armies: structuredClone(shown) as typeof s.armies, owners: s.cities.map(c => c.owner),
   });
 }
 

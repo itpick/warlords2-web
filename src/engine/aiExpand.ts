@@ -221,7 +221,7 @@ function poolUnits(s: GameState, w: World, p: number, ci: number, R: number, kee
   const c = s.cities[ci]!;
   const cand: { rec: number; slot: number }[] = [];
   let skip = R;
-  for (let i = s.armies.length - 1; i >= 0 && cand.length < 8; i--) {
+  for (let i = Math.min(s.armies.length, MAX_ARMIES) - 1; i >= 0 && cand.length < 8; i--) {
     if (!aiRecMine(s, p, i)) continue;
     const a = s.armies[i]!;
     if (a.x !== c.x || a.y !== c.y) continue;

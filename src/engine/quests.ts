@@ -16,6 +16,7 @@ import type { Army, GameState } from './state';
 import type { GameEvent } from './commands';
 import type { Battle } from './battle';
 import { HERO, S } from '../data/units';
+import { MAX_ARMIES } from './state';
 import { dice } from './rng';
 import { terrainAt } from './terrain';
 import { aiDist } from './move';
@@ -330,7 +331,7 @@ export function questGenerateAI(s: GameState, w: World, me: number, heroRec: num
         if (!found || att >= 200) continue;
         const n = dice(s, 1, 12, 10);
         let live = 0;
-        for (let r = s.armies.length - 1; r >= 0; r--) {
+        for (let r = Math.min(s.armies.length, MAX_ARMIES) - 1; r >= 0; r--) {
           const a = s.armies[r]!;
           if (a.owner !== p || a.x < 0 || a.y < 0) continue;
           for (const u of a.types) if (u !== 0xff) live++;
