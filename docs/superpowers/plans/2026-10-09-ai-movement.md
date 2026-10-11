@@ -83,15 +83,18 @@ ports of `main.c` (lines ~26700-31690) not yet re-read against the PPC.
 
 ## Known divergences
 
-1. **The 100-record table.** The project keeps the army table at 100 records with one unit per
-   record (the M4 rule: `80c0b12`'s 1000 records rejected). The PPC's unit table is 1000 units
-   (`FUN_10021434`). On Erythea with eight sides the table fills around turn 8-10; from then on no
-   city produces (`FUN_1004a350` finds no record), the fronts' staging cities stop filling and the
-   computer sides mostly stand still. The AI itself is not the limit; the cap is. An uncommitted
-   experiment with the engine's 100s raised to 1000 (Erythea, the human passing, sides 1-2 only):
-   the computers grow to 260-490 records and take the human's capital on turns 23-31 (Warlord and
-   Lord, both seeds; Knight one seed of two); at 100 only one Lord game of six did, on turn 26.
-   Raising it is the project's decision.
+1. **The 100-record table — LIFTED (11 Oct 2026, superseding the M4 rejection).** The M4 plan's
+   "the record table stays 100; commit `80c0b12` (1000 records) rejected" is superseded by the
+   owner's decision: raising the cap IS the fix for the mid-game stall. The web's table is now
+   `MAX_ARMIES = 1000` records (src/engine/state.ts, the remake's `80c0b12`), and every walker,
+   gather, garrison collector, nearest-enemy scan and producer reads the table instead of the
+   M3-era 100. The PPC's unit table is 1000 units (`FUN_10021434`). The old divergence text:
+   on Erythea with eight sides the table filled around turn 8-10; from then on no city produced
+   (`FUN_1004a350` found no record), the fronts' staging cities stopped filling and the computer
+   sides mostly stood still — the AI itself was not the limit; the cap was. The uncommitted
+   1000-record experiment (Erythea, the human passing, sides 1-2 only) is now the shipped
+   behaviour; see docs/superpowers/plans/2026-10-11-video-comparison.md Priority 1 for the soak
+   numbers (round 33: 77 AI cities, 584 AI armies, growth past the old 47/65 freeze).
 2. **Records are units.** `main.c`'s `AIRegroup` repacks a garrison four units to a record (which
    merges a computer's hero into its garrison's record). The replica's records are the original's
    units, so the placement moves each record to its quadrant tile as `FUN_10010b30` writes each
@@ -170,4 +173,4 @@ ports of `main.c` (lines ~26700-31690) not yet re-read against the PPC.
   `FUN_10032a24` then `FUN_10033548`, as this port does; `main.c` runs it inside `ExecuteAITurn`.
 - `FUN_10018180`'s result switch (jump table at 0x100184c0) is read from `main.c`'s disassembly
   note; Ghidra's listing stops at it.
-- The record cap (divergence 1).
+- (Resolved 11 Oct 2026) The record cap (divergence 1): lifted to `MAX_ARMIES` = 1000.

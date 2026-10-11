@@ -38,6 +38,14 @@ a strong opening and then go passive — matching "at 100 they mostly stall" in 
 
 ## Priority
 
-1. The 1000-record capacity (unblocks the AIs' mid game; the ledger documents the layout).
+1. The 1000-record capacity — **DONE (11 Oct 2026)**. The web's table is `MAX_ARMIES = 1000`
+   (src/engine/state.ts; every producer guards it, every walker reads `s.armies` clamped to it),
+   the M4 plan's rejection of commit `80c0b12` is superseded (see the movement ledger's
+   divergence 1), and the soak in tests/unit/armycap.test.ts confirms the acceptance criterion:
+   at round 33 the computer sides hold **77 cities and 584 armies** with the game still running
+   (the old capture froze at 47 cities and 62-65 armies from round 15). The old saves decode
+   unchanged (JSON; the records array just rides along), and the per-move whole-table clone in
+   the AI's aiShow events went with the raise: an 800-record computer turn costs ~0.5 s
+   (it was ~5.4 s with the clone). Priorities 2 and 3 (the re-records) are still open.
 2. Re-record the web's capture after it — expect cities to pass 47 and keep climbing.
 3. Optional: an original re-record with sound, a remake re-record at the current build.
