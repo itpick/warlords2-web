@@ -414,7 +414,7 @@ export class CityWindow implements Win {
     // the Vectoring pane (main.c: vToR toggles vecState 1, vDestR vecState 2 — only own cities
     // and with the guards; while a state is armed, a click on the overview picks the target)
     if (this.tab === VECTOR_TAB && mine) {
-      if (this.vecState === 0 && this.selected >= 0 && inside(VTO, x, y)) { this.pressed = { kind: 'vto', i: 0 }; return; }
+      if (this.selected >= 0 && inside(VTO, x, y)) { this.pressed = { kind: 'vto', i: 0 }; return; }
       if (this.vecState === 0 && this.incoming(this.ctl.state) > 0 && inside(VDEST, x, y)) { this.pressed = { kind: 'vdest', i: 0 }; return; }
       if (this.vecState !== 0 && inside(OVER, x, y)) { this.pressed = { kind: 'over', i: 0 }; return; }
       // See all: jump the view to the vectored-to city (main.c: a city window open on it)

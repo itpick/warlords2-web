@@ -53,8 +53,8 @@ export function gameDataAccessors(bins: Map<string, Uint8Array>, dirs: Record<st
     bin: path => { const b = bins.get(path); if (!b) throw new Error(`missing bin ${path}`); return b; },
     scenarioDir: file => { const d = dirs[file]; if (d === undefined) throw new Error(`missing scenario dir ${file}`); return d; },
     cursor: id => { const c = cursors.get(id); if (!c) throw new Error(`missing cursor ${id}`); return c; },
-    // assets/data/cty.json (tools/cty.py): scenario file -> { '#NNN' -> description }; each host's
-    // loader pre-fills `cty` (the browser fetches, Node readFileSync)
+    // assets/data/cty.json (tools/cty.py): scenario file name -> { '#NNN' -> description }; each
+    // host's loader pre-fills `cty` (the browser fetches, Node readFileSync)
     cityDescs: file => {
       const r = cty.get(file);
       if (r === undefined) throw new Error(`missing cty ${file}`);

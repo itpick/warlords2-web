@@ -1,5 +1,5 @@
 {
- "scenarios/dragon-realms": {
+ "Dragon Realms": {
   "0": "Ice Keep is home of the|Blue Dragon Queen,|the Lady of Ice",
   "1": "The jewelled turrets of|Sapphire are famous throughout|the Realms",
   "2": "The citadel of Frost is said|to be the coldest city in|the Realms",
@@ -41,7 +41,7 @@
   "38": "Nightport is the chief port|in the lands of|Lord Ebon",
   "39": "Black Keep is home to the|evil Dragonlord,|Lord Ebon"
  },
- "scenarios/erythea-campaign": {
+ "Erythea Campaign": {
   "0": "Kuuria is an industrious city|in the northern|Doomlands",
   "1": "Mirea is the home city of|the Sirian Knights in|Erythea",
   "2": "Axbridge is renowned|throughout the lands for its|mighty infantry",
@@ -123,7 +123,7 @@
   "78": "Sorcerion is the fabled|hidden city of|magic",
   "79": "Xanyrin guards the|way into the|Valley of Mages"
  },
- "scenarios/hadesha-campaign": {
+ "Hadesha Campaign": {
   "0": "This is where the Dream|Knights welcome travellers to|the Land of Dreams",
   "1": "This city is made from marble|and crystal|and satin",
   "2": "Sathorien is a stopover|on the way to the Land of|Flight",
@@ -205,7 +205,7 @@
   "78": "This citadel is the capital of|the mad demon-calling|Lord of Fire",
   "79": "The free city of Point is|not owned by the giants of|the marsh"
  },
- "scenarios/isladia-campaign": {
+ "Isladia Campaign": {
   "0": "The tiny town of Aislia|is located on the Island|of Berthoric",
   "1": "The humid city of Tears|is capital of the Land|of Tierremar",
   "2": "From the walls of Grief,|one can often hear the|Weeping God",
@@ -287,7 +287,7 @@
   "78": "Nimbus is the centre of|the Knight's Training on the|Isle of the Winds",
   "79": "Horn is one of the few|places in Isladia where unicorns|can be found"
  },
- "scenarios/isles-of-sorcery": {
+ "Isles of Sorcery": {
   "0": "Hornleaf is a lonely town|on Unicorn|Isle",
   "1": "This city was built inside|a huge dusty|crater",
   "2": "Crescent is the major|supplier of food to the|White College",
@@ -309,7 +309,7 @@
   "18": "The town of Paarch has not|seen rain for 10|years",
   "19": "The dark College is the|centre of learning for all|necromancers"
  },
- "scenarios/tutoria": {
+ "Tutoria": {
   "0": "Skullcrag is the starting city of|your enemy.  When he has no|cities left, you have won!",
   "1": "Dragonwood can produce elves|and dragons.  Dragons are|powerful flying armies.",
   "2": "Origin is your starting city.|At the beginning of the game|it is the only city you own",
