@@ -30,7 +30,6 @@ export type UiRequest =
   | { kind: 'siteInfo'; city: number }                          // ruin / temple
   | { kind: 'advisor'; armies: number[]; at: Point }            // Shift-click, Military Advisor (FUN_10030e90)
   | { kind: 'attackDeferred'; armies: number[]; at: Point }     // combat is milestone 3
-  | { kind: 'boatsDeferred'; armies: number[]; at: Point }
   | { kind: 'help' }                                            // the help screens (FUN_100402e0)
   | { kind: 'stackDialog' }                                     // G over a multi-record tile: ShowStackDialog (main.c:23917)
   | { kind: 'command'; id: number };                            // a menu command the map does not own
@@ -266,7 +265,6 @@ export class GameController {
         case 'stoppedShort': if (!keep) deselect = true; break;
         case 'moveRefused': if (e.reason === 'noPath') this.onUi({ kind: 'beep' }); break;
         case 'battle': case 'treaty': case 'medal': break;   // played by onCombat after the steps
-        case 'boatsDeferred': this.onUi({ kind: 'boatsDeferred', armies: e.armies, at: e.at }); break;
         default: break;
       }
     }

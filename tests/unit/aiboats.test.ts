@@ -111,14 +111,17 @@ describe('the computer boards and lands on its path (PPC FUN_100171d4 / FUN_1001
     expect(f.t.armies[fr]!.mp).toBeGreaterThan(0);
   });
 
-  test('the human\'s move still stops before boarding (boats deferred for the human)', async () => {
+  test('a move from the coastal city onto the sea boards (main.c:16140 PathBoardOrLand runs for the human too)', async () => {
     const { apply } = await import('../../src/engine/commands');
     const { w, s } = turn1();
     const hero = s.armies.findIndex(a => a.owner === 0 && a.types[0] === HERO);
     const t = structuredClone(s);
     Object.assign(t.armies[hero]!, { x: 86, y: 8, mp: 20, group: 0 });
     const r = apply(t, { type: 'move', armies: [hero], to: { x: 84, y: 7 } }, w);
-    expect(r.events.at(-1)!.type).toBe('boatsDeferred');
-    expect(r.state.armies[hero]!.status & ARMY_EMBARKED_BIT).toBe(0);
+    // the step onto water (85,7) commits, the stack boards there, its MP is spent and the
+    // move stops (result 2 -> stoppedShort, orders kept for next turn)
+    expect(r.events[0]).toMatchObject({ type: 'moved', path: [{ x: 85, y: 7 }] });
+    expect(r.state.armies[hero]!.status & ARMY_EMBARKED_BIT).toBe(ARMY_EMBARKED_BIT);
+    expect([r.state.armies[hero]!.x, r.state.armies[hero]!.y]).toEqual([85, 7]);
   });
 });

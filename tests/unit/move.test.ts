@@ -4,7 +4,7 @@ import { newGame } from '../../src/engine/init';
 import { processStartOfTurn } from '../../src/engine/turnstart';
 import { apply } from '../../src/engine/commands';
 import { stackLeadAt, buildStack, stackChecks, nextGroupLead } from '../../src/engine/stack';
-import { computePath, buildFlagGrid, pathBuildStack, previewPath, TERRAIN_COST } from '../../src/engine/move';
+import { computePath, buildFlagGrid, pathBuildStack, previewPath, TERRAIN_COST, ARMY_EMBARKED_BIT } from '../../src/engine/move';
 import { fogBit } from '../../src/engine/fog';
 import { HERO, S } from '../../src/data/units';
 import { terrainType } from '../../src/data/scenario';
@@ -280,11 +280,16 @@ describe('costs and blocking', () => {
     const h = r.state.armies.find(a => a.types[0] === 0x1c)!;   // the dead garrison shifts the table
     expect([h.x, h.y, h.mp]).toEqual([87, 14, 8]);
   });
-  test('the sea is reachable for a land stack through the coastal city (a port); boarding is deferred', () => {
+  test('a move from the coastal city onto the sea boards there (main.c:16140, the human too)', () => {
     expect(computePath(s, w, [hero], { x: 84, y: 7 })).toEqual([{ x: 85, y: 7 }, { x: 84, y: 7 }]);
     const r = go(w, s, [hero], 84, 7);
-    expect(r.events).toEqual([{ type: 'boatsDeferred', armies: [hero], at: { x: 85, y: 7 } }]);
-    expect([r.state.armies[hero]!.x, r.state.armies[hero]!.y, r.state.armies[hero]!.mp, r.state.armies[hero]!.orders]).toEqual([86, 8, 14, 1]);
+    // the one affordable step onto the water commits and boards the stack (result 2):
+    // stoppedShort keeps the orders, the rest of the path runs next turn
+    expect(r.events[0]).toMatchObject({ type: 'moved', path: [{ x: 85, y: 7 }] });
+    expect(r.events.at(-1)).toEqual({ type: 'stoppedShort', armies: [hero] });
+    expect(r.state.armies[hero]!.status & ARMY_EMBARKED_BIT).toBe(ARMY_EMBARKED_BIT);
+    expect([r.state.armies[hero]!.x, r.state.armies[hero]!.y]).toEqual([85, 7]);
+    expect(r.state.armies[hero]!.orders).toBe(1);
   });
   test('an unreachable tile (mountains) is refused with noPath and the orders are cleared', () => {
     let mx = -1, my = -1;

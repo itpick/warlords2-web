@@ -62,7 +62,6 @@ export type GameEvent =
       lines: [Line | null, Line | null]; loot: number }
   | { type: 'treaty' }                                  // the question is state.decision
   | { type: 'medal'; award: MedalAward }
-  | { type: 'boatsDeferred'; armies: number[]; at: Point }         // boarding/landing is milestone 3
   | { type: 'nextGroupSelected'; armies: number[] }
   | { type: 'moveAllGroup'; armies: number[]; from: Point }        // Move All selects this group (on `from`), its moves follow
   | { type: 'nothingToSelect' }

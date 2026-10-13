@@ -1,11 +1,10 @@
 // Stack movement, PPC 1.0.7 model (main.c, the block "Stack movement (PPC 1.0.7" from
 // PathDirFromDelta to RunStoredPath; memory note movement-path-core): the stack's mode from all
 // its units, the per-tile flag grid, the destination-rooted search, the forward trace, the
-// original's 20-slot path cache and the executor's stop rules.
-// The human's boats are deferred: a step that would board or land stops the move before it
-// (boatsDeferred), and a naval stack does not move (boatsDeferred). The computer's moves board and
-// land (PPC FUN_100171d4 / FUN_10017c28). An attack is fought by attack.ts (directAttack);
-// a path never attacks.
+// original's 20-slot path cache and the executor's stop rules. Boarding and landing run for the
+// human's moves too (main.c ExecutePathSteps calls PathBoardOrLand unconditionally, PPC
+// FUN_100171d4 / FUN_10017c28; the human's click path FUN_1000b3d8 -> FUN_10017844 included). An
+// attack is fought by attack.ts (directAttack); a path never attacks.
 import type { World } from '../data/world';
 import { MAP_W, MAP_H, T } from '../data/scenario';
 import { terrainAt, tileAt } from './terrain';
@@ -559,10 +558,9 @@ export function moveStackTo(s: GameState, w: World, m: PathMode, nx: number, ny:
 }
 
 /** What one ExecutePathSteps run did. result: 0 on its way / arrived, 2 spent or boarded /
- *  landed (FUN_10017cb4), 3 stopped by an army, 5 stopped by a city; boat = the tile a boarding /
- *  landing step would have entered (the human's move stops before it, boats being deferred for
- *  the human); boarded: 1 the stack boarded, 2 it landed (the AI's moves, PPC FUN_100171d4). */
-type ExecResult = { steps: Point[]; result: number; block: Point | null; boat: Point | null; budget: number; boarded: number };
+ *  landed (FUN_10017cb4), 3 stopped by an army, 5 stopped by a city; boarded: 1 the stack
+ *  boarded, 2 it landed (PPC FUN_100171d4). */
+type ExecResult = { steps: Point[]; result: number; block: Point | null; budget: number; boarded: number };
 
 /** PPC FUN_100171d4's tail and FUN_10017c28 (main.c PathBoardOrLand): after a ground stack's
  *  move, on the lead's tile. Not embarked (path flag 8 clear) on Water / Shore (terrain 2 / 3):
@@ -632,16 +630,16 @@ export function executeAIPathSteps(
   s: GameState, w: World, m: PathMode, dirs: number[], target: Point,
   onStep?: (at: Point) => void,
 ): { steps: Point[]; result: number; budget: number; block: Point | null; boarded: number } {
-  const r = executePathSteps(s, w, m, dirs, onStep, true);
+  const r = executePathSteps(s, w, m, dirs, onStep);
   const lead = s.armies[m.movers[0]!]!;
   if (lead.x === target.x && lead.y === target.y) return { steps: r.steps, result: 4, budget: r.budget, block: null, boarded: r.boarded };
   return { steps: r.steps, result: r.result, budget: r.budget, block: r.block, boarded: r.boarded };
 }
 
-/** `boats`: the stack boards / lands on its path as the original's FUN_100171d4 does (the
- *  computer's moves); without it the move stops before that step (the human's, boats deferred). */
-function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], onStep?: (at: Point) => void, boats = false): ExecResult {
-  const out: ExecResult = { steps: [], result: 0, block: null, boat: null, budget: 0, boarded: 0 };
+/** main.c ExecutePathSteps: the stack boards / lands on its path (FUN_100171d4's tail,
+ *  PathBoardOrLand) for the computer's moves and the human's alike. */
+function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], onStep?: (at: Point) => void): ExecResult {
+  const out: ExecResult = { steps: [], result: 0, block: null, budget: 0, boarded: 0 };
   if (dirs.length === 0 || m.movers.length === 0) return out;
   const lead = s.armies[m.movers[0]!]!;
   const g = buildFlagGrid(s, w, m);
@@ -651,22 +649,15 @@ function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], o
 
   // --- budget (FUN_10044728)
   const cumBuf: number[] = [], trans = { v: 0 };
-  let x = lead.x, y = lead.y, cum = 0, budget = 0, pathN = 0, transStep = -1;
+  let x = lead.x, y = lead.y, cum = 0, budget = 0, pathN = 0;
   for (let i = 0; i < dirs.length && i < PATH_MAX_STEPS; i++) {
     x += DX[dirs[i]!]!; y += DY[dirs[i]!]!;
     if (x < 0 || x >= MAP_W || y < 0 || y >= MAP_H) break;
-    const had = trans.v;
     cum += pathStepCost(g, m, x, y, trans);
-    if (!had && trans.v) transStep = i;
     cumBuf[i] = Math.min(cum, 255);
     if (cum <= mp) budget++;
     pathN++;
   }
-  // The human's boarding / landing (PathBoardOrLand) is deferred: the move stops before that
-  // step. The computer's move takes it: the step costs its tile, every later one 0x80, so the
-  // budget ends on it (FUN_10044728) and the stack boards or lands there (FUN_100171d4).
-  let boatCut = false;
-  if (!boats && transStep >= 0 && transStep < budget) { budget = transStep; boatCut = true; }
   out.budget = budget;
 
   // --- stop rules (FUN_10017844)
@@ -680,10 +671,6 @@ function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], o
     if (foreign >= 0 && armyBlocks(s, m, foreign)) { result = 3; out.block = { x, y }; break; }
     if (stackUnits + units <= 8 && foreign < 0) { committed += pending + 1; pending = 0; }
     else pending++;
-  }
-  if (boatCut && result === 0 && committed === budget) {
-    const t = dirsToSteps(lead, dirs.slice(0, transStep + 1));
-    out.boat = t[t.length - 1]!;
   }
 
   // --- move (FUN_100171d4)
@@ -700,7 +687,7 @@ function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], o
       const a = s.armies[i]!;
       a.mp = Math.max(0, a.mp - cumBuf[committed - 1]!);
     }
-    if (boats) out.boarded = boardOrLand(s, w, m, x, y);
+    out.boarded = boardOrLand(s, w, m, x, y);
   }
 
   // --- the result (FUN_10017844's tail, FUN_10017cb4)
@@ -720,14 +707,14 @@ function executePathSteps(s: GameState, w: World, m: PathMode, dirs: number[], o
   return out;
 }
 
-/** Runs a computed path and reports it: `moved` with the committed steps, then boatsDeferred
- *  (stopped before boarding / landing), stoppedShort (stopped before `target`) or moveRefused
- *  noMoves (not one step affordable); nothing more when the stack arrived. */
+/** Runs a computed path and reports it: `moved` with the committed steps, then stoppedShort
+ *  (stopped before `target`) or moveRefused noMoves (not one step affordable); nothing more when
+ *  the stack arrived. Boarding / landing happened inside executePathSteps (main.c
+ *  PathBoardOrLand) and its result-2 stop comes back as stoppedShort or the arrival. */
 function runPath(s: GameState, w: World, m: PathMode, dirs: number[], target: Point, ev: GameEvent[]): void {
   const r = executePathSteps(s, w, m, dirs);
   if (r.steps.length > 0) ev.push({ type: 'moved', armies: [...m.movers], path: r.steps });
   const lead = s.armies[m.movers[0]!]!;
-  if (r.boat) { ev.push({ type: 'boatsDeferred', armies: [...m.movers], at: r.boat }); return; }
   if (lead.x === target.x && lead.y === target.y) return;
   if (r.steps.length === 0 && r.block === null && r.budget === 0) { ev.push({ type: 'moveRefused', reason: 'noMoves' }); return; }
   ev.push({ type: 'stoppedShort', armies: [...m.movers] });
@@ -752,13 +739,6 @@ export function isAdjacentAttackTarget(s: GameState, armyIdx: number, tx: number
 }
 
 import { directAttack } from './attack';
-
-/** The naval stack: boats are M3 (boatsDeferred, nothing moves). */
-function navalRefused(m: PathMode, at: Point, ev: GameEvent[]): boolean {
-  if (m.mode !== PMODE_NAVAL || m.movers.length === 0) return false;
-  ev.push({ type: 'boatsDeferred', armies: [...m.movers], at: { x: at.x, y: at.y } });
-  return true;
-}
 
 /** The stack stands on its destination: orders done, destination -1/-1 (FUN_100419b0 /
  *  FUN_10018180 after FUN_10017cb4: `if (unit[0]==unit[9] && unit[1]==unit[10]) unit[9] =
@@ -786,7 +766,6 @@ function runStoredPath(s: GameState, w: World, movers: number[], ev: GameEvent[]
   const t = { x: a.dest.x, y: a.dest.y };
   if (a.x === t.x && a.y === t.y) { arrived(s, movers); return; }
   const m = pathBuildStack(s, w, movers);
-  if (navalRefused(m, t, ev)) return;
   const dirs = wavefront(s, w, m, { x: a.x, y: a.y }, t);
   if (dirs === null) { ev.push({ type: 'moveRefused', reason: 'noPath' }); return; }   // FUN_10017cb4
   if (dirs.length === 0) return;
@@ -808,7 +787,6 @@ handle('move', (s, c, w, ev) => {
   const lead = s.armies[c.armies[0]!]!;
   if (isAdjacentAttackTarget(s, c.armies[0]!, c.to.x, c.to.y)) { directAttack(s, w, c.armies, c.to, ev); return; }
   const m = pathBuildStack(s, w, c.armies);
-  if (navalRefused(m, c.to, ev)) return;
   setOrders(s, m.movers, c.to);
   if (lead.mp <= 0) { ev.push({ type: 'moveRefused', reason: 'noMoves' }); return; }
   const dirs = wavefront(s, w, m, { x: lead.x, y: lead.y }, c.to);
@@ -861,7 +839,6 @@ handle('step', (s, c, w, ev) => {
   if (!onMap(to)) return;
   if (isAdjacentAttackTarget(s, c.armies[0]!, to.x, to.y)) { directAttack(s, w, c.armies, to, ev); return; }
   const m = pathBuildStack(s, w, c.armies);
-  if (navalRefused(m, to, ev)) return;
   const dirs = wavefront(s, w, m, { x: lead.x, y: lead.y }, to);
   if (dirs === null) { ev.push({ type: 'moveRefused', reason: 'noPath' }); return; }
   if (dirs.length === 0) return;
