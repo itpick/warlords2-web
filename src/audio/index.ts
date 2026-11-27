@@ -11,6 +11,7 @@
 // The background music (./music) shares this context and the mute flag: onReady /
 // onMuteChange let it start and stop without this module importing it.
 import { SND } from './events';
+import { macBuffer } from './mac';
 
 /** The page's storage. Unit tests run in Node, whose localStorage getter warns, so this
  *  looks at window only (absent there), like ui/speed.ts. */
@@ -213,7 +214,10 @@ function load(name: string): Promise<AudioBuffer | null> {
       if (!r.ok) return null;
       const data = await r.arrayBuffer();
       // a mono/stereo PCM WAV; Safari also takes MP3s if the assets ever shrink
-      return await ctx!.decodeAudioData(data);
+      const b = await ctx!.decodeAudioData(data);
+      // the original's own conversion (linear 2x + 8-bit DAC), not the browser's clean one:
+      // see ./mac. The buffer's rate doubles, so it plays at 1.0 and keeps its duration.
+      return macBuffer(ctx!, b);
     } catch {
       return null;
     }

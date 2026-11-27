@@ -17,6 +17,7 @@
 // amplitude is sSoundEffects * 25 (main.c:223) which the web renders as 0.7 of full
 // (src/audio start); the voice plays at the same 0.7 for one master at full.
 import { audioContext, muted, volumes } from './index';
+import { macBuffer } from './mac';
 
 /** assets/sounds stems of the voice lines (src/data/assets.ts SOUND_NAMES 1008+). */
 export const VOICE = {
@@ -113,7 +114,8 @@ async function defaultLoad(name: string): Promise<AudioBuffer | null> {
   try {
     const r = await fetch(`${base}/sounds/${name}.wav`);
     if (!r.ok) return null;
-    return await ctx.decodeAudioData(await r.arrayBuffer());
+    // the original's conversion, as the effects are played (./mac)
+    return macBuffer(ctx, await ctx.decodeAudioData(await r.arrayBuffer()));
   } catch {
     return null;
   }
