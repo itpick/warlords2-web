@@ -67,7 +67,7 @@ describe('combat flow', () => {
     expect(g.ctl.phase).toBe('battle');
     expect(flow.idle).toBe(false);
     expect(g.ctl.warAt).toEqual({ x: 88, y: 15 });
-    expect(titles(g)).toEqual([HELP_MENU_ID]);
+    expect(titles(g)).toEqual([HELP_MENU_ID, 2]);
     const frozen = g.ctl.display!.map!;
     expect(frozen.armies[h.hero]!.x).toBe(88);
     expect(frozen.armies[h.hero]!.y).toBe(16);
@@ -99,7 +99,7 @@ describe('combat flow', () => {
     await micro();
     expect(g.wm.topModal()?.name).toBe('victory');
     expect(g.ctl.phase).toBe('dialog');
-    expect(titles(g)).toEqual([HELP_MENU_ID]);
+    expect(titles(g)).toEqual([HELP_MENU_ID, 2]);
     expect(flow.idle).toBe(true);
 
     const gold = g.ctl.state.players[0]!.gold;
@@ -137,7 +137,7 @@ describe('combat flow', () => {
     expect(g.ctl.display!.map).toBeNull();
     expect(g.ctl.display!.info!.armies[h.hero]!.mp).toBe(10);
     expect(g.ctl.phase).toBe('battle');
-    expect(titles(g)).toEqual([HELP_MENU_ID]);
+    expect(titles(g)).toEqual([HELP_MENU_ID, 2]);
   });
 
   test('a treaty opens Ask and sends nothing until No', async () => {
@@ -152,7 +152,7 @@ describe('combat flow', () => {
     expect(g.ctl.state.decision?.kind).toBe('treaty');
     expect(g.ctl.display!.map).toBeNull();
     expect(g.ctl.state.armies[hero]!.y).toBe(16);
-    expect(titles(g)).toEqual([HELP_MENU_ID]);
+    expect(titles(g)).toEqual([HELP_MENU_ID, 2]);
     expect(flow.idle).toBe(true);
     g.port.debugText = [];
     g.draw();
@@ -180,7 +180,7 @@ describe('combat flow', () => {
     await micro();
     expect(g.wm.topModal()?.name).toBe('notice');
     expect(g.ctl.phase).toBe('dialog');
-    expect(titles(g)).toEqual([HELP_MENU_ID]);
+    expect(titles(g)).toEqual([HELP_MENU_ID, 2]);
     expect(flow.idle).toBe(true);
     g.port.debugText = [];
     g.draw();

@@ -4,6 +4,8 @@
 // viewport's size (a fresh App.setViewport on resize; ?scale=N pins classic 1024x768 for the
 // pixel-pinned e2e suite), the letterbox hosts the zoom and the Wide/Classic toggles, and the
 // map zooms with +/-, ctrl+wheel or a two-finger pinch (src/ui/touch.ts's second finger).
+import { VERSION } from './ui/version';
+import { watchForUpdate } from './ui/update';
 import { openMenuSheet } from './ui/menusheet';
 import { loadAssets } from './data/assets';
 import { audioContext, init as initAudio } from './audio';
@@ -307,7 +309,12 @@ async function boot() {
   app.setViewport(size.w, size.h);
   widePaint();
   const lut = displayLut();
-  const frame = () => { app.render(); present(app.port, ctx, lut); applyFocus(); placePointer(); placeTouchBox(); };
+  // the release, in the corner of the scenario picker (in a game it heads the ⋯ sheet)
+  const release = document.createElement('div');
+  release.id = 'version';
+  release.textContent = `version ${VERSION}`;
+  document.body.appendChild(release);
+  const frame = () => { app.render(); present(app.port, ctx, lut); applyFocus(); placePointer(); placeTouchBox(); release.hidden = app.drawnName !== 'picker'; };
   let pending = false;
   app.onInvalidate = () => {
     if (pending) return;
@@ -614,6 +621,7 @@ async function boot() {
   // game on a simulator or a phone, where nothing can script the taps
   const startName = import.meta.env.DEV ? params.get('start') : null;
   // &menu=1 then taps the ⋯ button
+  watchForUpdate(() => app.keepGame());
   if (startName) void startGameAt(app, startName).then(() => {
     if (params.get('menu')) document.querySelector<HTMLButtonElement>('#touch button[aria-label="Menu"]')?.click();
   });

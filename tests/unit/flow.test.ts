@@ -119,9 +119,9 @@ describe('menus per phase', () => {
     ctl.phase = 'banner';
     expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID, 2].sort((a, b) => a - b));
     ctl.phase = 'hero';
-    expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID, 3].sort((a, b) => a - b));   // File greyed (hero_t1_full.png)
+    expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID, 2, 3].sort((a, b) => a - b));   // File stays for New (the original greys it)
     ctl.phase = 'city';
-    expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID]);                             // File greyed (city_t1_full.png)
+    expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID, 2].sort((a, b) => a - b));      // File stays for New (the original greys it)
     ctl.phase = 'ai';
     expect(on(menuTitles(ctl))).toEqual([HELP_MENU_ID, 2, 9].sort((a, b) => a - b));
     ctl.phase = 'play';

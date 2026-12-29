@@ -1,5 +1,5 @@
-// Use Random Map ends here until milestone 5 (the random map generator): a plain window saying
-// the game would start. Not a screen of the original.
+// Use Random Map ends here until the random map generator is built: a plain window saying so,
+// back to the picker on a click or a key. Not a screen of the original.
 import type { Port } from '../gfx/port';
 import { rect, type Rect } from '../gfx/bitmap';
 import { MBAR_HEIGHT } from './menubar';
@@ -12,7 +12,7 @@ export class PlaceholderScreen implements Win {
   readonly layer = 'modal' as const;
   readonly origin = { x: Math.trunc((1024 - W) / 2), y: MBAR_HEIGHT + Math.trunc((768 - MBAR_HEIGHT - H) / 2) };
   lines(): string[] {
-    return ['Game starts here', '', 'Random map'];
+    return ['Random maps are not built yet', '', 'Click to choose a scenario'];
   }
 
   /** The window and its 1-px frame. */
@@ -39,6 +39,12 @@ export class PlaceholderScreen implements Win {
     p.textFace(0);
     p.origin = { x: 0, y: 0 }; p.clip = null;
   }
-  /** Milestone 1's end: takes no keys (so none is marked handled). */
-  key(): boolean { return false; }
+  private close!: () => void;
+  readonly done: Promise<void> = new Promise(res => { this.close = res; });
+  mouseDown(): void { this.close(); }
+  key(e: { key: string }): boolean {
+    if (e.key !== 'Enter' && e.key !== 'Escape' && e.key !== ' ') return false;
+    this.close();
+    return true;
+  }
 }

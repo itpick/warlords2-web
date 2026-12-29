@@ -16,6 +16,7 @@ import type { GameController } from './controller';
 
 export const CMD = {
   undo: 101,
+  newGame: 10,
   open: 20, save: 30, saveAs: 32, revert: 34,
   exportSaveFile: 3611, importSaveFile: 3612,
   moveGroup: 1402, moveAll: 1403, cancelPath: 1404, nextGroup: 1405, leaveGroup: 1406, deselect: 1408,
@@ -40,10 +41,11 @@ function selectedLead(ctl: GameController) {
 /** Each menu id (2..9 and Help) -> enabled, for the controller's phase. */
 export function menuTitles(ctl: GameController): Record<number, boolean> {
   let on: number[];
+  // File is always there for New; its other commands have their own rule (commandEnabled)
   switch (ctl.phase) {
     case 'banner': case 'over': on = [FILE, HELP_MENU_ID]; break;
-    case 'city': case 'battle': case 'dialog': on = [HELP_MENU_ID]; break;
-    case 'hero': on = [EDIT, HELP_MENU_ID]; break;
+    case 'city': case 'battle': case 'dialog': on = [FILE, HELP_MENU_ID]; break;
+    case 'hero': on = [FILE, EDIT, HELP_MENU_ID]; break;
     case 'ai': case 'remote': on = [FILE, GAME, HELP_MENU_ID]; break;   // a remote human's turn greys the commands like a computer's
     default:
       on = [FILE, ORDERS, REPORTS, HEROES, VIEW, GAME, HELP_MENU_ID];
@@ -57,7 +59,8 @@ export function menuTitles(ctl: GameController): Record<number, boolean> {
 export function commandEnabled(ctl: GameController, cmd: number): boolean {
   // File menu: Open / Save / Save As when the File title is on and no battle/dialog is up;
   // Revert also needs a current save slot. Save and End Turn is the own turn with nothing waiting.
-  const fileOn = !!menuTitles(ctl)[FILE] && ctl.phase !== 'battle' && ctl.phase !== 'dialog';
+  const fileOn = !['city', 'hero', 'battle', 'dialog'].includes(ctl.phase);
+  if (cmd === CMD.newGame) return true;
   if (cmd === CMD.open || cmd === CMD.save || cmd === CMD.saveAs) return fileOn;
   if (cmd === CMD.revert) return fileOn && ctl.saveName !== null;
   // Export / Import Save File (web-only): in-game, with the File title on — export needs the

@@ -2,6 +2,7 @@
 // button opens the same menus full screen: a tile per menu; a tapped one expands into its items
 // (the tiles become a row above them) and collapses when tapped again. Nothing scrolls: the
 // buttons share out the screen.
+import { VERSION } from './version';
 import type { MenuDef } from '../data/assets';
 
 export type SheetItem = { text: string; command: number; enabled: boolean };
@@ -68,7 +69,7 @@ export function openMenuSheet(src: SheetSource & { command(c: number): void }, e
   const head = document.createElement('header');
   head.append(tabs, close);
   const name = document.createElement('p');
-  name.textContent = src.saveName ?? 'untitled';
+  name.textContent = `${src.saveName ?? 'untitled'} · version ${VERSION}`;
   sheet.append(name, head, grid);
   document.body.append(sheet);
   show('');

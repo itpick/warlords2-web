@@ -13,9 +13,17 @@ function copyAssets(): Plugin {
   };
 }
 
+const version = process.env.APP_VERSION || 'dev';
+/** The page names its release, so an older page can say which one is waiting. */
+const versionMeta: Plugin = {
+  name: 'version-meta',
+  transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'version', content: version }, injectTo: 'head' }],
+};
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   server: { port: 5173, strictPort: true },
   publicDir: false,
   build: { target: 'es2022', assetsDir: 'bundle' },
-  plugins: [copyAssets()],
+  plugins: [copyAssets(), versionMeta],
 });

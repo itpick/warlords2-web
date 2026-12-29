@@ -19,7 +19,7 @@ import { newGame } from '../engine/init';
 import { GameController, openGameWindows } from './game/controller';
 import { gameLayout } from './game/layout';
 import { GameFlow } from './game/flow';
-import { commandEnabled as gameCommandEnabled, menuTitles } from './game/menus';
+import { commandEnabled as gameCommandEnabled, menuTitles , CMD } from './game/menus';
 import { MenuBar } from './menubar';
 import { MenuTracker } from './menus';
 import { PickerScreen } from './picker';
@@ -31,6 +31,7 @@ import { Files, type PickOpen } from './files';
 import { MemorySaveStore, type SaveStore } from './saves';
 import { exportSaveFile, type SaveFileDeps } from './savefile';
 import { TouchAdapter } from './touch';
+import { AskWindow } from './game/askwin';
 import { AUTOSAVE_SLOT, autosaveOn, setAutosave } from './autosave';
 import { encodeSave } from '../engine/save';
 import { MUSIC, musicEnabled, selectMusic, setMusicEnabled } from '../audio/music';
@@ -291,6 +292,7 @@ export class App {
    *  menu decides — the original opens the dialog from the picker too); during a game the
    *  phase rules (ui/game/menus.ts); before one, none. */
   commandEnabled(cmd: number): boolean {
+    if (cmd === CMD.newGame) return true;
     if (cmd === CMD_MUSIC || cmd === CMD_AUTOSAVE || cmd === CMD_SOUND_VOLUMES) return true;   // whenever the Game menu is enabled
     if (cmd === CMD_CLEAR_CACHE) return !!this.menuBar.isEnabled(FILE_MENU);
     return this.game ? gameCommandEnabled(this.game.ctl, cmd) : false;
@@ -301,6 +303,7 @@ export class App {
     if (cmd === CMD_CLEAR_CACHE) { clearCachesAndReload(); return; }
     if (cmd === CMD_AUTOSAVE) { setAutosave(!autosaveOn()); this.onInvalidate(); return; }
     if (cmd === CMD_SOUND_VOLUMES) { this.showSoundVolumes(); return; }
+    if (cmd === CMD.newGame) { void this.newGame().catch(err => this.onError(err)); return; }
     if (!this.game) return;
     if (cmd === CMD_EXPORT_SAVE_FILE) {
       // the current game as a device file: the share sheet where files are sharable, else the
@@ -319,6 +322,34 @@ export class App {
       return;
     }
     this.game.flow.command(cmd);
+  }
+  /** Back to the scenario picker: the page starts over (its stored saves and settings stay). */
+  restart: () => void = () => location.reload();
+  /** Keeps the running game in the Autosave slot before the page reloads. True when there is
+   *  nothing to lose or it was written. */
+  async keepGame(): Promise<boolean> {
+    const s = this.game?.ctl.state;
+    if (!s || s.over) return true;
+    if (s.pending || s.decision) return false;
+    try { await this.store.write(AUTOSAVE_SLOT, encodeSave(s)); return true; } catch { return false; }
+  }
+  private asking = false;
+  /** File > New: with a game running, Save / Don't Save / Cancel first. */
+  private async newGame(): Promise<void> {
+    if (!this.game) { this.restart(); return; }
+    if (this.asking) return;
+    this.asking = true;
+    try {
+      const s = this.game.ctl.state, savable = !s.over && !s.pending && !s.decision;
+      const ask = savable
+        ? new AskWindow(['New Game', 'Save this game first?'], undefined, { yes: 'Save', no: 'Cancel', other: "Don't Save" })
+        : new AskWindow(['New Game', 'Leave this game?']);
+      const answer = await this.wm.run(ask, ask.closed);
+      if (!answer.yes && !answer.other) return;
+      // the Autosave slot is the next game's to overwrite: saving from it takes a name
+      if (answer.yes && savable && !(await this.files.save(this.saveName === AUTOSAVE_SLOT))) return;
+      this.restart();
+    } finally { this.asking = false; }
   }
   /** A turn has ended: the game as it now stands goes to the Autosave slot (not the player's
    *  own save). A failed write (storage full, private mode) must not stop the game. */
@@ -524,8 +555,9 @@ export class App {
         await playVoice(VOICE.vmoment).catch(() => {});
         hideHelmet(this.wm);
         this.setup = null;
-        this.wm.add(new PlaceholderScreen());
-        return;
+        const notice = new PlaceholderScreen();
+        await this.wm.run(notice, notice.done);
+        continue;
       }
       if (r.kind !== 'scenario') continue;
       const st = newSetup(this.a.scenarios[r.index]!, r.index);

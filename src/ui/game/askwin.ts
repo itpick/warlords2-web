@@ -14,10 +14,14 @@ const EDGES: MarbleEdge[] = [
 ];
 const NO = rect(173, 173, 237, 193);
 const YES = rect(246, 169, 318, 198);
+/** The third choice's button, at the left. */
+const OTHER = rect(16, 173, 112, 193);
 const BODY = [58, 82, 104, 127];
 const inside = (r: Rect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 
-export type AskAnswer = { yes: boolean; text?: string };
+export type AskAnswer = { yes: boolean; text?: string; other?: boolean };
+/** A three-way question's buttons; `yes` is Return's, `no` Escape's. */
+export type AskLabels = { yes: string; no: string; other: string };
 
 export class AskWindow implements Win {
   readonly name = 'ask';
@@ -28,7 +32,7 @@ export class AskWindow implements Win {
   private settle!: (a: AskAnswer) => void;
   private settled = false;
 
-  constructor(private readonly lines: readonly string[], name?: string) {
+  constructor(private readonly lines: readonly string[], name?: string, private readonly labels?: AskLabels) {
     this.closed = new Promise(res => { this.settle = res; });
     const at = placeDialog(W, H);
     this.content = rect(at.x, at.y, at.x + W, at.y + H);
@@ -54,15 +58,19 @@ export class AskWindow implements Win {
       p.frameRect(this.field.r);
       this.field.draw(p, true);
     }
-    drawT3DButton(p, NO, this.field ? 'Cancel' : 'No');
-    drawT3DButton(p, YES, this.field ? 'OK' : 'Yes');
+    if (this.labels) drawT3DButton(p, OTHER, this.labels.other);
+    drawT3DButton(p, NO, this.labels?.no ?? (this.field ? 'Cancel' : 'No'));
+    drawT3DButton(p, YES, this.labels?.yes ?? (this.field ? 'OK' : 'Yes'));
     p.origin = { x: 0, y: 0 }; p.clip = null;
   }
 
-  private finish(yes: boolean): void {
+  /** The buttons' rects in the window (`other` only on a three-way question). */
+  get buttons(): { yes: Rect; no: Rect; other?: Rect } { return { yes: YES, no: NO, ...(this.labels ? { other: OTHER } : {}) }; }
+
+  private finish(yes: boolean, other = false): void {
     if (this.settled) return;
     this.settled = true;
-    this.settle(this.field ? { yes, text: this.field.text } : { yes });
+    this.settle(this.field ? { yes, text: this.field.text } : other ? { yes, other } : { yes });
   }
 
   private local(e: MouseEv): [number, number] {
@@ -76,6 +84,7 @@ export class AskWindow implements Win {
     if (this.field && inside(this.field.r, x, y)) { this.field.mouseDown(x, y); return; }
     if (inside(YES, x, y)) this.finish(true);
     else if (inside(NO, x, y)) this.finish(false);
+    else if (this.labels && inside(OTHER, x, y)) this.finish(false, true);
   }
 
   key(e: KeyEv): boolean {

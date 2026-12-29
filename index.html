@@ -52,6 +52,12 @@
   #menus > div button.on{border:2px solid #d8b45a;color:#d8b45a;}
   /* 16px, or iPhone zooms the page in on focus */
   #keys{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;}
+  #update{position:fixed;left:50%;transform:translateX(-50%);bottom:8px;z-index:6;display:flex;gap:8px;align-items:center;
+    width:max-content;max-width:calc(100% - 16px);box-sizing:border-box;padding:8px 10px;background:#222;color:#eee;
+    border:1px solid #d8b45a;border-radius:8px;font:14px sans-serif;}
+  #update button{font:14px sans-serif;color:#fff;background:#333;border:1px solid #888;border-radius:6px;padding:8px 12px;}
+  #version{position:fixed;right:6px;bottom:4px;z-index:1;font:11px sans-serif;color:#888;pointer-events:none;}
+  #version[hidden]{display:none;}
   #pointer{position:fixed;left:0;top:0;z-index:3;width:24px;height:24px;image-rendering:pixelated;pointer-events:none;}
   body.touch #wide, body.touch #speed, body.touch #fullscreen{display:none;}
 </style></head>

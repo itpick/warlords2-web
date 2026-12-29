@@ -6,7 +6,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 IMAGE=code.pick.haus/pickadmin/warlords2-web
 SHA=$(git rev-parse --short HEAD)
-npm run build
+git fetch --quiet --tags || true
+VERSION=$(deploy/version.sh)
+APP_VERSION="$VERSION" npm run build
 docker build --platform linux/amd64 -t "$IMAGE:$SHA" -t "$IMAGE:latest" .
 docker push "$IMAGE:$SHA"
 docker push "$IMAGE:latest"
+# the release is recorded once its image is up
+git tag -f "v$VERSION" HEAD >/dev/null
+git push --quiet origin "v$VERSION"
+echo "released $VERSION"
