@@ -5,12 +5,14 @@
 // t2_full.png / hover_t2_full.png: History from turn 2; ai_t3s_full.png: File, Game, Help). The
 // remake's main.c:32728 AdjustGameMenus (PPC FUN_1003f6e8) covers only End Turn (enabled while
 // the game is not won, gs+0x15c; nothing wins before milestone 3).
-// Commands enabled in M2 (the others wait for their milestone): End Turn 1900, Next Group 1405,
-// Move All Armies 1403 on the own turn; Move Group 1402 and Cancel Path 1404 for a selected stack
-// with a pending path (PPC FUN_1003d734's 'move' / 'dele' rules); Deselect Group 1408 with a
-// selection; Heroes > Search… 1603 by the original's DoSetupMenus rule (engine searchEnabled).
+// Commands: End Turn 1900, the Orders menu (the original's DoSetupMenus, PPC FUN_1003f6e8: Move
+// Group and Cancel Path by 'move' / 'dele' of FUN_1003d734), Heroes > Search… 1603 (engine
+// searchEnabled).
 import { HELP_MENU_ID } from '../menubar';
-import { hasDestination, pathStepsRemain } from '../../engine/stack';
+import { hasDestination, movableArmyRemains, pathStepsRemain } from '../../engine/stack';
+import { citiesOf } from '../../engine/orders';
+import { SIGN_TERRAIN } from '../../engine/signposts';
+import { terrainAt } from '../../engine/terrain';
 import { searchEnabled } from '../../engine/search';
 import type { GameController } from './controller';
 
@@ -20,6 +22,8 @@ export const CMD = {
   open: 20, save: 30, saveAs: 32, revert: 34,
   exportSaveFile: 3611, importSaveFile: 3612,
   moveGroup: 1402, moveAll: 1403, cancelPath: 1404, nextGroup: 1405, leaveGroup: 1406, deselect: 1408,
+  groupStack: 1400, ungroup: 1401, defend: 1407, showArmy: 1409, showShadow: 1410,
+  fightOrder: 1411, disband: 1412, signpost: 1413, resign: 1414,
   search: 1603, endTurn: 1900, saveAndEndTurn: 1907,
 } as const;
 
@@ -71,7 +75,18 @@ export function commandEnabled(ctl: GameController, cmd: number): boolean {
   if (!ownTurn(ctl) || ctl.anim !== null) return false;
   const lead = selectedLead(ctl);
   switch (cmd) {
-    case CMD.endTurn: case CMD.nextGroup: case CMD.moveAll: return true;
+    case CMD.endTurn: case CMD.moveAll: case CMD.fightOrder: return true;
+    // FUN_1003f6e8: Next Group while a record is left to pick (FUN_10056534), Leave Group that
+    // and a stack; Group Stack unless the whole stack is selected (FUN_1005cd18), Ungroup with
+    // two or more selected; Change Signpost on a signpost tile; Resign with a city left
+    case CMD.nextGroup: return movableArmyRemains(ctl.state, ctl.state.current);
+    case CMD.leaveGroup: return !!lead && movableArmyRemains(ctl.state, ctl.state.current);
+    case CMD.groupStack: return !!lead && !ctl.selection!.slots.every(sl => sl.selected);
+    case CMD.ungroup: return !!lead && ctl.selectedArmies().length >= 2;
+    case CMD.defend: case CMD.showArmy: case CMD.disband: return !!lead;
+    case CMD.showShadow: return !!lead && hasDestination(lead);
+    case CMD.signpost: return !!lead && terrainAt(ctl.state, ctl.w, lead.x, lead.y) === SIGN_TERRAIN;
+    case CMD.resign: return citiesOf(ctl.state, ctl.w, ctl.state.current).length > 0;
     case CMD.moveGroup: return !!lead && pathStepsRemain(lead);
     case CMD.cancelPath: return !!lead && hasDestination(lead);
     case CMD.undo: return ctl.canUndo();

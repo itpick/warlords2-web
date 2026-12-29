@@ -137,7 +137,7 @@ def write_bin(rel: str, data: bytes, out: list):
 
 
 def game_data(app: dict, terrain: dict) -> tuple:
-    """Raw resources the engine parses (src/data/*.ts): each scenario's SCN/MAP/RD 10000
+    """Raw resources the engine parses (src/data/*.ts): each scenario's SCN/MAP/RD/SGN 10000
     (main.c GameInit copies them raw into gs, gMapTiles and gRoadData), the default terrain
     set's DAT 30000 (unit table, main.c LoadArmySprites), 30010-30017 (hero names) and 30020
     (MAPCOLOR) (main.c LoadTerrainSprites), and the app's DAT 1011 (the item list; byte-equal
@@ -147,7 +147,7 @@ def game_data(app: dict, terrain: dict) -> tuple:
         r = read_fork(os.path.join(GAME, sc['file']))
         d = 'scenarios/' + slug(sc['file'])
         dirs[sc['file']] = d
-        for t, name in (('SCN ', 'SCN'), ('MAP ', 'MAP'), ('RD  ', 'RD')):
+        for t, name in (('SCN ', 'SCN'), ('MAP ', 'MAP'), ('RD  ', 'RD'), ('SGN ', 'SGN')):
             write_bin(f'{d}/{name}.bin', r[(t, 10000)][1], bins)
     for i in [30000, 30020] + list(range(30010, 30018)):
         write_bin(f'terrain/Grasslands/DAT{i}.bin', terrain[('DAT ', i)][1], bins)

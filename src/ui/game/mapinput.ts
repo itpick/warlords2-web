@@ -15,6 +15,7 @@ import { scrollBarHit, scrollThumbAt, scrollValueAt, type ScrollPart, type Scrol
 import { cityAt } from '../../engine/armies';
 import { isAdjacentAttackTarget, previewPath } from '../../engine/move';
 import { stackLeadAt } from '../../engine/stack';
+import { SIGN_TERRAIN } from '../../engine/signposts';
 import type { Point } from '../../engine/state';
 import type { KeyEv, MouseEv } from '../events';
 import type { GameController } from './controller';
@@ -272,6 +273,17 @@ export class MapInput {
     if (site >= 0 && terrainAt(s, c.w, tile.x, tile.y) === T.RUIN) { c.onUi({ kind: 'siteInfo', city: site }); return; }
     const ci = liveCityAt(c, tile.x, tile.y);
     if (ci >= 0) c.onUi({ kind: s.cities[ci]!.owner === s.current ? 'cityProduction' : 'cityInfo', city: ci });
+    else this.signpost(tile);
+  }
+
+  /** A signpost tile the side has seen, none of its own stacks on it: its lines (FUN_1000b3d8's
+   *  information branch, terrain 9). A click does not read it in the original either. */
+  private signpost(tile: Point): void {
+    const c = this.ctl, s = c.state;
+    if (s.options.hiddenMap && !fogBit(s.fogExplored, s.current, tile.x, tile.y)) return;
+    if (tile.x < 0 || tile.x >= MAP_W || tile.y < 0 || tile.y >= MAP_H) return;
+    if (stackLeadAt(s, c.w, tile.x, tile.y, s.current) >= 0) return;
+    if (terrainAt(s, c.w, tile.x, tile.y) === SIGN_TERRAIN) c.onUi({ kind: 'signpost', x: tile.x, y: tile.y });
   }
 
   /** The button-up motion: the map cursor (main.c:37150 SetCrsrId(1000 + MapCursorType)). The

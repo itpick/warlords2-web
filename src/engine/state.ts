@@ -186,6 +186,8 @@ export interface GameState extends RngState {
   fogExplored: Uint8Array;           // 8 x 2184 bytes (main.c:1315 FogSetBit layout)
   fogVisible: Uint8Array;            // 8 x 2184 bytes
   items: GameItem[];                 // gs+0xD12, 22 records
+  /** The signposts once one has been changed (signposts.ts); until then the scenario's. */
+  signs?: { x: number; y: number; line1: string; line2: string }[];
   fightOrder: number[];              // gs+0x60C = SCN+0x60B, 9 rows x 29 (row 8 = defaults); lower fights first
   lastAttTypes: number[];            // 0x40850028: the last battle's attackers' types in fight order (8)
   pending: HeroOffer | null;         // a decision the engine waits for (answerHero)

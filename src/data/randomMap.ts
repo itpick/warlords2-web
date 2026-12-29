@@ -64,7 +64,7 @@ export function randomScenario(a: Assets, file: string): ScenarioData {
     seed, choices, allies);
   generatedCty.set(file, descriptions(made.cty));
   generatedSpc.set(file, descriptions(made.spc));
-  const scenario = { file, scn: made.scn, map: made.map, roads: made.roads };
+  const scenario = { file, scn: made.scn, map: made.map, roads: made.roads, sgn: made.sgn };
   cache.set(file, scenario);
   return scenario;
 }

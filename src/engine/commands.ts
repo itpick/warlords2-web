@@ -15,6 +15,7 @@ import './attack';
 import './victory';
 import './save';
 import './search';
+import './orders';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -28,6 +29,11 @@ export type Command =
   | { type: 'runOrders'; armies: number[] }                        // a plain click with a pending path; Move Group
   | { type: 'cancelPath'; armies: number[] }
   | { type: 'step'; armies: number[]; dir: number }                // MoveSelectedArmyBy, dir 0..7 = N, NE, E, SE, S, SW, W, NW
+  | { type: 'defend'; armies: number[] }                          // Defend 0x57F, then Next Group
+  | { type: 'disband'; armies: number[] }                         // Disband Group, confirmed
+  | { type: 'fightOrder'; order: number[] }                       // the Fight Order window's Done: 29 places by unit type
+  | { type: 'signpost'; army: number; line1: string; line2: string }  // Change Signpost's OK
+  | { type: 'resign' }
   | { type: 'leaveGroup'; armies: number[] }                       // Leave Group 0x57E: the turn's skip bit, MP kept
   | { type: 'nextGroup' }
   | { type: 'setGroups'; slots: { army: number; group: number; selected?: boolean }[] }   // StackCommitGroups: group tags

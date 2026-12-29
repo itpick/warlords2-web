@@ -30,6 +30,7 @@ export type UiRequest =
   | { kind: 'cityProduction'; city: number }                    // own city: the production pane
   | { kind: 'cityInfo'; city: number }                          // foreign city: the Info pane
   | { kind: 'siteInfo'; city: number }                          // ruin / temple
+  | { kind: 'signpost'; x: number; y: number }                  // a signpost's two lines
   | { kind: 'advisor'; armies: number[]; at: Point }            // Shift-click, Military Advisor (FUN_10030e90)
   | { kind: 'attackDeferred'; armies: number[]; at: Point }     // combat is milestone 3
   | { kind: 'help' }                                            // the help screens (FUN_100402e0)
@@ -309,7 +310,7 @@ export class GameController {
   }
 
   /** The control window's commands and the order keys (MacApp command numbers, menus.json):
-   *  Move Group 0x57A, Cancel Path 0x57C, Next Group 0x57D, Leave Group 0x57E, Deselect 0x580,
+   *  Move Group 0x57A, Cancel Path 0x57C, Next Group 0x57D, Leave Group 0x57E, Defend 0x57F, Deselect 0x580,
    *  End Turn 0x76C; anything else goes to onUi (menus / later milestones). */
   command(id: number): void {
     const armies = this.selectedArmies();
@@ -318,6 +319,7 @@ export class GameController {
       case 0x057c: if (armies.length) { this.send({ type: 'cancelPath', armies }); this.preview = null; } return;
       case 0x65: this.undo(); return;   // Edit > Undo
       case 0x057d: this.nextGroupEvents(this.send({ type: 'nextGroup' })); return;
+      case 0x057f: if (armies.length) this.nextGroupEvents(this.send({ type: 'defend', armies })); return;
       case 0x057e: this.nextGroupEvents(this.send({ type: 'leaveGroup', armies })); return;
       case 0x0580: this.deselect(); return;
       case 0x076c: this.onEndTurn(); return;

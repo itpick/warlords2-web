@@ -12,7 +12,7 @@ export interface World { scenario: ScenarioData; units: UnitType[]; heroNames: H
 export function loadWorld(a: Assets, scenarioFile: string): World {
   const shipped = (): ScenarioData => {
     const d = a.scenarioDir(scenarioFile);
-    return { file: scenarioFile, scn: a.bin(`${d}/SCN.bin`), map: a.bin(`${d}/MAP.bin`), roads: a.bin(`${d}/RD.bin`) };
+    return { file: scenarioFile, scn: a.bin(`${d}/SCN.bin`), map: a.bin(`${d}/MAP.bin`), roads: a.bin(`${d}/RD.bin`), sgn: a.bin(`${d}/SGN.bin`) };
   };
   const sets = isRandomFile(scenarioFile) ? randomSets(scenarioFile) : null;
   const own = sets ? setTables(a, sets) : null;

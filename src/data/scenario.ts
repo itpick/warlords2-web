@@ -6,7 +6,9 @@ export const MAP_W = 112, MAP_H = 156, TILE = 40;
 /** Terrain types (gs+0x710 table values; MEMORY "Terrain Type Mapping", main.c TERRAIN_TYPE_OFS). */
 export const T = { ROAD: 0, BRIDGE: 1, WATER: 2, SHORE: 3, FOREST: 4, HILLS: 5, MOUNTAINS: 6, PLAINS: 7, MARSH: 8, SEA: 9, CITY: 10, RUIN: 11 } as const;
 
-export interface ScenarioData { file: string; scn: Uint8Array; map: Uint8Array; roads: Uint8Array }
+export interface ScenarioData { file: string; scn: Uint8Array; map: Uint8Array; roads: Uint8Array;
+  /** 'SGN ' 10000, the signposts (engine/signposts.ts). */
+  sgn?: Uint8Array }
 export type ScnSide = { name: string; used: boolean; gold: number; capX: number; capY: number };
 /** One SCN city record. The per-slot arrays are indexed alike: an empty slot (0xFF) is -1 in
  *  `slots` and keeps its place, so slots[i] and turns[i] always describe the same slot. */

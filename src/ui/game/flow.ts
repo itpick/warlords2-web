@@ -33,6 +33,7 @@ import { SageWindow, SearchWindow, SiteWindow } from './sitewins';
 import { AskWindow } from './askwin';
 import type { GameController, UiRequest } from './controller';
 import { CMD, commandEnabled, ownTurn } from './menus';
+import { orderCommand, showSignpost, type OrdersHost } from './ordersflow';
 
 const TICK_MS = 1000 / 60;
 /** main.c AdvanceToNextPlayer: a computer side's strip stays up until 105 ticks after its start
@@ -407,10 +408,38 @@ export class GameFlow {
       case CMD.endTurn: this.spawn(this.endTurn()); return;
       case CMD.moveAll: this.spawn(this.moveAll()); return;
       case CMD.undo: case CMD.moveGroup: case CMD.cancelPath: case CMD.nextGroup: case CMD.deselect:
+      case CMD.leaveGroup: case CMD.defend:
         this.ctl.command(cmd);
         return;
       case CMD.search: this.spawn(this.search()); return;
-      default: this.beep();
+      default: if (!orderCommand(this.orders(), cmd)) this.beep();
+    }
+  }
+
+  /** What the Orders menu's own flows use of this one (ordersflow.ts). */
+  private orders(): OrdersHost {
+    return {
+      a: this.a, ctl: this.ctl,
+      modal: (w, done) => this.modal(w, done),
+      notice: lines => this.notice(lines),
+      flow: body => this.spawn(this.dialogFlow(body)),
+    };
+  }
+
+  /** One flow of dialogs: phase 'dialog' while it runs, then 'play' again. */
+  private async dialogFlow(body: () => Promise<void>): Promise<void> {
+    const c = this.ctl;
+    this.running++;
+    try {
+      c.phase = 'dialog';
+      c.onChange();
+      await body();
+    } finally {
+      this.running--;
+      if (this.running === 0) {
+        c.phase = c.state.over ? 'over' : 'play';
+        c.onChange();
+      }
     }
   }
 
@@ -569,6 +598,9 @@ export class GameFlow {
     switch (u.kind) {
       case 'beep': this.beep(); return;
       case 'command': this.command(u.id); return;
+      case 'signpost':
+        if (this.ctl.phase === 'play') showSignpost(this.orders(), u.x, u.y);
+        return;
       case 'siteInfo':
         if (this.ctl.phase === 'play') this.spawn(this.siteInfo(u.city));
         return;
