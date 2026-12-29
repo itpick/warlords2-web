@@ -270,7 +270,13 @@ export class GameFlow {
   private aiFrame(e: Extract<GameEvent, { type: 'aiShow' }>): GameState {
     const st = this.ctl.state;
     const armies = st.armies.slice();
-    for (const [i, a] of e.armies.entries()) if (a) armies[i] = a;
+    for (const [i, a] of e.armies.entries()) {
+      if (!a) continue;
+      // armies that died later in the turn shorten the list: the numbers between are filled
+      // with no one's, off the map, so that nothing reads a gap
+      while (armies.length < i) armies.push({ ...a, x: -1, y: -1, owner: -1, group: 0 });
+      armies[i] = a;
+    }
     return {
       ...st,
       armies,

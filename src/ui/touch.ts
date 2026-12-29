@@ -59,7 +59,7 @@ export type TouchHost = {
   zoomStep(dir: 1 | -1, focus: Point): number;
 };
 
-type Gesture = { id: number; x: number; y: number; when: number; startView: Point };
+type Gesture = { id: number; x: number; y: number; when: number; startView: Point; pinched?: boolean };
 type Pinch = { a: number; b: number; ax: number; ay: number; bx: number; by: number; last: number };
 
 export class TouchAdapter {
@@ -177,8 +177,16 @@ export class TouchAdapter {
     if (!dir) return;
     const cx = (p.ax + p.bx) / 2, cy = (p.ay + p.by) / 2;
     this.host.zoomStep(dir, { x: Math.trunc(cx), y: Math.trunc(cy) });
+    this.host.invalidate();
     p.last = dist;
     this.twoPan = { cx, cy, view: { ...this.host.viewOf() } };
+  }
+
+  /** The finger left over from a pinch starts afresh from where it is: from the view the zoom
+   *  left, and its lift is no tap. */
+  private rebase(g: Gesture, x: number, y: number): void {
+    g.x = x; g.y = y; g.startView = { ...this.host.viewOf() }; g.pinched = true;
+    this.pad = { x, y, moved: false, drag: false, held: false };
   }
 
   /** A touch pointerup (or pointercancel with `cancelled`). A quick, small release taps; the
@@ -194,9 +202,11 @@ export class TouchAdapter {
       return;
     }
     if (this.multi) {
-      if (this.pinch && (id === this.pinch.a || id === this.pinch.b)) this.pinch = null;
+      const p = this.pinch;
+      if (p && (id === p.a || id === p.b)) this.pinch = null;
       if (this.g === null || id === this.g.id) { this.multi = false; this.g = null; return; }
       this.multi = false;   // the second finger lifted: the tracked finger pans again
+      if (p && id === p.b && this.g.id === p.a) this.rebase(this.g, p.ax, p.ay);
       return;
     }
     const d = this.g;
@@ -205,7 +215,7 @@ export class TouchAdapter {
     if (!d || cancelled || id !== d.id) return;
     const dt = e.when - d.when;
     const dx = e.x - d.x, dy = e.y - d.y;
-    if (Math.abs(dx) > TAP_SLOP || Math.abs(dy) > TAP_SLOP) return;   // a pan: the view already moved
+    if (d.pinched || Math.abs(dx) > TAP_SLOP || Math.abs(dy) > TAP_SLOP) return;   // a pan: the view already moved
     if (dt > TAP_MS) {
       if (this.host.inspect) { this.host.inspect(this.mouse(e.x, e.y, e.when)); this.host.invalidate(); }
       return;
@@ -222,7 +232,7 @@ export class TouchAdapter {
     if (t.held) {
       t.held = false;
       this.host.mouseUp(this.mouse(p.x, p.y, e.when, cancelled));
-    } else if (!cancelled && !t.moved) {
+    } else if (!cancelled && !t.moved && !d.pinched) {
       if (e.when - d.when > TAP_MS) this.host.inspect?.(this.mouse(p.x, p.y, e.when));
       else {
         this.host.mouseDown(this.mouse(p.x, p.y, d.when));
