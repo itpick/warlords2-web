@@ -52,9 +52,9 @@
   #menus > div{display:none;}
   #menus.expanded > div{flex:1;min-height:0;display:grid;grid-auto-rows:minmax(0,1fr);gap:6px;}
   #menus button:disabled{opacity:.3;}
+  #menus > div button.on{border:2px solid #d8b45a;color:#d8b45a;}
   #pointer{position:fixed;left:0;top:0;z-index:3;width:24px;height:24px;image-rendering:pixelated;pointer-events:none;}
-  body.touch:not(.more) #wide, body.touch:not(.more) #speed, body.touch:not(.more) #fullscreen{display:none;}
-  body.touch #fullscreen{display:none;}
+  body.touch #wide, body.touch #speed, body.touch #fullscreen{display:none;}
 </style></head>
 <body><div id="wrap"><canvas id="screen" width="1024" height="768"></canvas></div>
 <button id="fullscreen" title="Full screen (F)">Full screen</button>

@@ -200,12 +200,18 @@ function mountTouchToggle(): void {
   more.type = 'button';
   more.textContent = '⋯';
   more.title = more.ariaLabel = 'Menu';
-  const display = () => {
-    more.setAttribute('aria-pressed', String(document.body.classList.toggle('more')));
-    layoutChrome(); applyFocus(); placePointer();
-  };
+  // the sheet's Settings tab: the speed and zoom controls (the desktop's corner buttons, hidden
+  // here) and the close-up of dialogs
+  const settings = () => [
+    ...Array.from(document.querySelectorAll<HTMLButtonElement>('#speed button, #wide button'), b => (
+      { text: b.textContent ?? '', on: b.getAttribute('aria-pressed') === 'true', run: () => b.click() })),
+    {
+      text: 'Show whole screen', on: document.body.classList.contains('more'),
+      run: () => { document.body.classList.toggle('more'); layoutChrome(); applyFocus(); placePointer(); placeTouchBox(); },
+    },
+  ];
   more.addEventListener('click', () => {
-    if (appRef) openMenuSheet(appRef, rotated, [{ text: 'Zoom, speed and whole screen', run: display }]);
+    if (appRef) openMenuSheet(appRef, rotated, settings());
   });
   document.body.classList.add('touch');
   // a pinch is the game's, never Safari's page zoom (iOS ignores user-scalable=no)

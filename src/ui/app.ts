@@ -31,6 +31,8 @@ import { Files, type PickOpen } from './files';
 import { MemorySaveStore, type SaveStore } from './saves';
 import { exportSaveFile, type SaveFileDeps } from './savefile';
 import { TouchAdapter } from './touch';
+import { AUTOSAVE_SLOT, autosaveOn, setAutosave } from './autosave';
+import { encodeSave } from '../engine/save';
 import { MUSIC, musicEnabled, selectMusic, setMusicEnabled } from '../audio/music';
 import { playVoice, voiceSeconds, VOICE } from '../audio/voice';
 import { drawHelmet, showHelmet, hideHelmet, voiceSecondsToTicks, type HelmetDeps } from './game/helmet';
@@ -49,6 +51,8 @@ const MENU_IDS_DISABLED_MODAL = [3, 4, 5, 6, 7, 8];
  *  Its text says what choosing it does, as the original's own toggles do ("Hide Strategy Map
  *  Window"). The choice persists (wl.music, src/audio/music.ts). */
 export const CMD_MUSIC = 1909;
+/** The web-only Autosave switch (ui/autosave.ts). */
+export const CMD_AUTOSAVE = 3613;
 /** The web-only Clear Cache & Reload (the original has no such item): drops this
  *  game's caches (the browser HTTP caches and the audio decode cache) and reloads
  *  the page, so a stale asset fix reaches the running game. */
@@ -69,7 +73,11 @@ function withMusicItem(menus: MenuDef[]): MenuDef[] {
       get text() { return musicEnabled() ? 'Turn Music Off' : 'Turn Music On'; },
       key: '', enabled: true, command: CMD_MUSIC, mark: 0, style: 0,
     };
-    items.splice(at < 0 ? items.length : at + 1, 0, item);
+    const autosave: MenuItemDef = {
+      get text() { return autosaveOn() ? 'Turn Autosave Off' : 'Turn Autosave On'; },
+      key: '', enabled: true, command: CMD_AUTOSAVE, mark: 0, style: 0,
+    };
+    items.splice(at < 0 ? items.length : at + 1, 0, item, autosave);
     return { ...m, items };
   });
 }
@@ -287,7 +295,7 @@ export class App {
    *  menu decides — the original opens the dialog from the picker too); during a game the
    *  phase rules (ui/game/menus.ts); before one, none. */
   commandEnabled(cmd: number): boolean {
-    if (cmd === CMD_MUSIC || cmd === CMD_SOUND_VOLUMES) return true;   // whenever the Game menu is enabled
+    if (cmd === CMD_MUSIC || cmd === CMD_AUTOSAVE || cmd === CMD_SOUND_VOLUMES) return true;   // whenever the Game menu is enabled
     if (cmd === CMD_CLEAR_CACHE) return !!this.menuBar.isEnabled(FILE_MENU);
     return this.game ? gameCommandEnabled(this.game.ctl, cmd) : false;
   }
@@ -295,6 +303,7 @@ export class App {
   command(cmd: number): void {
     if (cmd === CMD_MUSIC) { setMusicEnabled(!musicEnabled()); this.onInvalidate(); return; }
     if (cmd === CMD_CLEAR_CACHE) { clearCachesAndReload(); return; }
+    if (cmd === CMD_AUTOSAVE) { setAutosave(!autosaveOn()); this.onInvalidate(); return; }
     if (cmd === CMD_SOUND_VOLUMES) { this.showSoundVolumes(); return; }
     if (!this.game) return;
     if (cmd === CMD_EXPORT_SAVE_FILE) {
@@ -315,6 +324,14 @@ export class App {
     }
     this.game.flow.command(cmd);
   }
+  /** A turn has ended: the game as it now stands goes to the Autosave slot (not the player's
+   *  own save). A failed write (storage full, private mode) must not stop the game. */
+  private autosave(): void {
+    const s = this.game?.ctl.state;
+    if (!s || !autosaveOn() || s.over || s.pending || s.decision) return;
+    void this.store.write(AUTOSAVE_SLOT, encodeSave(s)).catch(err => console.warn('autosave failed', err));
+  }
+
   /** Import Save File: the hidden file input's picker (main.ts owns the input and feeds the
    *  text back through Files.importText). */
   onImportSaveFile: () => void = () => {};
@@ -437,6 +454,7 @@ export class App {
     }
     this.onInvalidate();
     flow.onError = err => this.onError(err);
+    flow.onTurnEnded = () => this.autosave();
     flow.spawn(flow.play(start.events));
   }
 
@@ -474,6 +492,7 @@ export class App {
     this.game = { ctl, flow };
     this.onInvalidate();
     flow.onError = err => this.onError(err);
+    flow.onTurnEnded = () => this.autosave();
     flow.spawn(flow.play(start.events));
   }
 

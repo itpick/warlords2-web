@@ -21,8 +21,8 @@ export function sheetMenus(src: SheetSource): SheetMenu[] {
   }).filter(m => m.items.length > 0);
 }
 
-/** Opens the sheet. `extra` is the page's own tab (display settings). */
-export function openMenuSheet(src: SheetSource & { command(c: number): void }, rotated: boolean, extra: { text: string; run(): void }[]): void {
+/** Opens the sheet. `extra` is the page's own tab: speed, zoom and screen settings. */
+export function openMenuSheet(src: SheetSource & { command(c: number): void }, rotated: boolean, extra: { text: string; on?: boolean; run(): void }[]): void {
   const sheet = document.createElement('div');
   sheet.id = 'menus';
   if (rotated) sheet.classList.add('rotated');
@@ -38,7 +38,13 @@ export function openMenuSheet(src: SheetSource & { command(c: number): void }, r
   const choose = (run: () => void) => () => { sheet.remove(); run(); };
   const menus = [
     ...sheetMenus(src).map(m => ({ title: m.title, enabled: m.enabled, buttons: () => m.items.map(it => button(it.text, choose(() => src.command(it.command)), it.enabled)) })),
-    { title: 'Display', enabled: true, buttons: () => extra.map(e => button(e.text, choose(e.run))) },
+    {
+      title: 'Settings', enabled: true, buttons: () => extra.map(e => {
+        const b = button(e.text, choose(e.run));
+        if (e.on) b.className = 'on';
+        return b;
+      }),
+    },
   ];
   /** The expanded menu; '' = collapsed to the tiles. */
   let open = '';

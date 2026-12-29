@@ -54,6 +54,8 @@ export class GameFlow {
   /** Test hook: each computer side's strip progress as it is set. */
   onAiProgress: (player: number, progress: number) => void = () => {};
   /** The AI-trace recorder: set by the harness (tests/e2e), fed every side's dump record. */
+  /** Called once a turn has ended and the next is ready (the app autosaves). */
+  onTurnEnded: () => void = () => {};
   onAiTrace: (record: { side: number; text: string; seed: number; turn: number }) => void = () => {};
   /** The AI-trace recorder (the harness sets it): fed every side's dump record. */
   /** The helmet's blink counters (Dice(1,30,10)), for the tests; empty before any line. */
@@ -380,6 +382,7 @@ export class GameFlow {
     // the computer turns play over the map as it stood (each aiShow brings its own picture)
     if (events.some(e => e.type === 'aiTurn')) c.display = { map: before, info: before, selection: null };
     await this.play(events);
+    this.onTurnEnded();
   }
 
   /** A menu command (or a control-window command the controller does not own). */
