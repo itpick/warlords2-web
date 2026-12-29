@@ -22,6 +22,7 @@ import type { GameController } from './controller';
 import { drawEmbossedString } from '../../gfx/controls';
 import { CREAM } from '../../gfx/controls';
 import { SCROLLBAR } from './layout';
+import { copyPixels } from './scaled';
 
 const TERRAIN_TILES_PER_SHEET = 96, TERRAIN_COLS = 16;   // PICT 30022 / 30023: 16 x 6 tiles of 40x40
 const ROADS_PER_ROW = 13, ROAD_STRIDE = 48;               // PICT 30021 (PPC_0001.c:2992)
@@ -276,24 +277,32 @@ export function showWar(p: Port, tile: { x: number; y: number }, view: { x: numb
 }
 
 /** The touch view has no title bar: the map's name over the map, the game's (save) name under
- *  it, both in the panels' embossed cream Illuria, half through. */
+ *  it, in the panels' embossed cream Illuria, enlarged and half through. The game has no strike
+ *  this large, so each line is drawn at its own size and scaled up (less if the map is narrow). */
 export function drawMapTitle(p: Port, ctl: GameController): void {
-  const c = ctl.layout.mapContent, W = c.right - c.left, H = 50;
+  const c = ctl.layout.mapContent, W = c.right - c.left;
   const savedOrigin = p.origin, savedClip = p.clip;
-  p.origin = { x: c.left, y: c.top };
-  p.clip = rect(0, 0, W, H);
-  const under = new Uint8Array(W * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) under[y * W + x] = p.getPixel(x, y);
-  p.textFace(0);
-  for (const [text, size, base] of [[ctl.mapName, 24, 24], [ctl.saveName ?? 'untitled', 17, 43]] as const) {
+  p.origin = { x: 0, y: 0 }; p.clip = null; p.textFace(0);
+  const key = p.clut.color2Index([255, 0, 255]);
+  let top = c.top + 4;
+  for (const [text, size] of [[ctl.mapName, 36], [ctl.saveName ?? 'untitled', 24]] as const) {
     p.textFont('Illuria'); p.textSize(size);
-    drawEmbossedString(p, text, Math.trunc((W - p.stringWidth(text)) / 2), base, CREAM);
-  }
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const now = p.getPixel(x, y), was = under[y * W + x]!;
-    if (now === was) continue;
-    const a = p.clut.entries[now]!, b = p.clut.entries[was]!;
-    p.setCPixel(x, y, p.clut.color2Index([(a[0] + b[0]) >> 1, (a[1] + b[1]) >> 1, (a[2] + b[2]) >> 1]));
+    const w = Math.min(p.width, p.stringWidth(text) + 4), h = size + 14;
+    const scale = Math.min(3, (W - 20) / w);
+    // the line at its own size on a key colour, taken off the port and put back
+    const under = copyPixels(p, rect(0, 0, w, h));
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) p.setCPixel(x, y, key);
+    drawEmbossedString(p, text, 2, size, CREAM);
+    const line = copyPixels(p, rect(0, 0, w, h));
+    for (let y = 0; y < h; y++) p.pixels.set(under.subarray(y * w, (y + 1) * w), y * p.width);
+    const left = c.left + Math.trunc((W - w * scale) / 2);
+    for (let y = 0; y < Math.trunc(h * scale) && top + y < c.bottom; y++) for (let x = 0; x < Math.trunc(w * scale); x++) {
+      const ink = line[Math.trunc(y / scale) * w + Math.trunc(x / scale)]!;
+      if (ink === key) continue;
+      const a = p.clut.entries[ink]!, b = p.clut.entries[p.getPixel(left + x, top + y)]!;
+      p.setCPixel(left + x, top + y, p.clut.color2Index([(a[0] + b[0]) >> 1, (a[1] + b[1]) >> 1, (a[2] + b[2]) >> 1]));
+    }
+    top += Math.trunc(size * scale);
   }
   p.origin = savedOrigin; p.clip = savedClip;
 }

@@ -462,6 +462,7 @@ export class App {
     ctl.layout = gameLayout(this.viewport, this.zoom, this.docked);
     ctl.minZoom = this.docked ? -1 : 1;
     ctl.zoom = Math.max(ctl.minZoom, this.zoom) as ZoomLevel;
+    ctl.mapName = info.name;
     ctl.onChange = () => this.onInvalidate();
     ctl.onCursor = id => this.setCursor(id);
     openGameWindows(this.wm, ctl);

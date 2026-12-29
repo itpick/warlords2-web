@@ -55,6 +55,9 @@ export interface Layout {
   readonly grow: Rect;
   /** The touch view's fixed right-hand column behind the floaters (absent elsewhere). */
   readonly dock?: Rect;
+  /** The touch view: where each panel is shown enlarged, and where the page's buttons go. */
+  readonly places?: { readonly overview: Rect; readonly control: Rect; readonly info: Rect };
+  readonly buttons?: Rect;
 }
 
 /** The classic layout: one frozen object with the constants' values (L === gameLayout(CLASSIC)). */
@@ -86,7 +89,19 @@ export function gameLayout(vp: Viewport, zoom: ZoomLevel = 1, docked = false): L
     docked ? control.bottom + 5 + (INFO.bottom - INFO.top) : INFO.bottom);
   // the map content fills the space between the menu bar, the left edge and the floaters
   // docked, the map stops short of the column instead of sliding under it
-  const mapRight = overview.left + (docked ? -4 : MAP_OVER_FLOATERS);
+  // docked, the control and info panels are shown at twice their size; the minimap keeps what
+  // height is left, the page's buttons beside it
+  const PW = OVERVIEW.right - OVERVIEW.left, GAP = 5;
+  const colLeft = vp.width - 2 * PW;
+  const ch2 = 2 * (CONTROL.bottom - CONTROL.top), ih2 = 2 * (INFO.bottom - INFO.top);
+  const mini = Math.min(4 / 3, (vp.height - ch2 - ih2 - 2 * GAP) / (OVERVIEW.bottom - OVERVIEW.top));
+  const miniW = Math.round(PW * mini), miniH = Math.round((OVERVIEW.bottom - OVERVIEW.top) * mini);
+  const places = {
+    overview: rect(colLeft, 0, colLeft + miniW, miniH),
+    control: rect(colLeft, miniH + GAP, vp.width, miniH + GAP + ch2),
+    info: rect(colLeft, miniH + 2 * GAP + ch2, vp.width, miniH + 2 * GAP + ch2 + ih2),
+  };
+  const mapRight = docked ? colLeft - GAP : overview.left + MAP_OVER_FLOATERS;
   // docked, no title bar or scroll bars either: no menu bar (the ⋯ button's sheet has the menus): the whole height to the screen's edges, the
   // turn strip alone along the bottom
   const mapContent = docked ? rect(0, 0, mapRight, vp.height) : rect(CONTENT_LEFT, CONTENT_TOP, mapRight, vp.height - CONTENT_BOTTOM_INSET);
@@ -101,6 +116,6 @@ export function gameLayout(vp: Viewport, zoom: ZoomLevel = 1, docked = false): L
     mapContent,
     mapViewW: Math.max(min, docked ? cw : cw - SCROLLBAR), mapViewH: Math.max(min, docked ? ch : ch - SCROLLBAR), turnViewW: TURN_VIEW_W,
     overview, control, info, vbar, hbar, grow,
-    ...(docked ? { dock: rect(overview.left - 1, 0, vp.width, vp.height) } : {}),
+    ...(docked ? { dock: rect(colLeft - 1, 0, vp.width, vp.height), places, buttons: rect(colLeft + miniW + GAP, 0, vp.width, miniH) } : {}),
   };
 }

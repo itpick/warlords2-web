@@ -14,6 +14,7 @@ import { previewPath } from '../../engine/move';
 import { wait } from '../speed';
 import type { WindowManager } from '../wm';
 import type { ZoomLevel } from './wide';
+import { ScaledPanel } from './scaled';
 import { CLASSIC_LAYOUT, tileScale, type Layout } from './layout';
 import { MapWindow } from './mapwin';
 import { OverviewWindow } from './overview';
@@ -434,7 +435,7 @@ export class GameController {
  *  info floaters. */
 export function openGameWindows(wm: WindowManager, ctl: GameController): void {
   wm.add(new MapWindow(ctl));
-  wm.add(new OverviewWindow(ctl));
-  wm.add(new ControlWindow(ctl));
-  wm.add(new InfoWindow(ctl));
+  wm.add(new ScaledPanel(new OverviewWindow(ctl), ctl, 'overview'));
+  wm.add(new ScaledPanel(new ControlWindow(ctl), ctl, 'control'));
+  wm.add(new ScaledPanel(new InfoWindow(ctl), ctl, 'info'));
 }

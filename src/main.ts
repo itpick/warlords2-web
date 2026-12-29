@@ -79,7 +79,7 @@ function placePointer(): void {
 }
 const wrap = document.getElementById('wrap') as HTMLElement | null;
 
-/** In a game the touch buttons live in the docked column under the panels, where they cover
+/** In a game the touch buttons live in the docked column beside the minimap, where they cover
  *  nothing; on the other screens (and over a zoomed-in dialog) they keep their corner. */
 function placeTouchBox(): void {
   const box = document.getElementById('touch');
@@ -88,8 +88,8 @@ function placeTouchBox(): void {
   const docked = !!L?.dock && !appRef!.focusRect();
   box.classList.toggle('docked', docked);
   if (!docked) { box.removeAttribute('style'); return; }
-  const d = L!.dock!, r = canvas.getBoundingClientRect(), top = L!.info.bottom + 4;
-  const gx = (d.left + d.right) / 2, gy = (top + d.bottom) / 2;
+  const d = L!.buttons!, r = canvas.getBoundingClientRect(), top = d.top;
+  const gx = (d.left + d.right) / 2, gy = (d.top + d.bottom) / 2;
   const x = rotated ? r.right - gy * scale : r.left + gx * scale;
   const y = rotated ? r.top + gx * scale : r.top + gy * scale;
   Object.assign(box.style, {

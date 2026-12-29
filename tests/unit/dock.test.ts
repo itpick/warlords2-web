@@ -27,15 +27,17 @@ describe('the pointer over a floating panel', () => {
 describe('the docked column (touch view)', () => {
   test('the map stops beside the panels and the column runs to the bottom', () => {
     const L = gameLayout({ width: 1662, height: 768 }, 1, true);
-    expect(L.mapContent.right).toBeLessThan(L.overview.left - 1);
-    expect(L.dock).toEqual({ left: L.overview.left - 1, top: 0, right: 1662, bottom: 768 });
+    expect(L.mapContent.right).toBeLessThan(L.dock!.left);
+    expect(L.dock).toEqual({ left: 1662 - 448 - 1, top: 0, right: 1662, bottom: 768 });
     expect(gameLayout({ width: 1662, height: 768 }, 1).dock).toBeUndefined();
   });
 
-  test('the panels have no title bars: they stack flush from the top (no menu bar)', () => {
-    const L = gameLayout({ width: 1662, height: 768 }, 1, true);
-    expect(L.overview.top).toBe(0);
-    expect([L.control.top - L.overview.bottom, L.info.top - L.control.bottom]).toEqual([5, 5]);
+  test('the control and info panels are twice their size and everything fits the screen', () => {
+    const L = gameLayout({ width: 1662, height: 768 }, 1, true), P = L.places!;
+    for (const k of ['control', 'info'] as const) expect(P[k].bottom - P[k].top).toBe(2 * (L[k].bottom - L[k].top));
+    expect([P.control.top - P.overview.bottom, P.info.top - P.control.bottom]).toEqual([5, 5]);
+    expect(P.info.bottom).toBeLessThanOrEqual(768);
+    expect(L.buttons!.left).toBeGreaterThan(P.overview.right);
   });
 
   test('the map has no title bar or scroll bars: it fills the screen from the top, edge to edge', () => {
@@ -56,6 +58,21 @@ describe('a game in the touch view', () => {
     void app.run(); app.render(); await tick();
     app.selectScenario('Erythea Campaign'); app.key(kev('Enter')); await tick(); app.render(); app.key(kev('Enter')); await settle();
     expect(app.game).toBeTruthy();
+    expect(app.game!.ctl.mapName).toBe('Erythea Campaign');
     expect(() => app.render()).not.toThrow();
+  });
+
+  test('a press on an enlarged panel lands on the same spot of the panel', async () => {
+    const app = new App(testAssets(), { seed: 1 });
+    app.docked = true;
+    app.setViewport(1662, 768);
+    const settle = async () => { for (let i = 0; i < 50 && !(app.game?.flow.idle ?? true); i++) await tick(); await tick(); app.render(); };
+    void app.run(); app.render(); await tick();
+    app.selectScenario('Erythea Campaign'); app.key(kev('Enter')); await tick(); app.render(); app.key(kev('Enter')); await settle();
+    for (let i = 0; i < 6 && app.game!.ctl.phase !== 'play'; i++) { app.key(kev('Enter')); await settle(); }
+    const L = app.game!.ctl.layout, P = L.places!;
+    // the minimap's top-left quarter scrolls the view there
+    app.mouseDown(ev(P.overview.left + 10, P.overview.top + 10)); app.mouseUp(ev(P.overview.left + 10, P.overview.top + 10)); await settle();
+    expect(app.game!.ctl.view).toEqual({ x: 0, y: 0 });
   });
 });
