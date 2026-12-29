@@ -2,6 +2,7 @@
 // (the view origin, the selection, the path preview, the halo frame, the phase). The UI changes
 // the game only through send() (engine commands); main.c keeps the same things in statics
 // (sViewportX/sViewPixX, sSelectedArmy + the stack arrays, sDragPreview, sHaloFrame).
+import { registerPanels } from './panels';
 import { HERO } from '../../data/units';
 import type { Assets } from '../../data/assets';
 import type { World } from '../../data/world';
@@ -469,7 +470,11 @@ export class GameController {
  *  info floaters. */
 export function openGameWindows(wm: WindowManager, ctl: GameController): void {
   wm.add(new MapWindow(ctl));
-  wm.add(new ScaledPanel(new OverviewWindow(ctl), ctl, 'overview'));
-  wm.add(new ScaledPanel(new ControlWindow(ctl), ctl, 'control'));
-  wm.add(new ScaledPanel(new InfoWindow(ctl), ctl, 'info'));
+  const panels = {
+    overview: new ScaledPanel(new OverviewWindow(ctl), ctl, 'overview'),
+    control: new ScaledPanel(new ControlWindow(ctl), ctl, 'control'),
+    info: new ScaledPanel(new InfoWindow(ctl), ctl, 'info'),
+  };
+  wm.add(panels.overview); wm.add(panels.control); wm.add(panels.info);
+  registerPanels(wm, ctl, panels);
 }

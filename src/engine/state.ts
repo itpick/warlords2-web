@@ -90,6 +90,8 @@ export interface Player {
   notoriety: number;                 // gs+0x1122
   heroGender: number;                // gs+0x594 (0 male, 1 female), last hired hero
   nextRef: Point;                    // Next Group reference (FUN_100558f8: the capital at turn start)
+  enhanced?: boolean;                // gs+0xf0, set by Game Settings (absent: the scenario's flag)
+  observe?: boolean;                 // gs+0x148: the computer side's moves are shown
 }
 
 /** One front, the original's 0x5C bytes at block+0x24c (main.c AIFront). */

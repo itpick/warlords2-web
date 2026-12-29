@@ -565,7 +565,7 @@ function spawnCityUnits(s: GameState, w: World, ci: number, owner: number, type:
   a.owner = owner; a.originOwner = owner;                        // +0x15, +0x2F
   a.sprite = w.units[type]?.id ?? type;                          // +0x14
   let str = citySlotStat(s, w, ci, type, 0);
-  if (techFlag(w, s.current)) { str += 2; if (str > 9) str = 9; }
+  if (techFlag(w, s.current, s)) { str += 2; if (str > 9) str = 9; }
   const mv = citySlotStat(s, w, ci, type, 3);
   for (let k = 0; k < count; k++) {
     a.types[k] = type;

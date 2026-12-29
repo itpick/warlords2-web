@@ -13,7 +13,9 @@ import { questActive, questCheck } from './quests';
 
 /** gs+0xf0+p*2, the +2-strength flag for new units: nothing writes it after the SCN copy, so it is
  *  the SCN's little-endian short at SCN+0xEF+p*2 (gs = SCN + 1 byte); 0 in every shipped scenario. */
-export function techFlag(w: World, p: number): boolean {
+export function techFlag(w: World, p: number, s?: Pick<GameState, 'players'>): boolean {
+  const set = s?.players[p]?.enhanced;
+  if (set !== undefined) return set;
   const o = 0xef + (p & 7) * 2;
   return (w.scenario.scn[o]! | (w.scenario.scn[o + 1]! << 8)) !== 0;
 }
@@ -227,7 +229,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
           a.sprite = w.units[t]?.id ?? t;
           a.baseMove[0] = citySlotStat(s, w, i, t, 3);
           let st = citySlotStat(s, w, i, t, 0);
-          if (techFlag(w, p)) { st += 2; if (st > 9) st = 9; }
+          if (techFlag(w, p, s)) { st += 2; if (st > 9) st = 9; }
           a.strength[0] = st;
           a.upkeep[0] = slotUpkeep(s, w, i, t);
           a.mp = a.baseMove[0]!;
@@ -254,7 +256,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
       }
       const str = (): number => {
         let v = citySlotStat(s, w, i, t, 0);
-        if (techFlag(w, p)) { v += 2; if (v > 9) v = 9; }   // 68k CODE_080 FUN_00001858
+        if (techFlag(w, p, s)) { v += 2; if (v > 9) v = 9; }   // 68k CODE_080 FUN_00001858
         return v;
       };
       let made = false;

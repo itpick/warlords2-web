@@ -15,6 +15,7 @@ import './attack';
 import './victory';
 import './save';
 import './search';
+import './gamesettings';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -37,6 +38,7 @@ export type Command =
   | { type: 'answerVictory'; choice: number }          // Task 6 registers it; the union is added here
   | { type: 'search'; armies: number[]; sage?: { choice: 'money' } | { choice: 'maps'; at: Point } }  // Heroes > Search… / the "?" slot (FUN_1005447c): the selection, lead first
   | { type: 'leaveItem'; item: number }                            // View 4100's Done on a found item
+  | { type: 'gameSettings'; players: { human: boolean; enhanced: boolean; observe: boolean }[] }   // Game Settings' OK
   | { type: 'save' };
 
 /** A notice line: a DAT index, and the name or number a `%s` in it takes. */

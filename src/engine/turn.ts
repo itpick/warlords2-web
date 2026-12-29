@@ -32,7 +32,7 @@ export function processNeutralCities(s: GameState, w: World): void {
     if (c.progress !== 0 || c.production < 0) continue;
     const t = c.production;
     let str = citySlotStat(s, w, ci, t, 0);
-    if (techFlag(w, s.current)) { str += 2; if (str > 9) str = 9; }   // the current player's flag
+    if (techFlag(w, s.current, s)) { str += 2; if (str > 9) str = 9; }   // the current player's flag
     const mv = citySlotStat(s, w, ci, t, 3);
     const up = slotUpkeep(s, w, ci, t);
     if (s.armies.length < MAX_ARMIES) {

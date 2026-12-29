@@ -3,6 +3,8 @@
 // slots. Transliterates main.c DrawButtonArea, PanelButtonEnabled, DrawT3DIconButton,
 // PlotCIconState, DrawT3DScrollPad / DrawT3DScrollCell, DrawT3DDiamond and ButtonAreaHit.
 // Clicks are Task 14's: it acts on BUTTON_COMMANDS[buttonAt(x, y)].
+import { commandEnabled } from './menus';
+import { shortcutSlots } from './shortcuts';
 import type { Port } from '../../gfx/port';
 import { rect, type Rect } from '../../gfx/bitmap';
 import { drawFloatWindow, floatFrame } from '../../gfx/chrome';
@@ -31,9 +33,6 @@ const SCROLL_PAD_L = 168, SCROLL_PAD_T = 6;
 /** The pad's cells, row-major (main.c DrawT3DScrollPad icons). */
 const PAD_ICON = [1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019];
 
-/** main.c sShortcutSlot: the shortcut (index into SHORTCUT_COMMANDS, cicn 2000 + index) in each
- *  bottom slot: Search, Move All Armies, Inspect Heroes, End Turn. */
-export const SHORTCUT_SLOTS = [23, 0, 20, 24] as const;
 /** main.c sButtonCommands ('Shor' 2000): shortcut i -> MacApp command number (menus.json). */
 export const SHORTCUT_COMMANDS = [
   0x057b, 0x0584, 0x0585, 0x06ab, 0x05e3, 0x06a7, 0x06a6, 0x06a8, 0x06a9, 0x06aa, 0x0709, 0x070a, 0x070b,
@@ -55,8 +54,11 @@ const cmd = (id: number): ButtonAction => ({ kind: 'command', id });
 export const BUTTON_COMMANDS: readonly ButtonAction[] = [
   cmd(0x057a), cmd(0x057d), cmd(0x057e), cmd(0x057f), cmd(0x0580),
   { kind: 'ui', action: 'centreToggle' }, cmd(0x057c), { kind: 'ui', action: 'help' }, cmd(0x05e2),
-  ...SHORTCUT_SLOTS.map(i => cmd(SHORTCUT_COMMANDS[i]!)),
 ];
+
+/** The command in shortcut slot k (Game > Shortcuts chooses it). */
+const slotCommand = (k: number): number => SHORTCUT_COMMANDS[shortcutSlots()[k]!] ?? 0;
+export const buttonAction = (i: number): ButtonAction => (i < Btn.Slot0 ? BUTTON_COMMANDS[i]! : cmd(slotCommand(i - Btn.Slot0)));
 
 /** PPC FUN_1003d734 (PPC_0002.c:2990-3080), the control window's enable rules: Help always;
  *  Move while steps of the selection's path remain; Next while the side has a record Next Group
@@ -85,7 +87,8 @@ export function buttonEnabled(ctl: GameController, i: number): boolean {
     case Btn.Dipl: return s.options.diplomacy;
   }
   if (!ctl.shortcutsLive) return false;
-  const command = SHORTCUT_COMMANDS[SHORTCUT_SLOTS[i - Btn.Slot0]!] ?? 0;
+  const command = slotCommand(i - Btn.Slot0);
+  if (command >= 0x06a7 && command <= 0x06aa) return commandEnabled(ctl, command);   // Build, Production, Vectoring, Ruins
   if (command === CMD_SEARCH) return hasSel && searchEnabled(s, ctl.w, ctl.selectedArmies());
   if ([0x0584, 0x057c, 0x057f, 0x0580, 0x0641, 0x06ab].includes(command)) return hasSel;
   return true;
@@ -213,7 +216,7 @@ export function drawButtonArea(p: Port, ctl: GameController, L: number, T: numbe
   for (let i = 0; i < Btn.Count; i++) {
     const [l, t, w, h] = BTN_RECT[i]!;
     const b = rect(L + l, T + t, L + l + w, T + t + h);
-    const icon = i <= Btn.Dipl ? BTN_ICON[i]! : 2000 + SHORTCUT_SLOTS[i - Btn.Slot0]!;
+    const icon = i <= Btn.Dipl ? BTN_ICON[i]! : 2000 + shortcutSlots()[i - Btn.Slot0]!;
     if (i === Btn.Help) drawT3DDiamond(p, b.left, b.top, icon, buttonEnabled(ctl, i));
     else drawT3DIconButton(p, b, icon, buttonEnabled(ctl, i));
   }
@@ -255,7 +258,7 @@ export class ControlWindow implements Win {
     this.pressed = null;
     if (b === null || e.cancelled || buttonAt(e.x - c.left, e.y - c.top) !== b) return;
     if (!buttonEnabled(this.ctl, b) || this.ctl.anim !== null) return;
-    const act = BUTTON_COMMANDS[b]!;
+    const act = buttonAction(b);
     if (act.kind === 'command') this.ctl.command(act.id);
     else if (act.action === 'centreToggle') this.ctl.centreToggle();
     else this.ctl.onUi({ kind: 'help' });

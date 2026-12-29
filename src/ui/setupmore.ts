@@ -16,7 +16,7 @@ export const MORE_W = 507, MORE_H = 348;
 /** 'clu1'..'clu8' (v,h): two columns of four. */
 const BOXES: [number, number][] = [[7, 3], [92, 3], [177, 3], [262, 3], [7, 172], [92, 172], [177, 172], [262, 172]];
 /** Every shipped scenario's side colours (15,7,8,9,10,6,5,0) as measured on the original. */
-const SIDE_RGB: [number, number, number][] = [
+export const SIDE_RGB: [number, number, number][] = [
   [0xffff, 0xffff, 0xffff], [0xffff, 0xffff, 0], [0xffff, 0x7f7f, 0], [0xc2c2, 0x1919, 0],
   [0x4f4f, 0xabab, 0x1919], [0, 0x5151, 0xcfcf], [0x4242, 0xbdbd, 0xffff], [0, 0, 0],
 ];
@@ -57,7 +57,7 @@ function drawRoller(p: Port, left: number, top: number, text: string) {
 }
 
 /** A dimmed T3DCheckBox with its 0xAAAA label (View 3020 'chaN' / 'mail'). */
-function drawDimCheck(p: Port, left: number, top: number, label: string) {
+export function drawDimCheck(p: Port, left: number, top: number, label: string) {
   p.rgbForeColor(0x8888, 0x8888, 0x8888); p.frameRect(rect(left + 2, top + 2, left + 14, top + 14));
   p.rgbForeColor(0xdddd, 0xdddd, 0xdddd); p.paintRect(rect(left + 3, top + 3, left + 13, top + 13));
   p.rgbForeColor(0xaaaa, 0xaaaa, 0xaaaa);

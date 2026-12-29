@@ -13,6 +13,7 @@ import { HELP_MENU_ID } from '../menubar';
 import { hasDestination, pathStepsRemain } from '../../engine/stack';
 import { searchEnabled } from '../../engine/search';
 import type { GameController } from './controller';
+import { hasOwnCity, nearestSite } from './viewrules';
 
 export const CMD = {
   undo: 101,
@@ -21,6 +22,8 @@ export const CMD = {
   exportSaveFile: 3611, importSaveFile: 3612,
   moveGroup: 1402, moveAll: 1403, cancelPath: 1404, nextGroup: 1405, leaveGroup: 1406, deselect: 1408,
   search: 1603, endTurn: 1900, saveAndEndTurn: 1907,
+  armyBonuses: 1700, items: 1701, cities: 1702, build: 1703, production: 1704, vectoring: 1705, ruins: 1706, stack: 1707,
+  gameSettings: 1901, shortcuts: 1902, overviewWindow: 1903, controlWindow: 1904, infoWindow: 1905, cleanUp: 1906,
 } as const;
 
 const FILE = 2, EDIT = 3, ORDERS = 4, REPORTS = 5, HEROES = 6, VIEW = 7, HISTORY = 8, GAME = 9;
@@ -68,6 +71,8 @@ export function commandEnabled(ctl: GameController, cmd: number): boolean {
   if (cmd === CMD.exportSaveFile || cmd === CMD.importSaveFile) return fileOn;
   if (cmd === CMD.saveAndEndTurn)
     return ownTurn(ctl) && ctl.anim === null && !ctl.state.pending && !ctl.state.decision;
+  // the windows come and go whenever the Game menu is open, a computer's turn included
+  if (cmd >= CMD.overviewWindow && cmd <= CMD.cleanUp) return menuTitles(ctl)[GAME]!;
   if (!ownTurn(ctl) || ctl.anim !== null) return false;
   const lead = selectedLead(ctl);
   switch (cmd) {
@@ -77,6 +82,10 @@ export function commandEnabled(ctl: GameController, cmd: number): boolean {
     case CMD.undo: return ctl.canUndo();
     case CMD.deselect: return ctl.selection !== null;
     case CMD.search: return searchEnabled(ctl.state, ctl.w, ctl.selectedArmies());
+    case CMD.armyBonuses: case CMD.items: case CMD.cities: case CMD.gameSettings: case CMD.shortcuts: return true;
+    case CMD.build: case CMD.production: case CMD.vectoring: return hasOwnCity(ctl);
+    case CMD.ruins: return nearestSite(ctl, { x: 0, y: 0 }) >= 0;
+    case CMD.stack: return ctl.selection !== null;
     default: return false;
   }
 }

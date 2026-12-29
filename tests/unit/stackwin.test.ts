@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import { heroAt, addRecord } from '../util/game';
 import { gameScreen } from '../util/gamescreen';
-import { StackWindow } from '../../src/ui/game/stackwin';
+import { StackWindow, stackStrengths } from '../../src/ui/game/stackwin';
 import { GameFlow } from '../../src/ui/game/flow';
 import { ev, kev } from '../util/events';
 import { makeGamePort } from '../../src/gfx/gameport';
@@ -36,18 +36,22 @@ describe('the stack group dialog (ShowStackDialog, main.c:23917)', () => {
     const sw = win as unknown as StackWindow & { slots: { army: number; group: number; selected: boolean }[]; content: { left: number; top: number } };
     // the working copy starts as the selection's
     expect(sw.slots).toEqual(g.ctl.selection!.slots.map(sl => ({ ...sl })));
-    // toggle slot 1 into the group (StackToggleSlot through the shared helper)
-    sw.mouseDown(ev(sw.content.left + 100, sw.content.top + 60 + 1 * 30 + 15));
+    // toggle slot 1 into the group: its check / cross (View 3620 'che1')
+    const click = (x: number, y: number) => {
+      sw.mouseDown(ev(sw.content.left + x, sw.content.top + y));
+      sw.mouseUp(ev(sw.content.left + x, sw.content.top + y));
+    };
+    click(36, 93);
     expect(sw.slots[1]!.selected).toBe(true);
     // Group All selects everything in one group
-    sw.mouseDown(ev(sw.content.left + 50, sw.content.top + 60 + 8 * 30 + 6 + 11));
+    click(192, 321);
     expect(sw.slots.every(sl => sl.selected)).toBe(true);
     // Ungroup All: every slot its own group, only the first selected
-    sw.mouseDown(ev(sw.content.left + 140, sw.content.top + 60 + 8 * 30 + 6 + 11));
+    click(280, 321);
     expect(sw.slots[0]!.selected).toBe(true);
     expect(sw.slots[1]!.selected).toBe(false);
     // toggle slot 1 back in and commit with Return
-    sw.mouseDown(ev(sw.content.left + 100, sw.content.top + 60 + 1 * 30 + 15));
+    click(68, 95);   // its ring ('arm1') toggles too
     expect(sw.slots.map(sl => sl.selected)).toEqual([true, true]);
     sw.key(kev('Return'));
     await settled();
@@ -69,32 +73,24 @@ describe('the stack group dialog (ShowStackDialog, main.c:23917)', () => {
     g.key('g');
     await settled();
     const win = g.wm.topModal() as unknown as StackWindow & { mouseDown: (e: { x: number; y: number }) => void; content: { left: number; top: number } };
-    win.mouseDown(ev(win.content.left + 100, win.content.top + 60 + 15));
+    win.mouseDown(ev(win.content.left + 36, win.content.top + 93));
     win.key(kev('Escape'));
     await settled();
     expect(g.wm.topModal()?.name).not.toBe('stack');
     expect(g.ctl.state.armies.map(a => a.group)).toEqual(before);
   });
 
-  test('the dialog is the original 340x320 dBox centred on the desk; the rows draw', () => {
+  test('the dialog is View 3620, 520x352; an army in the group shows its strength in battle', () => {
     const h = heroPair();
     const g = gameScreen(h.w, h.s, 'map_t1_full.png', c => { c.controlsLive = true; });
     g.ctl.select(h.hero);
-    g.key('g');
-    // no flow here: build the window the way the flow would
     const win = new StackWindow(testAssets(), g.ctl);
-    expect(win.name).toBe('stack');
-    expect(win.layer).toBe('modal');
-    expect(win.content).toEqual({ left: 342, top: 234, right: 682, bottom: 554 });
-    const p = makeGamePort(testAssets(), 1024, 768);
-    win.draw(p);
-    const idx = (x: number, y: number) => p.pixels[y * 1024 + x]!;
-    // the marble (PICT 1001) covers the frame as the original's DrawMarbleBackground does:
-    // its (0,0) is the marble's dark edge; the slot rows draw over it
-    expect(idx(win.content.left, win.content.top)).toBe(p.clut.color2Index([87, 87, 87]));
-    // slot 0's row: selected, so the yellow fill (0xFFFF,0xFFFF,0xAAAA) shows past the sprite
-    expect(idx(win.content.left + 100, win.content.top + 60 + 15)).toBe(p.clut.color2Index([0xff, 0xff, 0xaa]));
-    // an empty row of the 8-row table: 0xBBBB
-    expect(idx(win.content.left + 100, win.content.top + 60 + 3 * 30 + 15)).toBe(p.clut.color2Index([0xbb, 0xbb, 0xbb]));
+    expect([win.name, win.layer]).toEqual(['stack', 'modal']);
+    expect([win.content.right - win.content.left, win.content.bottom - win.content.top]).toEqual([520, 352]);
+    win.draw(makeGamePort(testAssets(), 1024, 768));
+    const slots = g.ctl.selection!.slots;
+    const got = stackStrengths(g.ctl.state, g.ctl.w, slots);
+    expect([...got.keys()]).toEqual(slots.filter(sl => sl.selected).map(sl => sl.army));
+    for (const v of got.values()) expect(v).toBeGreaterThan(0);
   });
 });
