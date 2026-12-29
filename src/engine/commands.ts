@@ -15,6 +15,8 @@ import './attack';
 import './victory';
 import './save';
 import './search';
+import './diplomacy';
+import './endgame';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -37,6 +39,8 @@ export type Command =
   | { type: 'answerVictory'; choice: number }          // Task 6 registers it; the union is added here
   | { type: 'search'; armies: number[]; sage?: { choice: 'money' } | { choice: 'maps'; at: Point } }  // Heroes > Search… / the "?" slot (FUN_1005447c): the selection, lead first
   | { type: 'leaveItem'; item: number }                            // View 4100's Done on a found item
+  | { type: 'propose'; side: number; state: number }   // Diplomatic Action (View 4302)
+  | { type: 'answerPeace'; accept: boolean }           // the computer sides' Offer of Peace
   | { type: 'save' };
 
 /** A notice line: a DAT index, and the name or number a `%s` in it takes. */
@@ -76,6 +80,9 @@ export type GameEvent =
   | { type: 'razed'; city: number }
   | { type: 'blessed'; site: number; count: number }              // FUN_10052900: View 1020, DAT 334 / 335 / 336 by the count
   | { type: 'searched'; site: number; hero: string; guardian: number; slain: boolean; found: Find }  // View 4100
+  | { type: 'diplomacy'; player: number; other: number; war: boolean }   // DAT 581 / 580, during a computer's turn
+  | { type: 'peaceOffer' }                                        // View 4500; waits for answerPeace
+  | { type: 'gameWon'; player: number }                           // View 4510
   | { type: 'saved' };
 
 export type Applied = { state: GameState; events: GameEvent[] };

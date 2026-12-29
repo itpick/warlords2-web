@@ -11,6 +11,7 @@ import { MAX_ARMIES } from './state';
 import type { MedalAward } from './commands';
 import { EMPTY, NEUTRAL, cityAt, clearBlessed, recalcArmyStrength, removeArmy } from './armies';
 import { addHistoryLine } from './history';
+import { TRIUMPH_ARMY, TRIUMPH_HERO, TRIUMPH_NAVY, TRIUMPH_STANDARD, TRIUMPH_UNNATURAL, noteTriumph } from './triumphs';
 import { dice } from './rng';
 import { terrainAt } from './terrain';
 import { ITEM_ST_CARRIED, ITEM_ST_GROUND, ITEM_ST_NONE } from './heroes';
@@ -273,6 +274,24 @@ function compact(s: GameState, b: Battle, rec: number): void {
   recalcArmyStrength(a);
 }
 
+/** FUN_1002dd8c: every dead unit by its kind (and again as navy when it was embarked); the
+ *  Standards the losing side's heroes carried. */
+function noteBattleTriumphs(s: GameState, w: World, b: Battle): void {
+  const won = b.def.every(u => u.hp < 0);
+  for (const [list, side, other] of [[b.att, b.attacker, b.defOwner], [b.def, b.defOwner, b.attacker]] as const) {
+    for (const u of list) {
+      if (u.hp >= 0) continue;
+      noteTriumph(s, side, other, u.type === HERO ? TRIUMPH_HERO : stat(w, u.type, S.ALLY) !== 0 ? TRIUMPH_UNNATURAL : TRIUMPH_ARMY);
+      if (u.embarked) noteTriumph(s, side, other, TRIUMPH_NAVY);
+    }
+  }
+  const [lost, loser, winner] = won ? [b.def, b.defOwner, b.attacker] : [b.att, b.attacker, b.defOwner];
+  for (const u of lost) {
+    if (u.type !== HERO) continue;
+    for (const id of s.armies[u.rec]?.items ?? []) if (id > 0 && id <= 8) noteTriumph(s, loser, winner, TRIUMPH_STANDARD);
+  }
+}
+
 /** FUN_1002e7d4's unit half: the dead are cleared, the heroes gain experience, empty records go.
  *  Returns the mover indices after the removals. */
 export function applyBattle(s: GameState, w: World, b: Battle, movers: number[]): number[] {
@@ -293,6 +312,7 @@ export function applyBattle(s: GameState, w: World, b: Battle, movers: number[])
     const u = i < b.att.length ? b.att[i]! : b.def[i - b.att.length]!;
     if (u.hp < 0 && u.type === HERO) addHistoryLine(s, i < b.att.length ? b.attacker : b.defOwner, 1, at, 0, s.armies[u.rec]?.name ?? '');
   }
+  noteBattleTriumphs(s, w, b);
   const touched = new Set<number>();
   for (let i = 0; i < b.att.length + b.def.length; i++) {
     const u = i < b.att.length ? b.att[i]! : b.def[i - b.att.length]!;

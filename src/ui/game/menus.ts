@@ -76,6 +76,9 @@ export function commandEnabled(ctl: GameController, cmd: number): boolean {
     case CMD.cancelPath: return !!lead && hasDestination(lead);
     case CMD.undo: return ctl.canUndo();
     case CMD.deselect: return ctl.selection !== null;
+    case 1506: return ctl.state.options.diplomacy;          // Reports > Diplomacy (and the button)
+    case 1500: case 1501: case 1502: case 1503: case 1504: case 1505: case 1507:
+    case 1800: case 1801: case 1802: case 1803: case 1804: case 1805: return true;
     case CMD.search: return searchEnabled(ctl.state, ctl.w, ctl.selectedArmies());
     default: return false;
   }

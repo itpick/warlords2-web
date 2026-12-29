@@ -10,6 +10,8 @@ import { ITEM_ST_CARRIED, ITEM_ST_GROUND, aiTurnOneHero } from './heroes';
 import { TERRAIN_COST, unitFlies } from './move';
 import { citySlotStat, slotUpkeep } from './production';
 import { questActive, questCheck } from './quests';
+import { convergeDiplomacy } from './diplomacy';
+import type { GameEvent } from './commands';
 
 /** gs+0xf0+p*2, the +2-strength flag for new units: nothing writes it after the SCN copy, so it is
  *  the SCN's little-endian short at SCN+0xEF+p*2 (gs = SCN + 1 byte); 0 in every shipped scenario. */
@@ -106,6 +108,7 @@ function transitTileOpen(s: GameState, w: World, p: number, type: number, x: num
  *  planted Standard's tile when it holds at most 7 units (FUN_1002122c) and FUN_1004a4f4 accepts
  *  it, else it becomes a transit back to its own city (x -1, 'e'; never disbanded there). */
 export function processVectorTransit(s: GameState, w: World, p: number): void {
+  const list = s.players[p]!.human ? s.produced : undefined;
   const std = standardPlanted(s, p);
   if (!std) {
     for (let ci = 0; ci < Math.min(s.cityCount, 139); ci++) {
@@ -123,6 +126,7 @@ export function processVectorTransit(s: GameState, w: World, p: number): void {
       if (std) for (const o of s.armies) if (o.x === std.x && o.y === std.y) units += o.types.filter(u => u !== EMPTY).length;
       if (std && units <= 7 && transitTileOpen(s, w, p, a.types[0]!, std.x, std.y)) {
         a.x = std.x; a.y = std.y;
+        list?.push({ kind: 0, type: a.types[0]!, from: tr.org, to: -2 });
         delete a.transit;
         const o = std.y * MAP_W + std.x;
         s.tileFlags[o] = (s.tileFlags[o]! & 0xe0) | 0x10 | (p & 0x0f);
@@ -135,6 +139,7 @@ export function processVectorTransit(s: GameState, w: World, p: number): void {
     const at = transitArrivalTile(s, p, tr.dst);
     if (at) {
       a.x = at.x; a.y = at.y;
+      list?.push({ kind: 0, type: a.types[0]!, from: tr.org, to: tr.dst });
       delete a.transit;
       const o = at.y * MAP_W + at.x;
       s.tileFlags[o] = (s.tileFlags[o]! & 0xe0) | 0x10 | (p & 0x0f);
@@ -145,7 +150,7 @@ export function processVectorTransit(s: GameState, w: World, p: number): void {
 
 /** main.c ProcessStartOfTurn(p), milestone 2: capital recalculation, income and upkeep,
  *  production countdown and spawn, record cleanup, moves reset, fortify, status clear and fog. */
-export function processStartOfTurn(s: GameState, w: World, p: number): void {
+export function processStartOfTurn(s: GameState, w: World, p: number, ev?: GameEvent[]): void {
   const pl = s.players[p]!;
   const human = pl.human;
   const cc = Math.min(s.cities.length, 139);
@@ -173,7 +178,9 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
       if (found) pl.capital = { x: bx, y: by };
     }
   }
-  // TODO(M4): 0b/0c diplomacy notification and convergence (main.c ProcessStartOfTurn §0b/0c)
+  // --- 0c. Diplomacy: proposals take effect (PPC FUN_10027150)
+  convergeDiplomacy(s, p, ev);
+  if (human) s.produced = [];
 
   // --- 0c2. Land embarked stacks standing in a city (PPC FUN_1006616c), before income
   // and the MP reset. Combat can set the embarked bit; a stack that took a coastal city
@@ -235,6 +242,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
           recalcArmyStrength(a);
           s.armies.push(a);
           made = true;
+          if (human) s.produced!.push({ kind: 1, type: t, from: i, to: vt === VECTOR_STANDARD ? -2 : vt });
         }
         city.progress = made && human ? citySlotStat(s, w, i, t, 1) : 0;
         continue;
@@ -291,6 +299,7 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
           }
         }
       }
+      if (made && human) s.produced!.push({ kind: 2, type: t, from: i, to: i });
       // FUN_1004a5f0 leaves the countdown at 0; only the human path restarts it (FUN_1004af7c)
       timer = made && human ? citySlotStat(s, w, i, t, 1) : 0;
     }

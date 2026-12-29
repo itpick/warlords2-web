@@ -1,5 +1,4 @@
-// The history the original keeps for History > Events / Cities / Gold (the History windows are not
-// built yet; this is the engine side). Two parts:
+// The history the original keeps for History > Events / Cities / Gold (the engine side). Two parts:
 //   - each side's lines of the round (gs+0x1422 + p*0x2C: a count byte, two kinds, two pairs of
 //     shorts, two 16-byte strings), written by PPC FUN_10038c60 wherever something notable
 //     happens; at most two a round, the lower kinds win;
@@ -13,16 +12,17 @@
 // 6 a site searched (FUN_100539e8 / FUN_1005447c: a = the item's index, 100 allies, 101 a sage,
 // 102 gold), 7 the game is won (FUN_1003d094 / FUN_10040c28), 8 a treaty broken (FUN_100300e8:
 // a = the breaker, b = the other side), 9 War and 10 Peace (FUN_10027150).
-// Not kept: FUN_10038890's two other 8-short tables (FUN_10050bb0's FUN_1004f704 values and the
-// table at TOC-0x324) and the document's section framing.
+// The record also keeps the sides' winning values (FUN_10050bb0). Not kept: the table at TOC-0x324
+// and the document's section framing.
 import type { World } from '../data/world';
 import type { GameState } from './state';
 import { terrainAt } from './terrain';
+import { winningValues } from './reports';
 
 export type HistoryLine = { kind: number; a: number; b: number; text: string };
 /** gs+0x1422 + p*0x2C: `n` the count byte (0..2); `e` the two entries (stale ones stay). */
 export type HistorySide = { n: number; e: HistoryLine[] };
-export type HistoryRound = { turn: number; gold: number[]; cities: number[]; lines: (HistoryLine & { side: number })[] };
+export type HistoryRound = { turn: number; gold: number[]; cities: number[]; lines: (HistoryLine & { side: number })[]; scores?: number[] };
 
 const blankLine = (): HistoryLine => ({ kind: 0, a: 0, b: 0, text: '' });
 
@@ -64,6 +64,6 @@ export function historySnapshot(s: GameState, w: World): void {
     const c = s.cities[ci]!;
     cities.push(terrainAt(s, w, c.x, c.y) === 10 ? c.owner & 0xff : 0xff);
   }
-  s.history.push({ turn: s.turn, gold: s.players.map(pl => pl.gold), cities, lines });
+  s.history.push({ turn: s.turn, gold: s.players.map(pl => pl.gold), cities, lines, scores: winningValues(s) });
   for (const h of s.historyLines) h.n = 0;
 }
