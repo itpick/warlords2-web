@@ -28,13 +28,19 @@ describe('the docked column (touch view)', () => {
   test('the map stops beside the panels and the column runs to the bottom', () => {
     const L = gameLayout({ width: 1662, height: 768 }, 1, true);
     expect(L.mapContent.right).toBeLessThan(L.overview.left - 1);
-    expect(L.dock).toEqual({ left: L.overview.left - 1, top: 20, right: 1662, bottom: 768 });
+    expect(L.dock).toEqual({ left: L.overview.left - 1, top: 0, right: 1662, bottom: 768 });
     expect(gameLayout({ width: 1662, height: 768 }, 1).dock).toBeUndefined();
   });
 
-  test('the map has no title bar or scroll bars: it starts under the menu bar, edge to edge', () => {
+  test('the panels have no title bars: they stack flush from the top (no menu bar)', () => {
+    const L = gameLayout({ width: 1662, height: 768 }, 1, true);
+    expect(L.overview.top).toBe(0);
+    expect([L.control.top - L.overview.bottom, L.info.top - L.control.bottom]).toEqual([5, 5]);
+  });
+
+  test('the map has no title bar or scroll bars: it fills the screen from the top, edge to edge', () => {
     const L = gameLayout({ width: 1662, height: 768 }, 1, true), c = L.mapContent;
-    expect([c.left, c.top]).toEqual([0, 20]);
+    expect([c.left, c.top]).toEqual([0, 0]);
     expect(L.mapViewW).toBe(c.right - c.left);
     expect(L.mapViewH).toBe(c.bottom - c.top);
     for (const r of [L.vbar, L.hbar, L.grow]) expect((r.right - r.left) * (r.bottom - r.top)).toBe(0);

@@ -269,7 +269,7 @@ export class InfoWindow implements Win {
   draw(p: Port, active: boolean): void {
     void active;
     const c = this.content();
-    drawFloatWindow(p, c, true);   // the floaters always look active in M2
+    if (!this.ctl.layout.dock) drawFloatWindow(p, c, true);   // the floaters always look active in M2
     const saved = p.clip;
     const dock = this.ctl.layout.dock;
     if (dock) {

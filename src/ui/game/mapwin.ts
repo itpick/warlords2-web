@@ -19,6 +19,8 @@ import type { Win } from '../wm';
 import type { KeyEv, MouseEv } from '../events';
 import { MapInput } from './mapinput';
 import type { GameController } from './controller';
+import { drawEmbossedString } from '../../gfx/controls';
+import { CREAM } from '../../gfx/controls';
 import { SCROLLBAR } from './layout';
 
 const TERRAIN_TILES_PER_SHEET = 96, TERRAIN_COLS = 16;   // PICT 30022 / 30023: 16 x 6 tiles of 40x40
@@ -273,6 +275,29 @@ export function showWar(p: Port, tile: { x: number; y: number }, view: { x: numb
   drawKeyed(p, 10003, rect(0, 0, 128, 120), rect(h, v, h + W, v + H));
 }
 
+/** The touch view has no title bar: the map's name over the map, the game's (save) name under
+ *  it, both in the panels' embossed cream Illuria, half through. */
+export function drawMapTitle(p: Port, ctl: GameController): void {
+  const c = ctl.layout.mapContent, W = c.right - c.left, H = 46;
+  const savedOrigin = p.origin, savedClip = p.clip;
+  p.origin = { x: c.left, y: c.top };
+  p.clip = rect(0, 0, W, H);
+  const under = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) under[y * W + x] = p.getPixel(x, y);
+  p.textFace(0);
+  for (const [text, size, base] of [[ctl.mapName, 20, 20], [ctl.saveName ?? 'untitled', 17, 39]] as const) {
+    p.textFont('Illuria'); p.textSize(size);
+    drawEmbossedString(p, text, Math.trunc((W - p.stringWidth(text)) / 2), base, CREAM);
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const now = p.getPixel(x, y), was = under[y * W + x]!;
+    if (now === was) continue;
+    const a = p.clut.entries[now]!, b = p.clut.entries[was]!;
+    p.setCPixel(x, y, p.clut.color2Index([(a[0] + b[0]) >> 1, (a[1] + b[1]) >> 1, (a[2] + b[2]) >> 1]));
+  }
+  p.origin = savedOrigin; p.clip = savedClip;
+}
+
 export class MapWindow implements Win {
   readonly name = 'map';
   readonly layer = 'document' as const;
@@ -289,7 +314,7 @@ export class MapWindow implements Win {
     if (!bare) drawDocWindow(p, L.mapContent, this.ctl.saveName ?? 'untitled', active);
     drawMapView(p, this.ctl);
     drawTurnStrip(p, this.ctl);
-    if (bare) return;
+    if (bare) { drawMapTitle(p, this.ctl); return; }
     // scroll units are view pixels at the current zoom (TScroller): the view origin against the
     // scaled map less the view
     const span = (n: number) => Math.trunc(n * this.ctl.tile());

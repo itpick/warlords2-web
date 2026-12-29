@@ -132,6 +132,8 @@ export class GameController {
   /** The zoom's tile scale: 1, 3/4 or 1/2 (40 / 30 / 20 px tiles on screen). */
   tile(): number { return tileScale(this.zoom); }
 
+  /** The scenario's name, for the touch view's title over the map. */
+  mapName = '';
   /** The closest level: 1 (the original size), or -1 on the touch view (main.ts via App). */
   minZoom: ZoomLevel = 1;
 

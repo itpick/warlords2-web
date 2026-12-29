@@ -176,7 +176,7 @@ export class OverviewWindow implements Win {
   draw(p: Port, active: boolean): void {
     void active;
     const c = this.content();
-    drawFloatWindow(p, c, true);   // the floaters always look active in M2
+    if (!this.ctl.layout.dock) drawFloatWindow(p, c, true);   // the floaters always look active in M2
     drawOverview(p, this.ctl, c.left, c.top, 'window');
   }
   /** PPC FUN_100845a0 (main.c HandleMouseDown, overview): a press in the content, and every

@@ -395,6 +395,7 @@ export class App {
     ctl.layout = gameLayout(this.viewport, this.zoom, this.docked);
     ctl.minZoom = this.docked ? -1 : 1;
     ctl.zoom = Math.max(ctl.minZoom, this.zoom) as ZoomLevel;
+    ctl.mapName = info.name;
     ctl.onChange = () => this.onInvalidate();
     ctl.onCursor = id => this.setCursor(id);
     openGameWindows(this.wm, ctl);
@@ -540,21 +541,18 @@ export class App {
     // line, row 19, over the inactive map window's top frame line: banner_t1_full.png)
     p.origin = { x: 0, y: 0 }; p.clip = screen;
     if (!this.menuBarLaidOut) { this.menuBar.layout(p); this.menuBarLaidOut = true; }
-    this.menuBar.draw(p);
-    // the touch view's map has no title bar: the game's name follows the menus
-    if (this.game?.ctl.layout.dock) {
-      p.textFont('Charcoal'); p.textSize(12); p.textFace(0); p.rgbForeColor(0, 0, 0);
-      p.moveTo(this.menuBar.endX() + 30, 14);
-      p.drawString(this.game.ctl.saveName ?? 'untitled');
-    }
+    if (!this.barHidden) this.menuBar.draw(p);
     p.origin = { x: 0, y: 0 }; p.clip = null;
     this.menus.draw(p);
     this.drawnName = this.screenName;
   }
 
+  /** The touch view's game has no menu bar: the ⋯ button's sheet stands in (ui/menusheet.ts). */
+  private get barHidden(): boolean { return !!this.game?.ctl.layout.dock; }
+
   /** 'beep' for a press outside the modal window (SysBeep; sound is milestone 5). */
   mouseDown(e: MouseEv): 'beep' | void {
-    if (this.menus.mouseDown(e)) { this.menuPress = true; this.onInvalidate(); return; }
+    if (!this.barHidden && this.menus.mouseDown(e)) { this.menuPress = true; this.onInvalidate(); return; }
     return this.wm.mouseDown(e);
   }
   mouseMove(e: MouseEv): void {

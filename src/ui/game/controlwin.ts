@@ -263,7 +263,7 @@ export class ControlWindow implements Win {
   draw(p: Port, active: boolean): void {
     void active;
     const c = this.content();
-    drawFloatWindow(p, c, true);   // the floaters always look active in M2
+    if (!this.ctl.layout.dock) drawFloatWindow(p, c, true);   // the floaters always look active in M2
     const saved = p.clip;
     p.clip = intersect(c, saved);
     drawButtonArea(p, this.ctl, c.left, c.top);

@@ -4,6 +4,7 @@
 // viewport's size (a fresh App.setViewport on resize; ?scale=N pins classic 1024x768 for the
 // pixel-pinned e2e suite), the letterbox hosts the zoom and the Wide/Classic toggles, and the
 // map zooms with +/-, ctrl+wheel or a two-finger pinch (src/ui/touch.ts's second finger).
+import { openMenuSheet } from './ui/menusheet';
 import { loadAssets } from './data/assets';
 import { audioContext, init as initAudio } from './audio';
 import { musicStatus, setMusicEnabled } from './audio/music';
@@ -198,10 +199,13 @@ function mountTouchToggle(): void {
   const more = document.createElement('button');
   more.type = 'button';
   more.textContent = '⋯';
-  more.title = more.ariaLabel = 'Zoom and speed controls';
-  more.addEventListener('click', () => {
+  more.title = more.ariaLabel = 'Menu';
+  const display = () => {
     more.setAttribute('aria-pressed', String(document.body.classList.toggle('more')));
     layoutChrome(); applyFocus(); placePointer();
+  };
+  more.addEventListener('click', () => {
+    if (appRef) openMenuSheet(appRef, rotated, [{ text: 'Zoom, speed and whole screen', run: display }]);
   });
   document.body.classList.add('touch');
   // a pinch is the game's, never Safari's page zoom (iOS ignores user-scalable=no)
@@ -585,7 +589,10 @@ async function boot() {
   // ?start=<scenario> goes straight to the first turn (development builds only): for trying a
   // game on a simulator or a phone, where nothing can script the taps
   const startName = import.meta.env.DEV ? params.get('start') : null;
-  if (startName) void startGameAt(app, startName);
+  // &menu=1 then taps the ⋯ button
+  if (startName) void startGameAt(app, startName).then(() => {
+    if (params.get('menu')) document.querySelector<HTMLButtonElement>('#touch button[aria-label="Menu"]')?.click();
+  });
 }
 /** Picks the scenario and answers the setup, banner, hero and production windows with Return. */
 async function startGameAt(app: App, name: string): Promise<void> {
