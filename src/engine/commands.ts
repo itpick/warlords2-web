@@ -16,6 +16,7 @@ import './victory';
 import './save';
 import './search';
 import './orders';
+import './heroact';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -41,8 +42,11 @@ export type Command =
   | { type: 'endTurn' }
   | { type: 'answerTreaty'; yes: boolean }
   | { type: 'answerVictory'; choice: number }          // Task 6 registers it; the union is added here
-  | { type: 'search'; armies: number[]; sage?: { choice: 'money' } | { choice: 'maps'; at: Point } }  // Heroes > Search… / the "?" slot (FUN_1005447c): the selection, lead first
+  | { type: 'search'; armies: number[]; sage?: { choice: 'money' } | { choice: 'maps'; at: Point } | { choice: 'items'; site: number } }  // Heroes > Search… / the "?" slot (FUN_1005447c): the selection, lead first
   | { type: 'leaveItem'; item: number }                            // View 4100's Done on a found item
+  | { type: 'takeItem'; army: number; item: number }             // Inspect Heroes: pick up (item index)
+  | { type: 'dropItem'; army: number; item: number }
+  | { type: 'plantFlag'; army: number }                            // Heroes > Plant Flag
   | { type: 'save' };
 
 /** A notice line: a DAT index, and the name or number a `%s` in it takes. */
@@ -58,6 +62,7 @@ export type GameEvent =
   | { type: 'turnBegins'; player: number; turn: number; trace?: AiTraceSnapshot }  // banner; the UI centres on the capital first; trace = the Phase 2 dump at the human's turn start
   | { type: 'heroOffer'; offer: HeroOffer }                        // waits for answerHero
   | { type: 'heroHired'; army: number; allies: number }
+  | { type: 'heroPromoted'; army: number; name: string; female: boolean; level: number; str: number; strGain: number; move: number }   // View 4020
   | { type: 'cityProduction'; city: number }                       // turn-1 production windows, one per owned city
   | { type: 'aiTurn'; player: number }                             // a computer side's turn starts (ExecuteAITurn)
   | { type: 'aiProgress'; player: number; progress: number }       // AISetProgress: the info strip's percentage

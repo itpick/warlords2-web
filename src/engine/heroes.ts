@@ -57,6 +57,7 @@ export function createHero(s: GameState, w: World, p: number, name: string, fema
   recalcArmyStrength(a);
   a.mp = a.baseMove[0]!;                         // +0x2E
   a.heroLevel = 1;                               // +0x31
+  a.female = female;
   s.armies.push(a);
   s.players[p]!.heroGender = female ? 1 : 0;     // gs+0x594
   addHistoryLine(s, p, 0, cityAt(s, x, y), 0, a.name);   // FUN_10033280 -> FUN_10038c60: the hero's city

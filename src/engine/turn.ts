@@ -1,5 +1,6 @@
 // End Turn: the human's End Turn handler (main.c AdvanceToNextPlayer), the round boundary, every
 // next side's start of turn, the computer sides' turns (the AI prelude), and the next human's turn start.
+import { heroLevelUps } from './heroact';
 import type { World } from '../data/world';
 import { terrainAt } from './terrain';
 import type { GameEvent } from './commands';
@@ -143,6 +144,7 @@ function roundBoundary(s: GameState, w: World, ev: GameEvent[]): void {
  *  milestones; LoadAndPlayMusic's Random() is sound, milestone 5, and is not modelled.) */
 export function beginHumanTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   ev.push({ type: 'turnBegins', player: p, turn: s.turn, trace: aiTraceRecord(s, p) });
+  heroLevelUps(s, p, w, ev);                               // FUN_10065d24: before the hero offer
   const offer = heroOfferCheck(s, w, p, false);
   if (offer) {
     s.pending = offer;

@@ -76,9 +76,8 @@ export function removeArmy(s: GameState, w: World, i: number): void {
   if (!a) return;
   if (a.owner < 8 && a.types.includes(HERO)) {
     const water = a.x >= 0 && a.x < MAP_W && a.y >= 0 && a.y < MAP_H && terrainAt(s, w, a.x, a.y) === 2;
-    for (const id of a.items) {
-      const it = id > 0 ? s.items[id - 1] : undefined;
-      if (!it) continue;
+    for (const it of s.items) {
+      if (it.status !== 3 || it.carrier !== i) continue;              // ITEM_ST_CARRIED
       it.carrier = -1;
       if (water) { it.status = 0; it.x = -1; it.y = -1; }             // ITEM_ST_NONE: sunk
       else { it.status = 1; it.x = a.x; it.y = a.y; }                // ITEM_ST_GROUND

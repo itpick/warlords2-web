@@ -14,6 +14,7 @@ import { citiesOf } from '../../engine/orders';
 import { SIGN_TERRAIN } from '../../engine/signposts';
 import { terrainAt } from '../../engine/terrain';
 import { searchEnabled } from '../../engine/search';
+import { flagBearer, heroRecords } from '../../engine/heroact';
 import type { GameController } from './controller';
 
 export const CMD = {
@@ -24,6 +25,7 @@ export const CMD = {
   moveGroup: 1402, moveAll: 1403, cancelPath: 1404, nextGroup: 1405, leaveGroup: 1406, deselect: 1408,
   groupStack: 1400, ungroup: 1401, defend: 1407, showArmy: 1409, showShadow: 1410,
   fightOrder: 1411, disband: 1412, signpost: 1413, resign: 1414,
+  inspectHeroes: 1600, plantFlag: 1601, heroLevels: 1602,
   search: 1603, endTurn: 1900, saveAndEndTurn: 1907,
 } as const;
 
@@ -91,6 +93,9 @@ export function commandEnabled(ctl: GameController, cmd: number): boolean {
     case CMD.cancelPath: return !!lead && hasDestination(lead);
     case CMD.undo: return ctl.canUndo();
     case CMD.deselect: return ctl.selection !== null;
+    // PPC FUN_1003f6e8: Inspect Heroes and Hero Levels with any hero; Plant Flag engine flagBearer
+    case CMD.inspectHeroes: case CMD.heroLevels: return heroRecords(ctl.state, ctl.state.current).length > 0;
+    case CMD.plantFlag: return flagBearer(ctl.state, ctl.w, ctl.selectedArmies().slice(0, 1)) >= 0;
     case CMD.search: return searchEnabled(ctl.state, ctl.w, ctl.selectedArmies());
     default: return false;
   }

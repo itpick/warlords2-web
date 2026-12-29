@@ -16,12 +16,12 @@ import { drawMarble, formatLine, placeDialog, type MarbleEdge } from './dialogs'
 import { drawOverview, OV_H, OV_W } from './overview';
 
 const inside = (r: Rect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-const edges = (w: number, h: number, right: number): MarbleEdge[] =>
+export const edges = (w: number, h: number, right: number): MarbleEdge[] =>
   [[1004, 0, 0, w, 7], [1005, 0, 7, 7, h], [1006, 0, h - 7, w, h], [right, w - 7, 0, w, h]];
 const OVER = rect(20, 20, 20 + OV_W, 20 + OV_H);
 
 /** A modal window with push buttons that act on a release inside the pressed one. */
-abstract class Buttons<T> implements Win {
+export abstract class Buttons<T> implements Win {
   abstract readonly name: string;
   readonly layer = 'modal' as const;
   readonly done: Promise<T>;
@@ -115,24 +115,44 @@ export class SearchWindow extends Buttons<'take' | 'done'> {
 const SAGE_ITEMS = rect(260, 311, 324, 332), SAGE_MONEY = rect(342, 311, 406, 332), SAGE_MAPS = rect(424, 311, 488, 332);
 const SAGE_OK = rect(424, 311, 488, 332);
 
-/** View 4120. Money pays a gem at once; Maps asks for a point on the overview first. There is
- *  no way out without one of them; Items (the hard ruins' finds) is not built. */
+/** What the sage's "Items" needs: whether there is anything to list, and the list itself, which
+ *  runs the search and returns the site shown and what is said, or null for Cancel. */
+export type SageItems = { any: boolean; choose: () => Promise<{ at: Point; lines: string[] } | null> };
+
+/** View 4120. Money pays a gem at once; Maps asks for a point on the overview first; Items lists
+ *  the hidden sites' finds (View 4130). There is no way out without one of them. */
 export class SageWindow extends Buttons<void> {
   readonly name = 'sage';
   private stage: 'choose' | 'point' | 'answered' = 'choose';
   private answer: string[] = [];
+  private readonly from: Point | null;
+  /** The site an item answer showed. */
+  private shown: Point | null = null;
 
   /** `money` and `maps` run the search and return the gold paid. */
   constructor(a: Assets, private readonly ctl: GameController,
-    private readonly money: () => number, private readonly maps: (at: Point) => void) { super(a, 508, 352); }
+    private readonly money: () => number, private readonly maps: (at: Point) => void,
+    private readonly items: SageItems) {
+    super(a, 508, 352);
+    const lead = ctl.selection ? ctl.state.armies[ctl.selection.lead] : undefined;
+    this.from = lead ? { x: lead.x, y: lead.y } : null;
+  }
 
   protected buttons(): Record<string, Rect> {
-    if (this.stage === 'choose') return { money: SAGE_MONEY, maps: SAGE_MAPS };
+    if (this.stage === 'choose') return { ...(this.items.any ? { items: SAGE_ITEMS } : {}), money: SAGE_MONEY, maps: SAGE_MAPS };
     return this.stage === 'point' ? {} : { ok: SAGE_OK };
   }
   private dat(i: number): string { return this.a.dat[i] ?? ''; }
   protected press(id: string): void {
-    if (id === 'money') {
+    if (id === 'items') {
+      void this.items.choose().then(r => {
+        if (!r) return;
+        this.answer = r.lines;
+        this.shown = r.at;
+        this.stage = 'answered';
+        this.ctl.onChange();
+      });
+    } else if (id === 'money') {
       this.answer = [this.dat(345), formatLine(this.dat(346), undefined, this.money())];
       this.stage = 'answered';
     } else if (id === 'maps') {
@@ -156,12 +176,20 @@ export class SageWindow extends Buttons<void> {
     p.clip = rect(0, 0, this.w, this.h);
     drawT3DFrame(p, insetRect(OVER, -1, -1));
     drawOverview(p, this.ctl, OVER.left, OVER.top, 'dialog');
+    if (this.from && this.shown) {                        // the way from the sage to the site
+      p.rgbForeColor(0xffff, 0xffff, 0xffff);
+      p.moveTo(OVER.left + this.from.x * 2, OVER.top + this.from.y * 2);
+      p.lineTo(OVER.left + this.shown.x * 2, OVER.top + this.shown.y * 2);
+      p.paintRect(rect(OVER.left + this.shown.x * 2 - 2, OVER.top + this.shown.y * 2 - 2,
+        OVER.left + this.shown.x * 2 + 4, OVER.top + this.shown.y * 2 + 4));
+      p.rgbForeColor(0, 0, 0);
+    }
     p.clip = rect(0, 0, this.w, this.h);
     this.text(p, 245, 20, 256, this.str(4120, 1, 'A Sage!'), 36, 1);
     for (let i = 0; i < 5; i++) this.text(p, 245, 83 + 20 * i, 256, this.dat(361 + i), 17, 1);
     this.answer.forEach((s, i) => this.text(p, 245, 209 + 20 * i, 256, s, 17, 1));
     if (this.stage === 'choose') {
-      drawT3DButtonDisabled(p, SAGE_ITEMS, this.str(4120, 2, 'Items'));
+      (this.items.any ? drawT3DButton : drawT3DButtonDisabled)(p, SAGE_ITEMS, this.str(4120, 2, 'Items'));
       drawT3DButton(p, SAGE_MONEY, this.str(4120, 3, 'Money'));
       drawT3DButton(p, SAGE_MAPS, this.str(4120, 4, 'Maps'));
     } else if (this.stage === 'answered') {

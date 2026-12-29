@@ -18,7 +18,7 @@ export type AIUnitRef = { army: Army | null; slot: number };
 /** main.c AIUnitSnap: everything a unit takes to another record. */
 export type AIUnitSnap = {
   type: number; moves: number; str: number; upkeep: number; xp: number; medals: number;
-  mp: number; name: string; level: number; fromRec: Army; qx: number; qy: number;
+  mp: number; name: string; level: number; female?: boolean; fromRec: Army; qx: number; qy: number;
   fortify: number; items: number[]; sprite: number;
 };
 
@@ -37,7 +37,7 @@ export function aiSnapUnit(s: GameState, rec: number, slot: number): AIUnitSnap 
   const t = a.types[slot]!;
   return {
     type: t, moves: a.baseMove[slot]!, str: a.strength[slot]!, upkeep: a.upkeep[slot]!, xp: a.xp[slot]!,
-    medals: a.medals[slot]!, mp: a.mp & 0xff, name: a.name, level: a.heroLevel, fromRec: a,
+    medals: a.medals[slot]!, mp: a.mp & 0xff, name: a.name, level: a.heroLevel, female: a.female, fromRec: a,
     qx: a.x, qy: a.y, fortify: a.fortify, sprite: a.sprite,
     items: t === 0x1c ? s.items.map((it, i) => (it.status === ITEM_ST_CARRIED && it.carrier === rec ? i + 1 : 0)).filter(i => i > 0) : [],
   };
@@ -64,6 +64,7 @@ export function aiFillRecord(s: GameState, w: World, p: number, rec: number, uni
     const h = units[hero]!;
     a.name = h.name;
     a.heroLevel = h.level;
+    if (h.female !== undefined) a.female = h.female;
     a.sprite = h.sprite;
     let slot = 0;
     for (const u of units) {
