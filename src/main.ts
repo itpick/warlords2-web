@@ -361,6 +361,7 @@ async function boot() {
     if (!touchDevice()) return;
     if (sizedFor !== `${window.innerWidth}x${window.innerHeight}`) { rescale(); app.onInvalidate(); }
     placeTouchBox(); placePointer();
+    if (!app.takesText()) document.getElementById('keys')?.blur();   // the box has closed
   }, 50);
 
   canvas.style.touchAction = 'none';   // pointer events, not browser panning/zooming, on the desktop
@@ -427,6 +428,28 @@ async function boot() {
     widePaint();
   }, { passive: false });
   // modifier keys alone change the map cursor (Shift: advisor/select, Option: pan, Command: set path)
+  // a phone raises its keyboard only for a focused input, and only from inside a touch: the
+  // game's name boxes are drawn on the canvas, so a hidden input stands in for them
+  const keys = document.createElement('input');
+  keys.id = 'keys';
+  keys.autocomplete = 'off';
+  keys.setAttribute('autocorrect', 'off');
+  keys.setAttribute('autocapitalize', 'off');
+  keys.spellcheck = false;
+  if (touchDevice()) {
+    document.body.appendChild(keys);
+    const follow = () => { if (app.takesText()) keys.focus({ preventScroll: true }); else keys.blur(); };
+    window.addEventListener('touchend', follow);
+    window.addEventListener('click', follow);
+    // keyboards that name their keys arrive as keydown below; the rest only say what they insert
+    keys.addEventListener('beforeinput', e => {
+      const typed = e.inputType === 'insertText' ? [...(e.data ?? '')]
+        : e.inputType === 'deleteContentBackward' ? ['Backspace'] : e.inputType === 'insertLineBreak' ? ['Enter'] : [];
+      e.preventDefault();
+      for (const key of typed) app.key({ key, repeat: false, mods: { shift: false, option: false, command: false } });
+      app.onInvalidate();
+    });
+  }
   const MOD_KEYS = ['Shift', 'Alt', 'Meta', 'Control'];
   window.addEventListener('keyup', e => { if (MOD_KEYS.includes(e.key)) app.modifiers(mods(e)); });
   window.addEventListener('keydown', e => {

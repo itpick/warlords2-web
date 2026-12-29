@@ -11,6 +11,9 @@ import { drawFloatWindow, floatFrame } from '../../gfx/chrome';
 import { CREAM, drawEmbossedString, drawSunkenTextColor, type C16 } from '../../gfx/controls';
 import { drawArmySprite, drawKeyed, sheetKeyRgb } from '../../gfx/sprites';
 import { MAX_STACK, stackChecks } from '../../engine/stack';
+import { PABIL_FOREST, PABIL_HILLS, PMODE_FLYING, pathBuildStack } from '../../engine/move';
+import type { GameState } from '../../engine/state';
+import type { World } from '../../data/world';
 import { playerIncome, playerUpkeep } from '../../engine/turnstart';
 import type { Win } from '../wm';
 import type { MouseEv } from '../events';
@@ -55,11 +58,26 @@ export function stackSpots(i: number, compact: boolean) {
 /** The panel is the shortened one (the touch view). */
 const compactPanel = (ctl: GameController): boolean => !!ctl.layout.places;
 
+/** ABITS row 30, the movement icons' left edges. */
+const MOVE_ICON_X = { hills: 152, fly: 184, both: 216, forest: 248, boat: 424 } as const;
+
+/** PPC FUN_100810e8's 'fly ' slot: how the selected records move. Wings when they fly (all fly,
+ *  a hero with flyers only, or a flight item), else the boat when all are embarked, else the
+ *  hills / forest bonus they share; null for plain walking (and ships). */
+export function moveIcon(s: GameState, w: World, armies: number[]): keyof typeof MOVE_ICON_X | null {
+  if (armies.length === 0) return null;
+  const m = pathBuildStack(s, w, armies);
+  if (m.mode === PMODE_FLYING) return 'fly';
+  if (armies.every(i => (s.armies[i]!.status & EMBARKED) !== 0)) return 'boat';
+  const hills = !!(m.flags & PABIL_HILLS), forest = !!(m.flags & PABIL_FOREST);
+  return hills && forest ? 'both' : hills ? 'hills' : forest ? 'forest' : null;
+}
+
 /** main.c DrawStackPanel (PPC FUN_100810e8 / FUN_1000873c), content at (L0, T0): eight rings
  *  ABITS (((player + group) & 7) + 1) * 32 (empty 512) with the sprite (faded when not
  *  selected) and its MP in ABITS digits; the check/X of each group's first slot; "Group"
  *  "Move" (STR# 1005) and the selected slots' least MP in Geneva 9; the Grp button; the
- *  embarked boat icon (PPC FUN_10082640) when every record of the stack is embarked. */
+ *  movement icon (moveIcon). */
 function drawStackPanel(p: Port, ctl: GameController, L0: number, T0: number): void {
   const s = ctl.infoState();
   // While a battle freezes the info state, the slots are the pre-battle ones saved with it.
@@ -96,8 +114,8 @@ function drawStackPanel(p: Port, ctl: GameController, L0: number, T0: number): v
     blitAbits(p, 290, allSel ? 19 : 0, 32, 19, L0 + 188, T0 + 77);
     p.clip = saved;
   }
-  const recs = slots.map(sl => s.armies[sl.army]).filter(a => a !== undefined);
-  if (recs.length > 0 && recs.every(a => (a.status & EMBARKED) !== 0)) blitAbits(p, 424, 30, 32, 10, L0 + 185, T0 + 35);   // View 1006 'fly ' (185,35) 32x10
+  const icon = moveIcon(s, ctl.w, slots.filter(sl => sl.selected && s.armies[sl.army]).map(sl => sl.army));
+  if (icon) blitAbits(p, MOVE_ICON_X[icon], 30, 32, 10, L0 + 185, T0 + 35);   // View 1006 'fly ' (185,35) 32x10
 }
 
 /** main.c StackPanelClick's hit areas (window-local): a ring (32x42 from the slot's top-left),

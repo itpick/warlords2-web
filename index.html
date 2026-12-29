@@ -50,6 +50,8 @@
   #menus.expanded > div{flex:1;min-height:0;display:grid;grid-auto-rows:minmax(0,1fr);gap:6px;}
   #menus button:disabled{opacity:.3;}
   #menus > div button.on{border:2px solid #d8b45a;color:#d8b45a;}
+  /* 16px, or iPhone zooms the page in on focus */
+  #keys{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;}
   #pointer{position:fixed;left:0;top:0;z-index:3;width:24px;height:24px;image-rendering:pixelated;pointer-events:none;}
   body.touch #wide, body.touch #speed, body.touch #fullscreen{display:none;}
 </style></head>
