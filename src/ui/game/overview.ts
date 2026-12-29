@@ -7,7 +7,7 @@
 import type { Assets } from '../../data/assets';
 import type { World } from '../../data/world';
 import { MAP_H, MAP_W } from '../../data/scenario';
-import { scenarioTiles } from '../../engine/terrain';
+import { isRazed, scenarioTiles } from '../../engine/terrain';
 import { Clut } from '../../gfx/clut';
 import type { Port } from '../../gfx/port';
 import { rect, type Rect } from '../../gfx/bitmap';
@@ -117,7 +117,7 @@ export function drawOverview(p: Port, ctl: GameController, left: number, top: nu
   for (const c of s.cities)
     if (c.sType >= 2 && onMap(c.x, c.y)) p.paintRect(rect(left + c.x * 2, top + c.y * 2, left + c.x * 2 + 2, top + c.y * 2 + 2));
   for (const c of s.cities) {
-    if (c.sType >= 2 || !onMap(c.x, c.y)) continue;
+    if (c.sType >= 2 || !onMap(c.x, c.y) || isRazed(s, ctl.w, c)) continue;
     const src: Rect = c.owner >= 0 && c.owner < 8 ? rect(c.owner * 16 + 7, 86, c.owner * 16 + 15, 94) : rect(131, 54, 139, 62);
     const dx = left + c.x * 2 - 1, dy = top + c.y * 2 - 1;
     drawKeyed(p, 30010, src, rect(dx, dy, dx + 8, dy + 8));

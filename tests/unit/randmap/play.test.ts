@@ -6,6 +6,8 @@ import { randomFile, randomInfo } from '../../../src/data/randomMap';
 import { newSetup } from '../../../src/engine/setup';
 import { newGame } from '../../../src/engine/init';
 import { apply } from '../../../src/engine/commands';
+import { razeCity } from '../../../src/engine/victory';
+import { isRazed } from '../../../src/engine/terrain';
 import { DEFAULT_CHOICES } from '../../../src/engine/randmap/setup';
 
 test.each([1, 2, 3])('seed %i: eight sides, a playable world', seed => {
@@ -57,4 +59,13 @@ test('cities can produce allies: the special army types reach the cities', () =>
   const types = (file: string) => new Set(newGame(loadWorld(a, file), newSetup(randomInfo(a, file), -1), 5).state.cities.flatMap(c => c.slots));
   const without = types(randomFile(5, DEFAULT_CHOICES)), withAllies = types(randomFile(5, DEFAULT_CHOICES, undefined, true));
   expect([...withAllies].some(t => !without.has(t))).toBe(true);
+});
+
+test('a razed city is ruins, not a city', () => {
+  const a = testAssets(), file = randomFile(5, DEFAULT_CHOICES), w = loadWorld(a, file);
+  const s = newGame(w, newSetup(randomInfo(a, file), -1), 5).state;
+  const city = s.cities[0]!;
+  expect(isRazed(s, w, city)).toBe(false);
+  razeCity(s, 0, s.current);
+  expect(isRazed(s, w, city)).toBe(true);
 });

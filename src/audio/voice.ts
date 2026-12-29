@@ -100,8 +100,12 @@ export async function playVoice(name: VoiceName, load?: (b: string) => Promise<A
     playing = { src, gen };
     const me = gen;
     await new Promise<void>(res => {
-      src.onended = () => { if (playing?.gen === me) playing = null; res(); };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = () => { clearTimeout(timer); if (playing?.gen === me) playing = null; res(); };
+      src.onended = done;
       src.start();
+      // a suspended or interrupted context (iOS) never ends the line: do not wait on it for ever
+      timer = setTimeout(done, (buf.duration || 0) * 1000 + 1500);
     });
   } catch {
     if (playing?.gen === gen) playing = null;

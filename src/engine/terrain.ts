@@ -16,3 +16,9 @@ export function scenarioTiles(sc: ScenarioData): Uint8Array {
   for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) out[y * MAP_W + x] = sc.map[y * 0xe0 + x * 2]!;
   return out;
 }
+
+/** A razed city keeps its record but its tiles are ruins, no longer terrain class 10
+ *  (main.c: GetTerrainType(cx, cy) != 10, "razed"). */
+export function isRazed(s: Pick<GameState, 'tiles'>, w: World, c: { x: number; y: number }): boolean {
+  return terrainAt(s, w, c.x, c.y) !== T.CITY;
+}

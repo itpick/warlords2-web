@@ -36,7 +36,7 @@ export function loadAssetsFs(dir = 'assets'): Assets {
     for (const n of [...set.pict.map(id => `pict/${id}`), ...set.cicn.map(id => `cicn/${id}`)]) setArt.set(`${d}/${n}`, loadPng(`${dir}/sets/${d}/${n}.png`));
     for (const b of set.bin) bins.set(`sets/${d}/${b}.bin`, new Uint8Array(readFileSync(`${dir}/sets/${d}/${b}.bin`)));
   }
-  const art = setSwitch(setArt);
+  const art = setSwitch(setArt, picts);
   for (const p of manifest.bin ?? []) bins.set(p, new Uint8Array(readFileSync(`${dir}/${p}`)));
   if (manifest.cursors?.length) {
     const hot = readJson<Record<string, { hotX: number; hotY: number }>>(`${dir}/data/cursors.json`);

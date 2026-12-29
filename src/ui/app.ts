@@ -131,7 +131,7 @@ export function toGame(clientX: number, clientY: number, canvasRect: DOMRect, sc
   return { x: Math.trunc((clientX - canvasRect.left) / scale), y: Math.trunc((clientY - canvasRect.top) / scale) };
 }
 
-export type ScreenName = 'boot' | 'picker' | 'setup' | 'lobby' | 'game' | 'randomworld' | 'placeholder';
+export type ScreenName = 'boot' | 'picker' | 'setup' | 'lobby' | 'game' | 'randomworld';
 
 /** The seed when none is pinned: the Mac's GetDateTime (seconds since 1904), masked to 31 bits
  *  (the original seeds randSeed from it). The one place outside the engine that makes a seed. */

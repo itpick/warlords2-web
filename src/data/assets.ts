@@ -1,6 +1,7 @@
 import type { RGB } from '../gfx/clut';
 import { generatedCty, generatedSpc } from './generated';
 import { setDirs, type Sets } from './sets';
+import { citySheet, towerSheet } from './citySet';
 import type { Bitmap } from '../gfx/bitmap';
 export type ViewRec = { kind: string; cls: string; id: string; v: number; h: number; height: number; width: number; refs: number[] };
 export type TxSt = { font: string; size: number; face: number; color: RGB };
@@ -71,8 +72,9 @@ export function gameDataAccessors(bins: Map<string, Uint8Array>, dirs: Record<st
   };
 }
 /** The chosen sets' pictures, keyed "<set>/pict/<id>", laid over the standard ones. */
-export function setSwitch(art: Map<string, Bitmap>) {
+export function setSwitch(art: Map<string, Bitmap>, standard: Map<number, Bitmap>) {
   let dirs: string[] = [];
+  const made = new Map<number, Bitmap>();
   const find = (kind: string, id: number) => {
     for (let i = dirs.length - 1; i >= 0; i--) {
       const hit = art.get(`${dirs[i]}/${kind}/${id}`);
@@ -80,9 +82,17 @@ export function setSwitch(art: Map<string, Bitmap>) {
     }
     return undefined;
   };
+  const sheet = (id: number) => find('pict', id) ?? standard.get(id);
   return {
-    use: (sets: Sets | null) => { dirs = sets ? setDirs(sets) : []; },
-    pict: (id: number) => find('pict', id), cicn: (id: number) => find('cicn', id),
+    use: (sets: Sets | null) => {
+      dirs = sets ? setDirs(sets) : [];
+      made.clear();
+      const city = find('pict', 25000);
+      if (!city) return;
+      made.set(30023, citySheet(city, sheet(30022)!, sheet(30023)!));
+      made.set(30021, towerSheet(city, sheet(30021)!));
+    },
+    pict: (id: number) => made.get(id) ?? find('pict', id), cicn: (id: number) => find('cicn', id),
   };
 }
 export function blendLookup(b: SmoothBlend | null): (fore: RGB) => number[][] | undefined {
@@ -125,8 +135,7 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
       .map(async n => setArt.set(`${dir}/${n}`, await png(`${base}/sets/${dir}/${n}.png`))));
     setBins.push(...set.bin.map(b => `sets/${dir}/${b}.bin`));
   }
-  const art = setSwitch(setArt);
-  const picts = new Map<number, Bitmap>(), cicns = new Map<number, Bitmap>(), fonts = new Map<string, FontData>();
+  const picts = new Map<number, Bitmap>(), art = setSwitch(setArt, picts), cicns = new Map<number, Bitmap>(), fonts = new Map<string, FontData>();
   await Promise.all(manifest.pict.map(async id => picts.set(id, await png(`${base}/pict/${id}.png`))));
   await Promise.all(manifest.cicn.map(async id => cicns.set(id, await png(`${base}/cicn/${id}.png`))));
   const icons = new Map<number, Bitmap>();

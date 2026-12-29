@@ -10,7 +10,7 @@
 // them, and any other click dispatches on the map cursor type (FUN_1000b3d8).
 import { MAP_H, MAP_W, T, TILE } from '../../data/scenario';
 import { fogBit } from '../../engine/fog';
-import { terrainAt } from '../../engine/terrain';
+import { isRazed, terrainAt } from '../../engine/terrain';
 import { scrollBarHit, scrollThumbAt, scrollValueAt, type ScrollPart, type ScrollState } from '../../gfx/chrome';
 import { cityAt } from '../../engine/armies';
 import { isAdjacentAttackTarget, previewPath } from '../../engine/move';
@@ -19,6 +19,12 @@ import type { Point } from '../../engine/state';
 import type { KeyEv, MouseEv } from '../events';
 import type { GameController } from './controller';
 import { Cur, mapCursorType } from './cursors';
+
+/** The city whose 2x2 holds the tile, a razed one left out. */
+function liveCityAt(c: GameController, x: number, y: number): number {
+  const i = cityAt(c.state, x, y);
+  return i >= 0 && !isRazed(c.state, c.w, c.state.cities[i]!) ? i : -1;
+}
 
 /** main.c HandleMouseDown: the scroll bars' arrows move 3 tiles (scrollAmt). */
 const SCROLL_TILES = 3;
@@ -159,7 +165,7 @@ export class MapInput {
     if (t.kind === 'pan') {
       if (t.dragged) return;
       // Option-click (no drag) on an own city: its production pane (main.c:34880)
-      const ci = cityAt(c.state, t.tile.x, t.tile.y);
+      const ci = liveCityAt(c, t.tile.x, t.tile.y);
       if (ci >= 0 && c.state.cities[ci]!.owner === c.state.current) {
         c.onUi({ kind: 'cityProduction', city: ci });
         return;
@@ -220,7 +226,7 @@ export class MapInput {
         if (armies.length) c.runMove({ type: 'move', armies, to: tile });
         return;
       case Cur.City: {                                    // the city window
-        const ci = cityAt(s, tile.x, tile.y);
+        const ci = liveCityAt(c, tile.x, tile.y);
         if (ci >= 0) c.onUi({ kind: s.cities[ci]!.owner === cur ? 'cityProduction' : 'cityInfo', city: ci });
         return;
       }
@@ -230,7 +236,7 @@ export class MapInput {
         // one group - they join by moving onto one tile, then the stack panel groups them
         if (sel && sel.x === tile.x && sel.y === tile.y) {
           // re-click on the selection: the city under it opens (main.c)
-          const ci = cityAt(s, tile.x, tile.y);
+          const ci = liveCityAt(c, tile.x, tile.y);
           if (ci >= 0) c.onUi({ kind: s.cities[ci]!.owner === cur ? 'cityProduction' : 'cityInfo', city: ci });
           return;
         }
@@ -264,7 +270,7 @@ export class MapInput {
     if (s.options.hiddenMap && !fogBit(s.fogExplored, s.current, tile.x, tile.y)) return;
     const site = s.cities.findIndex((k, i) => i >= s.cityCount && k.sType >= 2 && k.x === tile.x && k.y === tile.y);
     if (site >= 0 && terrainAt(s, c.w, tile.x, tile.y) === T.RUIN) { c.onUi({ kind: 'siteInfo', city: site }); return; }
-    const ci = cityAt(s, tile.x, tile.y);
+    const ci = liveCityAt(c, tile.x, tile.y);
     if (ci >= 0) c.onUi({ kind: s.cities[ci]!.owner === s.current ? 'cityProduction' : 'cityInfo', city: ci });
   }
 

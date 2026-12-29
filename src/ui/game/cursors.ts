@@ -2,7 +2,7 @@
 // (PPC FUN_1003b4a4(x, y, 1); 68k CODE_046 FUN_00000436's switch dispatches on it). The view
 // shows crsr 1000 + type, set only when the id changes (PPC FUN_10083144; main.c SetCrsrId).
 import { MAP_H, MAP_W, T } from '../../data/scenario';
-import { terrainAt } from '../../engine/terrain';
+import { isRazed, terrainAt } from '../../engine/terrain';
 import { EMPTY } from '../../engine/armies';
 import { fogBit } from '../../engine/fog';
 import { ARMY_EMBARKED_BIT, PMODE_FLYING, PMODE_GROUND, pathBuildStack } from '../../engine/move';
@@ -22,7 +22,7 @@ function cityOwnerAt(ctl: GameController, x: number, y: number): number {
   for (let i = 0; i < n; i++) {
     const c = s.cities[i]!;
     if (c.sType >= 2 || x - c.x < 0 || x - c.x > 1 || y - c.y < 0 || y - c.y > 1) continue;
-    return c.owner;
+    return isRazed(s, ctl.w, c) ? -2 : c.owner;
   }
   return -2;
 }
