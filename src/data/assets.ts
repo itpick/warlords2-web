@@ -27,6 +27,8 @@ export interface Assets {
   cty?: Record<string, string>;
   /** The scenario's CTY descriptions (assets/data/cty.json, tools/cty.py), read once. */
   cityDescs(file: string): Record<string, string>;
+  /** The scenario's SPC descriptions of its ruins and temples, by site ordinal. */
+  siteDescs(file: string): Record<string, string>;
   /** An app 'crsr' cursor (tools/mac/crsrdec.py): 16x16 RGBA and its hotspot. */
   cursor(id: number): Cursor;
 }
@@ -47,9 +49,10 @@ export type Manifest = { pict: number[]; cicn: number[]; icon?: number[]; fonts?
   music?: Record<string, string> };
 /** The bin/scenarioDir/cursor accessors over loaded data (shared by loadAssets and loadAssetsFs). */
 export function gameDataAccessors(bins: Map<string, Uint8Array>, dirs: Record<string, string>, cursors: Map<number, Cursor>,
-  cty = new Map<string, Record<string, string>>()):
-  Pick<Assets, 'bin' | 'scenarioDir' | 'cursor' | 'cityDescs'> {
+  cty = new Map<string, Record<string, string>>(), spc = new Map<string, Record<string, string>>()):
+  Pick<Assets, 'bin' | 'scenarioDir' | 'cursor' | 'cityDescs' | 'siteDescs'> {
   return {
+    siteDescs: file => spc.get(file) ?? {},
     bin: path => { const b = bins.get(path); if (!b) throw new Error(`missing bin ${path}`); return b; },
     scenarioDir: file => { const d = dirs[file]; if (d === undefined) throw new Error(`missing scenario dir ${file}`); return d; },
     cursor: id => { const c = cursors.get(id); if (!c) throw new Error(`missing cursor ${id}`); return c; },
@@ -115,12 +118,13 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
       cursors.set(id, { image: await png(`${base}/cursors/${id}.png`), hotX: hot[String(id)]!.hotX, hotY: hot[String(id)]!.hotY })));
   }
   const cty = await json<Record<string, Record<string, string>>>(`${base}/data/cty.json`);
+  const spc = await json<Record<string, Record<string, string>>>(`${base}/data/spc.json`);
   const need = <T>(m: Map<any, T>, k: any, what: string) => { const v = m.get(k); if (!v) throw new Error(`missing ${what} ${k}`); return v; };
   return { pal, strings, dat, views, txst, scenarios, menus,
     pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'), icon: id => need(icons, id, 'icon'),
     font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'), smooth: groupSmooth(smooth), blend: blendLookup(blend),
     ...gameDataAccessors(bins, manifest.scenarioDirs ?? {}, cursors,
-      new Map(Object.entries(cty).map(([k, v]) => [k, v] as const))) };
+      new Map(Object.entries(cty)), new Map(Object.entries(spc))) };
 }
 
 /** The original's 'snd ' resources, copied one-time from warlords2-decompile/assets/sounds

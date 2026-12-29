@@ -26,7 +26,9 @@ import { VictoryWindow } from './victorywin';
 import { TempleWindow } from './templewin';
 import { StackWindow } from './stackwin';
 import { formatLine } from './dialogs';
-import { stackHasHero, templeUnder } from '../../engine/search';
+import { siteUnder, stackHasHero, templeUnder } from '../../engine/search';
+import { SITE_SAGE } from '../../engine/init';
+import { SageWindow, SearchWindow, SiteWindow } from './sitewins';
 import { AskWindow } from './askwin';
 import type { GameController, UiRequest } from './controller';
 import { CMD, commandEnabled, ownTurn } from './menus';
@@ -398,11 +400,11 @@ export class GameFlow {
    *  stack with a hero first gets View 4110 (FUN_1004bd0c: the temple music, Bless or Quest); a
    *  stack without one is blessed at once (FUN_10052900); then View 1020 with DAT 334 ("We have
    *  already blessed thee!"), 335 ("Thou hast been blessed!") or 336 ("%d armies have been
-   *  blessed!"). The ruin search (FUN_100539e8) is not built for the human: it beeps. */
+   *  blessed!"). A ruin goes to searchRuin. */
   private async search(): Promise<void> {
     const c = this.ctl, armies = c.selectedArmies();
     const si = templeUnder(c.state, c.w, armies);
-    if (si < 0) { this.placeholder('ruinSearch'); this.beep(); return; }
+    if (si < 0) { await this.searchRuin(armies); return; }
     this.running++;
     try {
       if (stackHasHero(c.state, armies)) {
@@ -415,6 +417,82 @@ export class GameFlow {
       for (const e of c.send({ type: 'search', armies }))
         if (e.type === 'blessed')
           await this.notice([formatLine(this.a.dat[e.count === 0 ? 334 : e.count === 1 ? 335 : 336] ?? '', undefined, e.count)]);
+    } finally {
+      this.running--;
+      if (this.running === 0) {
+        c.phase = c.state.over ? 'over' : 'play';
+        c.onChange();
+      }
+    }
+  }
+
+  /** The ruin search (FUN_100539e8): a sage gets View 4120; anything else is searched at once
+   *  and View 4100 tells what happened, in the original's words (DAT 326-333). */
+  private async searchRuin(armies: number[]): Promise<void> {
+    const c = this.ctl, si = siteUnder(c.state, c.w, armies);
+    if (si < 0) return;
+    this.running++;
+    try {
+      c.phase = 'dialog';
+      c.onChange();
+      if (c.state.cities[si]!.site.kind === SITE_SAGE) {
+        const money = () => {
+          for (const e of c.send({ type: 'search', armies, sage: { choice: 'money' } }))
+            if (e.type === 'searched' && e.found?.kind === 'sageMoney') return e.found.gold;
+          return 0;
+        };
+        const sw = new SageWindow(this.a, c, money, at => { c.send({ type: 'search', armies, sage: { choice: 'maps', at } }); });
+        await this.modal(sw, sw.done);
+        return;
+      }
+      for (const e of c.send({ type: 'search', armies })) {
+        if (e.type !== 'searched') continue;
+        const dat = (i: number) => this.a.dat[i] ?? '';
+        // %s in order, then the number
+        const say = (i: number, strs: string[], n = 0) => {
+          let k = 0;
+          return dat(i).replace(/%s|%d/g, m => (m === '%d' ? String(n) : strs[k++] ?? ''));
+        };
+        const lines: string[] = [];
+        if (e.guardian) {
+          const scn = c.w.scenario.scn, o = 0xf67 + e.guardian * 0x10;
+          let g = '';
+          for (let k = 0; k < 15 && scn[o + k]; k++) g += String.fromCharCode(scn[o + k]!);
+          lines.push(say(/^[AEIOU]/.test(g) ? 329 : 326, [e.hero, g]), dat(e.slain ? 327 : 328));
+        }
+        const f = e.found;
+        if (f?.kind === 'item') lines.push(say(330, [e.hero, c.state.items[f.item - 1]?.name ?? '']));
+        else if (f?.kind === 'gold') lines.push(say(331, [e.hero], f.gold));
+        else if (f?.kind === 'allies') {
+          const unit = c.w.units[f.unit]?.name ?? '';
+          lines.push(say(f.count <= 1 ? 332 : 333, [unit, e.hero], f.count));
+        }
+        if (e.slain) c.selection = null;
+        else c.rebuildSelection();
+        if (!lines.length) continue;
+        const item = f?.kind === 'item';
+        const win = new SearchWindow(this.a, lines, item);
+        const answer = await this.modal(win, win.done);
+        if (item && answer === 'done') c.send({ type: 'leaveItem', item: f.item });
+      }
+    } finally {
+      this.running--;
+      if (this.running === 0) {
+        c.phase = c.state.over ? 'over' : 'play';
+        c.onChange();
+      }
+    }
+  }
+
+  /** A ruin's or temple's details. */
+  private async siteInfo(si: number): Promise<void> {
+    const c = this.ctl;
+    c.phase = 'dialog';
+    c.onChange();
+    this.running++;
+    try {
+      const win = new SiteWindow(this.a, c, si);
+      await this.modal(win, win.done);
     } finally {
       this.running--;
       if (this.running === 0) {
@@ -473,6 +551,11 @@ export class GameFlow {
     switch (u.kind) {
       case 'beep': this.beep(); return;
       case 'command': this.command(u.id); return;
+      case 'siteInfo':
+        if (this.ctl.phase === 'play') this.spawn(this.siteInfo(u.city));
+        return;
+      // the city window opens on its Info pane for a foreign city
+      case 'cityInfo':
       case 'cityProduction':
         if (this.ctl.phase === 'play') this.spawn(this.play([{ type: 'cityProduction', city: u.city }]));
         return;
@@ -481,8 +564,7 @@ export class GameFlow {
         // modal group dialog; its OK commits through the engine, Cancel changes nothing
         if (this.ctl.selection && this.ctl.selection.slots.length > 1) this.spawn(this.stackDialog());
         return;
-      // milestone 3 (combat, boats), milestone 5 (city Info pane, site info, the Military Advisor,
-      // the help screens): placeholders that beep
+      // milestone 3 (combat, boats), milestone 5 (the Military Advisor, the help screens): placeholders that beep
       default:
         this.placeholder(u.kind);
         this.beep();

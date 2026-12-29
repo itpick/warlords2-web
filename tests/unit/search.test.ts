@@ -91,10 +91,6 @@ describe('the temple blessing (FUN_10052900)', () => {
     t.cities[81]!.site.kind = 1;
     expect(templeRank(t, 115)).toBe(-1);
   });
-  test('a ruin search is not sent to the engine: nothing happens', () => {
-    const { w, s, hero } = heroAt(BALOR.x, BALOR.y);
-    expect(bless(s, w, [hero]).ev).toEqual([]);
-  });
 });
 
 describe('the "?" slot in the app', () => {

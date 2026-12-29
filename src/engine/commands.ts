@@ -1,6 +1,7 @@
 // The one way to change the game (spec "Commands"): apply() clones the state, runs the
 // command's handler on the clone and returns it with the events the UI plays.
 import type { World } from '../data/world';
+import type { Find } from './search';
 import type { Army, GameState, Point, HeroOffer } from './state';
 import type { AiTraceSnapshot } from './aiTrace';
 import { handlers } from './registry';
@@ -32,7 +33,8 @@ export type Command =
   | { type: 'endTurn' }
   | { type: 'answerTreaty'; yes: boolean }
   | { type: 'answerVictory'; choice: number }          // Task 6 registers it; the union is added here
-  | { type: 'search'; armies: number[] }                           // Heroes > Search… / the "?" slot (FUN_1005447c): the selection, lead first
+  | { type: 'search'; armies: number[]; sage?: { choice: 'money' } | { choice: 'maps'; at: Point } }  // Heroes > Search… / the "?" slot (FUN_1005447c): the selection, lead first
+  | { type: 'leaveItem'; item: number }                            // View 4100's Done on a found item
   | { type: 'save' };
 
 /** A notice line: a DAT index, and the name or number a `%s` in it takes. */
@@ -71,6 +73,7 @@ export type GameEvent =
   | { type: 'pillageReport'; sack: boolean; city: number; gold: number; types: number[]; kept: number }
   | { type: 'razed'; city: number }
   | { type: 'blessed'; site: number; count: number }              // FUN_10052900: View 1020, DAT 334 / 335 / 336 by the count
+  | { type: 'searched'; site: number; hero: string; guardian: number; slain: boolean; found: Find }  // View 4100
   | { type: 'saved' };
 
 export type Applied = { state: GameState; events: GameEvent[] };

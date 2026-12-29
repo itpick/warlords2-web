@@ -56,7 +56,7 @@ function roamSiteAt(s: GameState, w: World, x: number, y: number): number {
 
 /** main.c SiteMarkExplored: the ruin is empty for everyone; the map's searched bit (byte 1 0x40,
  *  the PPC's bit 22 that aiRuinValid reads) is set. */
-function siteMarkExplored(s: GameState, si: number): void {
+export function siteMarkExplored(s: GameState, si: number): void {
   const c = s.cities[si]!;
   c.site.kind = SITE_EMPTY; c.site.item = 0xff; c.site.guardian = 0; c.site.searchable = 0; c.site.visited = 0xff;
   if (c.x >= 0 && c.y >= 0 && c.x < MAP_W && c.y < MAP_H) s.tileFlags[c.y * MAP_W + c.x] = s.tileFlags[c.y * MAP_W + c.x]! | 0x40;
@@ -65,7 +65,7 @@ function siteMarkExplored(s: GameState, si: number): void {
 /** main.c SiteGuardianFight (PPC FUN_1005310c): with n the units of any owner on the hero's tile,
  *  the hero is slain when (short)(3n + (heroStr + battle items - guardian) * 5 + 90) <
  *  Dice(1,100,0). Win: the guardian is gone. Loss: the hero's slot empties, its items drop. */
-function siteGuardianFight(s: GameState, w: World, rec: number, si: number): boolean {
+export function siteGuardianFight(s: GameState, w: World, rec: number, si: number): boolean {
   const c = s.cities[si]!, g = c.site.guardian ?? 0;
   if (g === 0) return true;
   const a = s.armies[rec]!;
@@ -111,7 +111,8 @@ function rankedAllyType(w: World, rank: number): number {
 /** main.c SearchSiteReward: the ruin's reward to the hero's record (item: carried; gold:
  *  3d500+500, a hidden ruin 3d1000+1000, no cap; allies: 1d2 (+2 hidden) of the ranked type join
  *  the stack), then the ruin is explored. */
-function searchSiteReward(s: GameState, w: World, rec: number, si: number): void {
+export function searchSiteReward(s: GameState, w: World, rec: number, si: number): SiteFind {
+  let found: SiteFind = null;
   const c = s.cities[si]!, a = s.armies[rec]!, owner = a.owner;
   switch (c.site.kind) {
     case SITE_ITEM: {
@@ -121,25 +122,35 @@ function searchSiteReward(s: GameState, w: World, rec: number, si: number): void
         it.status = ITEM_ST_CARRIED; it.carrier = rec;
         if (!a.items.includes(id)) { const k = a.items.indexOf(0); if (k >= 0) a.items[k] = id; }
       }
+      if (a.items.includes(id)) found = { kind: 'item', item: id };
       addHistoryLine(s, owner, 6, c.site.item ?? 0xff, 0, a.name);     // FUN_100539e8: the item's index
       break;
     }
     case SITE_GOLD: {
       const g = c.site.hard ? dice(s, 3, 1000, 1000) : dice(s, 3, 500, 500);
       if (owner >= 0 && owner < 8) s.players[owner]!.gold = (((s.players[owner]!.gold + g) << 16) >> 16);
+      found = { kind: 'gold', gold: g };
       addHistoryLine(s, owner, 6, 0x66, 0, a.name);                     // FUN_100539e8: gold
       break;
     }
     case SITE_ALLIES: {
       const n = dice(s, 1, 2, 0) + (c.site.hard ? 2 : 0);
-      addAlliesToStack(s, w, rec, rankedAllyType(w, c.site.allyRank ?? 0xff), n);
+      const unit = rankedAllyType(w, c.site.allyRank ?? 0xff);
+      found = { kind: 'allies', unit, count: addAlliesToStack(s, w, rec, unit, n) };
       addHistoryLine(s, owner, 6, 100, 0, a.name);                      // FUN_100539e8: allies
       break;
     }
     default: break;
   }
   siteMarkExplored(s, si);
+  return found;
 }
+
+export type SiteFind =
+  | { kind: 'gold'; gold: number }
+  | { kind: 'item'; item: number }
+  | { kind: 'allies'; unit: number; count: number }
+  | null;
 
 /** main.c AISageReveal (PPC FUN_1001241c): the nearest hidden, unknown, unsearched site within
  *  35 - a flying item (closer than 11) or a movement item (closer than 16) while none is chosen,
@@ -200,6 +211,11 @@ function aiComputerSage(s: GameState, w: World, p: number, hx: number, hy: numbe
   if (x > 110) x = 111;
   if (y < 0) y = 0;
   if (y > 154) y = 155;
+  revealRect(s, w, p, x, y);
+}
+
+/** PPC FUN_10054af4: a random rectangle round (x,y) is revealed to side p (the sage's map). */
+export function revealRect(s: GameState, w: World, p: number, x: number, y: number): void {
   // FUN_10054af4: a random rectangle round (x,y)
   const ra = dice(s, 1, 5, 8); let x0 = x - ra;
   const rb = dice(s, 1, 5, 8); let y0 = y - rb;

@@ -1,8 +1,8 @@
 // Heroes > Search… (command 0x643) and the control window's "?" slot for the human side: the
-// enable rule (PPC DoSetupMenus, PPC_0002.c:4097-4170) and the temple half of the search itself
-// (PPC FUN_1005447c -> FUN_10052900, main.c TryTempleBlessing). The ruin half (FUN_100539e8:
-// the guardian, the find and its windows) is not built for the human yet; the computer's is
-// aiRoam aiSearchSite.
+// enable rule (PPC DoSetupMenus, PPC_0002.c:4097-4170) and the search itself: a temple's
+// blessing (PPC FUN_1005447c -> FUN_10052900, main.c TryTempleBlessing), a ruin's guardian and
+// find (FUN_100539e8) and the sage. The guardian fight and rewards are shared with the
+// computer's search (aiRoam aiSearchSite).
 import type { World } from '../data/world';
 import { HERO } from '../data/units';
 import { MAP_H, MAP_W, T } from '../data/scenario';
@@ -10,7 +10,11 @@ import type { Army, GameState } from './state';
 import { EMPTY, recalcArmyStrength } from './armies';
 import { terrainAt } from './terrain';
 import { handle } from './registry';
-import { SITE_TEMPLE } from './init';
+import { SITE_SAGE, SITE_TEMPLE } from './init';
+import { revealRect, searchSiteReward, siteGuardianFight, siteMarkExplored, type SiteFind } from './aiRoam';
+import { addHistoryLine } from './history';
+import { dice } from './rng';
+import { ITEM_ST_CARRIED, ITEM_ST_GROUND } from './heroes';
 
 /** PPC FUN_1002bef8: the site (a ruin or temple, sType >= 2) on (x, y), -1 for none. */
 export function siteAt(s: GameState, x: number, y: number): number {
@@ -93,12 +97,60 @@ export function templeBless(s: GameState, armies: readonly number[], si: number)
   return blessed;
 }
 
+export type Find = SiteFind | { kind: 'sageMoney'; gold: number } | { kind: 'sageMap' };
+
+/** The site (ruin, sage, temple) under the stack's lead, or -1. */
+export function siteUnder(s: GameState, w: World, armies: readonly number[]): number {
+  const lead = s.armies[armies[0] ?? -1];
+  if (!lead || lead.x < 0 || lead.y < 0 || terrainAt(s, w, lead.x, lead.y) !== T.RUIN) return -1;
+  return siteAt(s, lead.x, lead.y);
+}
+
 /** Search (FUN_1005447c) for the human's selected stack, lead first. At a temple the stack is
- *  blessed (a stack with a hero has had View 4110's Bless first: the UI shows it). Nothing for a
- *  search the menu rule refuses, or a ruin (not built). */
+ *  blessed (a stack with a hero has had View 4110's Bless first: the UI shows it). At a ruin the
+ *  stack's hero gains 3 XP, fights the guardian and takes the find. A sage needs the choice the
+ *  UI got from View 4120. Nothing for a search the menu rule refuses. */
 handle('search', (s, c, w, ev) => {
   if (!searchEnabled(s, w, c.armies)) return;
-  const si = templeUnder(s, w, c.armies);
-  if (si < 0) return;
-  ev.push({ type: 'blessed', site: si, count: templeBless(s, c.armies, si) });
+  const temple = templeUnder(s, w, c.armies);
+  if (temple >= 0) { ev.push({ type: 'blessed', site: temple, count: templeBless(s, c.armies, temple) }); return; }
+  const si = siteUnder(s, w, c.armies);
+  const rec = c.armies.find(i => hasHero(s.armies[i]));
+  if (si < 0 || rec === undefined) return;
+  const site = s.cities[si]!, a = s.armies[rec]!, owner = a.owner;
+  const sage = site.site.kind === SITE_SAGE;
+  if (sage && !c.sage) return;
+  const slot = a.types.indexOf(HERO), hero = a.name;
+  a.xp[slot] = Math.min(60, a.xp[slot]! + 3);
+  const guardian = sage ? 0 : site.site.guardian ?? 0;
+  const done = (slain: boolean, found: Find) => ev.push({ type: 'searched', site: si, hero, guardian, slain, found });
+  if (sage) {
+    addHistoryLine(s, owner, 6, 0x65, 0, hero);
+    if (c.sage!.choice === 'money') {
+      const gold = dice(s, 3, 500, 500);                                 // PPC FUN_10054824
+      s.players[owner]!.gold = Math.min(30000, s.players[owner]!.gold + gold);
+      done(false, { kind: 'sageMoney', gold });
+    } else {
+      revealRect(s, w, owner, c.sage!.at.x, c.sage!.at.y);
+      done(false, { kind: 'sageMap' });
+    }
+    siteMarkExplored(s, si);
+    return;
+  }
+  if (guardian && !siteGuardianFight(s, w, rec, si)) {
+    addHistoryLine(s, owner, 1, -2, 0, hero);                            // FUN_100539e8: slain
+    done(true, null);
+    return;
+  }
+  done(false, searchSiteReward(s, w, rec, si));
+});
+
+/** View 4100 closed with Done rather than Take it: the found item stays on the ground there. */
+handle('leaveItem', (s, c) => {
+  const it = s.items[c.item - 1];
+  if (!it || it.status !== ITEM_ST_CARRIED) return;
+  const a = s.armies[it.carrier];
+  if (!a || a.owner !== s.current) return;
+  a.items = a.items.map(id => (id === c.item ? 0 : id));
+  Object.assign(it, { status: ITEM_ST_GROUND, carrier: -1, x: a.x, y: a.y });
 });

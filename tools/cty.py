@@ -70,15 +70,15 @@ def parse_cty(data: bytes):
 
 
 def main():
-    recs = {}
-    for sc in scenarios():
-        r = read_fork(os.path.join(GAME, sc['file']))
-        if ('CTY ', 10000) not in r:
-            continue
-        recs[sc['file']] = parse_cty(r[('CTY ', 10000)][1])
-    out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'data', 'cty.json')
-    json.dump(recs, open(out, 'w'), ensure_ascii=False, indent=1)
-    print('cty.json:', ', '.join(f'{k}={len(v)}' for k, v in recs.items()))
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for kind, name in (('CTY ', 'cty'), ('SPC ', 'spc')):     # city / ruin-and-temple descriptions
+        recs = {}
+        for sc in scenarios():
+            r = read_fork(os.path.join(GAME, sc['file']))
+            if (kind, 10000) in r:
+                recs[sc['file']] = parse_cty(r[(kind, 10000)][1])
+        json.dump(recs, open(os.path.join(here, 'assets', 'data', name + '.json'), 'w'), ensure_ascii=False, indent=1)
+        print(name + '.json:', ', '.join(f'{k}={len(v)}' for k, v in recs.items()))
 
 
 if __name__ == '__main__':
