@@ -227,6 +227,10 @@ def main():
         with open(os.path.join(args.out, 'music', fn), 'w') as f:
             json.dump(song, f, separators=(',', ':'))
         listed[str(rid)] = fn
+    # the intro movie's own tune (tools/movie.py) plays on the same bank
+    from tools import movie
+    _flat, data, moov = movie.read_movie(movie.movie_path(os.environ['WL2_DECOMPILE']))
+    songs.append(movie.tune_song(data, moov))
     # manifest.json is shared with convert.py and fonts.py: only the 'music' key is ours
     mpath = os.path.join(args.out, 'manifest.json')
     manifest = json.load(open(mpath)) if os.path.exists(mpath) else {}

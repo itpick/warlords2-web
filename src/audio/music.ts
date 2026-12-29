@@ -223,6 +223,18 @@ function getBank(ctx: BaseAudioContext): Promise<Bank | null> {
   return bankP;
 }
 
+/** Fetches the instrument bank ahead of the first tune. */
+export function preloadBank(): void {
+  const ctx = audioContext();
+  if (ctx) void getBank(ctx);
+}
+
+/** Ends a playSong tune; the next selectMusic starts its own. */
+export function stopSong(): void {
+  wantedState = -1;
+  stopPlayback();
+}
+
 /** Tests: a deterministic pick source (never the engine RNG). */
 export function setMusicRandom(r: (() => number) | null): void { rand = r ?? Math.random; }
 

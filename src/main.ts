@@ -17,6 +17,7 @@ import { App, fitScale, focusView, toGame, touchDesktop, SCREEN_W, SCREEN_H } fr
 import { IdbSaveStore } from './idbstore';
 import { setSpeed, speed, type Speed } from './ui/speed';
 import { setWide, setZoomLevel, wideOn, zoomLevelSaved, type ZoomLevel } from './ui/game/wide';
+import { playIntro } from './ui/intro';
 import type { Mods, MouseEv } from './ui/events';
 import { setTrackpad, touchDevice, trackpadOn } from './ui/mobile';
 
@@ -295,6 +296,8 @@ function mountSpeedToggle(): void {
   document.body.appendChild(box);
   layoutChrome();
 }
+
+const SKIP_INTRO = 'wl.skipIntro';
 
 async function boot() {
   const assets = await loadAssets(`${import.meta.env.BASE_URL}assets`);
@@ -620,7 +623,15 @@ async function boot() {
     };
   }
   console.info(`Warlords II: speed ${speed()}`);
-  app.run().catch(showError);
+  // the startup movie, then the title music and the scenario list. Not again after the game's own
+  // reload for a new game, and not for scripted browsers unless they ask (?intro=on)
+  const fromNew = sessionStorage.getItem(SKIP_INTRO) === '1';
+  sessionStorage.removeItem(SKIP_INTRO);
+  const intro = params.get('intro');
+  const showIntro = intro === 'on' || (intro !== 'off' && !fromNew && !navigator.webdriver && !params.get('start'));
+  app.restart = () => { sessionStorage.setItem(SKIP_INTRO, '1'); location.reload(); };
+  (showIntro ? playIntro(`${import.meta.env.BASE_URL}assets`, touchDevice()) : Promise.resolve())
+    .then(() => app.run()).catch(showError);
   frame();
   // ?start=<scenario> goes straight to the first turn (development builds only): for trying a
   // game on a simulator or a phone, where nothing can script the taps
