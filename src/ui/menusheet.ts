@@ -22,10 +22,9 @@ export function sheetMenus(src: SheetSource): SheetMenu[] {
 }
 
 /** Opens the sheet. `extra` is the page's own tab: speed, zoom and screen settings. */
-export function openMenuSheet(src: SheetSource & { command(c: number): void }, rotated: boolean, extra: { text: string; on?: boolean; run(): void }[]): void {
+export function openMenuSheet(src: SheetSource & { command(c: number): void }, extra: { text: string; on?: boolean; run(): void }[]): void {
   const sheet = document.createElement('div');
   sheet.id = 'menus';
-  if (rotated) sheet.classList.add('rotated');
   const tabs = document.createElement('nav'), grid = document.createElement('div');
   const button = (text: string, run: () => void, enabled = true) => {
     const b = document.createElement('button');

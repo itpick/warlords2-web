@@ -38,6 +38,25 @@ describe('the docked column (touch view)', () => {
     expect([P.control.top - P.overview.bottom, P.info.top - P.control.bottom]).toEqual([5, 5]);
     expect(P.info.bottom).toBeLessThanOrEqual(768);
     expect(L.buttons!.left).toBeGreaterThan(P.overview.right);
+    // the map's title stands over the page's buttons, beside the minimap
+    expect([L.title!.left, L.title!.right, L.title!.bottom]).toEqual([L.buttons!.left, L.buttons!.right, L.buttons!.top]);
+  });
+
+  test('upright, the minimap and buttons are along the top, the other panels along the bottom', () => {
+    const W = 1024, H = 2216, L = gameLayout({ width: W, height: H }, 1, true), P = L.places!;
+    expect([L.mapContent.left, L.mapContent.right]).toEqual([0, W]);
+    expect(P.overview.top).toBe(0);
+    expect(L.mapContent.top).toBeGreaterThan(P.overview.bottom);
+    expect(L.mapContent.bottom).toBeLessThan(Math.min(P.control.top, P.info.top));
+    expect([P.control.bottom, P.info.bottom].every(b => b <= H)).toBe(true);
+    expect(P.control.right).toBeLessThan(P.info.left);
+    expect(P.info.right).toBe(W);
+    // more than twice the panels' size, to be tapped
+    expect(P.control.right - P.control.left).toBeGreaterThan(2 * 224);
+    expect(L.buttons!.left).toBeGreaterThan(P.overview.right);
+    expect(L.buttons!.right).toBe(W);
+    expect(L.title!.top).toBe(0);
+    expect(L.buttons!.top).toBe(L.title!.bottom);
   });
 
   test('the map has no title bar or scroll bars: it fills the screen from the top, edge to edge', () => {

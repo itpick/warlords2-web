@@ -115,20 +115,16 @@ export function touchDesktop(viewW: number, viewH: number): { w: number; h: numb
 
 /** The touch view's close-up of a window: the scale that fits it (with a margin) in the screen,
  *  and where the canvas's centre goes so the window's centre lands mid-screen. */
-export function focusView(win: Rect, desk: { w: number; h: number }, view: { w: number; h: number }, rotated: boolean):
+export function focusView(win: Rect, desk: { w: number; h: number }, view: { w: number; h: number }):
   { scale: number; x: number; y: number } {
   const gw = win.right - win.left + 16, gh = win.bottom - win.top + 16;
-  const sw = rotated ? view.h : view.w, sh = rotated ? view.w : view.h;
-  const scale = Math.min(sw / gw, sh / gh);
+  const scale = Math.min(view.w / gw, view.h / gh);
   const dx = ((win.left + win.right) / 2 - desk.w / 2) * scale, dy = ((win.top + win.bottom) / 2 - desk.h / 2) * scale;
-  // a quarter turn clockwise sends the canvas offset (dx, dy) to (-dy, dx) on the screen
-  return rotated ? { scale, x: view.w / 2 + dy, y: view.h / 2 - dx } : { scale, x: view.w / 2 - dx, y: view.h / 2 - dy };
+  return { scale, x: view.w / 2 - dx, y: view.h / 2 - dy };
 }
 
 /** A client (CSS pixel) position on the scaled canvas back to game coordinates. */
-export function toGame(clientX: number, clientY: number, canvasRect: DOMRect, scale: number, rotated = false): { x: number; y: number } {
-  // rotated a quarter turn clockwise: the game's x runs down the screen, its y leftwards
-  if (rotated) return { x: Math.trunc((clientY - canvasRect.top) / scale), y: Math.trunc((canvasRect.right - clientX) / scale) };
+export function toGame(clientX: number, clientY: number, canvasRect: DOMRect, scale: number): { x: number; y: number } {
   return { x: Math.trunc((clientX - canvasRect.left) / scale), y: Math.trunc((clientY - canvasRect.top) / scale) };
 }
 

@@ -58,6 +58,8 @@ export interface Layout {
   /** The touch view: where each panel is shown enlarged, and where the page's buttons go. */
   readonly places?: { readonly overview: Rect; readonly control: Rect; readonly info: Rect };
   readonly buttons?: Rect;
+  /** The map's and the game's names, over the buttons. */
+  readonly title?: Rect;
 }
 
 /** The classic layout: one frozen object with the constants' values (L === gameLayout(CLASSIC)). */
@@ -101,10 +103,22 @@ export function gameLayout(vp: Viewport, zoom: ZoomLevel = 1, docked = false): L
     control: rect(colLeft, miniH + GAP, vp.width, miniH + GAP + ch2),
     info: rect(colLeft, miniH + 2 * GAP + ch2, vp.width, miniH + 2 * GAP + ch2 + ih2),
   };
-  const mapRight = docked ? colLeft - GAP : overview.left + MAP_OVER_FLOATERS;
+  // upright, rows instead of a column: the minimap and the page's buttons along the top, the
+  // control and info panels side by side across the bottom, the map between
+  const upright = docked && vp.height > vp.width;
+  const half = Math.trunc((vp.width - GAP) / 2), k = half / PW;
+  const ctlH = Math.round((CONTROL.bottom - CONTROL.top) * k), infoH = Math.round((INFO.bottom - INFO.top) * k);
+  const rowTop = vp.height - Math.max(ctlH, infoH);
+  const upW = Math.round(1.5 * PW), upH = Math.round(1.5 * (OVERVIEW.bottom - OVERVIEW.top));
+  const upPlaces = {
+    overview: rect(0, 0, upW, upH),
+    control: rect(0, vp.height - ctlH, half, vp.height),
+    info: rect(vp.width - half, vp.height - infoH, vp.width, vp.height),
+  };
+  const mapRight = upright ? vp.width : docked ? colLeft - GAP : overview.left + MAP_OVER_FLOATERS;
   // docked, no title bar or scroll bars either: no menu bar (the ⋯ button's sheet has the menus): the whole height to the screen's edges, the
   // turn strip alone along the bottom
-  const mapContent = docked ? rect(0, 0, mapRight, vp.height) : rect(CONTENT_LEFT, CONTENT_TOP, mapRight, vp.height - CONTENT_BOTTOM_INSET);
+  const mapContent = docked ? rect(0, upright ? upH + GAP : 0, mapRight, upright ? rowTop - GAP : vp.height) : rect(CONTENT_LEFT, CONTENT_TOP, mapRight, vp.height - CONTENT_BOTTOM_INSET);
   const cw = mapContent.right - mapContent.left, ch = mapContent.bottom - mapContent.top;
   // at least one tile of view either way, so a tiny window still scrolls
   const min = tileScale(zoom) * 40;
@@ -112,10 +126,16 @@ export function gameLayout(vp: Viewport, zoom: ZoomLevel = 1, docked = false): L
   const vbar = docked ? none : rect(mapContent.left + cw - SCROLLBAR, mapContent.top - 1, mapContent.left + cw + 1, mapContent.top + ch - SCROLLBAR + 1);
   const hbar = docked ? none : rect(mapContent.left + TURN_VIEW_W, mapContent.top + ch - SCROLLBAR, mapContent.left + cw - SCROLLBAR + 1, mapContent.top + ch + 1);
   const grow = docked ? none : rect(mapContent.right - SCROLLBAR, mapContent.bottom - SCROLLBAR, mapContent.right, mapContent.bottom);
+  // beside the minimap: the names on top, the page's buttons below
+  const beside = (left: number, height: number) => ({
+    title: rect(left, 0, vp.width, Math.round(height / 2)), buttons: rect(left, Math.round(height / 2), vp.width, height),
+  });
   return {
     mapContent,
     mapViewW: Math.max(min, docked ? cw : cw - SCROLLBAR), mapViewH: Math.max(min, docked ? ch : ch - SCROLLBAR), turnViewW: TURN_VIEW_W,
     overview, control, info, vbar, hbar, grow,
-    ...(docked ? { dock: rect(colLeft - 1, 0, vp.width, vp.height), places, buttons: rect(colLeft + miniW + GAP, 0, vp.width, miniH) } : {}),
+    ...(!docked ? {} : upright
+      ? { dock: rect(0, rowTop - GAP, vp.width, vp.height), places: upPlaces, ...beside(upW + GAP, upH) }
+      : { dock: rect(colLeft - 1, 0, vp.width, vp.height), places, ...beside(colLeft + miniW + GAP, miniH) }),
   };
 }

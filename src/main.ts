@@ -16,7 +16,7 @@ import { IdbSaveStore } from './idbstore';
 import { setSpeed, speed, type Speed } from './ui/speed';
 import { setWide, setZoomLevel, wideOn, zoomLevelSaved, type ZoomLevel } from './ui/game/wide';
 import type { Mods, MouseEv } from './ui/events';
-import { rotatedOn, setRotated, setTrackpad, touchDevice, trackpadOn } from './ui/mobile';
+import { setTrackpad, touchDevice, trackpadOn } from './ui/mobile';
 
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -35,9 +35,6 @@ let scale = 1;
 /** The whole desktop's scale; `scale` differs while the touch view is zoomed on a window. */
 let baseScale = 1;
 let focused = '';
-/** The Rotate button's choice, and whether the view is turned a quarter clockwise now: only
- *  while the screen is upright, so turning the phone itself never leaves the game sideways. */
-let turnWanted = rotatedOn(), rotated = false;
 /** The trackpad mode's pointer picture (the canvas has no CSS cursor under a finger). */
 const fingerPointer = document.createElement('img');
 fingerPointer.id = 'pointer';
@@ -49,11 +46,11 @@ function applyFocus(): void {
   const app = appRef;
   if (!app || !touchDevice()) return;
   const win = document.body.classList.contains('more') ? null : app.focusRect();
-  const key = `${win ? [win.left, win.top, win.right, win.bottom] : 'all'} ${rotated} ${window.innerWidth}x${window.innerHeight}`;
+  const key = `${win ? [win.left, win.top, win.right, win.bottom] : 'all'} ${window.innerWidth}x${window.innerHeight}`;
   if (key === focused) return;
   focused = key;
   const desk = { w: canvas.width, h: canvas.height }, view = { w: window.innerWidth, h: window.innerHeight };
-  const f = win ? focusView(win, desk, view, rotated) : { scale: baseScale, x: view.w / 2, y: view.h / 2 };
+  const f = win ? focusView(win, desk, view) : { scale: baseScale, x: view.w / 2, y: view.h / 2 };
   scale = f.scale;
   Object.assign(canvas.style, { width: `${desk.w * scale}px`, height: `${desk.h * scale}px`, left: `${f.x}px`, top: `${f.y}px` });
   app.pointerArea = win ? { x: win.left, y: win.top, width: win.right - win.left, height: win.bottom - win.top } : null;
@@ -61,10 +58,6 @@ function applyFocus(): void {
   if (p && a) app.touch.pointer = { x: Math.max(a.x, Math.min(a.x + a.width - 1, p.x)), y: Math.max(a.y, Math.min(a.y + a.height - 1, p.y)) };
 }
 
-/** The window as the game sees it: sides swapped when rotated. */
-function viewSize(): { w: number; h: number } {
-  return rotated ? { w: window.innerHeight, h: window.innerWidth } : { w: window.innerWidth, h: window.innerHeight };
-}
 
 /** Puts the trackpad pointer picture where the game's pointer is. */
 function placePointer(): void {
@@ -72,10 +65,10 @@ function placePointer(): void {
   fingerPointer.hidden = !p;
   if (!p) return;
   const r = canvas.getBoundingClientRect();
-  const x = rotated ? r.right - p.y * scale : r.left + p.x * scale;
-  const y = rotated ? r.top + p.x * scale : r.top + p.y * scale;
+  const x = r.left + p.x * scale;
+  const y = r.top + p.y * scale;
   fingerPointer.style.transformOrigin = `${hot.x}px ${hot.y}px`;
-  fingerPointer.style.transform = `translate(${x - hot.x}px, ${y - hot.y}px)${rotated ? ' rotate(90deg)' : ''}`;
+  fingerPointer.style.transform = `translate(${x - hot.x}px, ${y - hot.y}px)`;
 }
 const wrap = document.getElementById('wrap') as HTMLElement | null;
 
@@ -90,11 +83,11 @@ function placeTouchBox(): void {
   if (!docked) { box.removeAttribute('style'); return; }
   const d = L!.buttons!, r = canvas.getBoundingClientRect(), top = d.top;
   const gx = (d.left + d.right) / 2, gy = (d.top + d.bottom) / 2;
-  const x = rotated ? r.right - gy * scale : r.left + gx * scale;
-  const y = rotated ? r.top + gx * scale : r.top + gy * scale;
+  const x = r.left + gx * scale;
+  const y = r.top + gy * scale;
   Object.assign(box.style, {
     left: `${x}px`, top: `${y}px`, width: `${(d.right - d.left) * scale}px`, height: `${(d.bottom - top) * scale}px`,
-    transform: `translate(-50%,-50%)${rotated ? ' rotate(90deg)' : ''}`,
+    transform: 'translate(-50%,-50%)',
   });
 }
 
@@ -102,7 +95,7 @@ function placeTouchBox(): void {
  *  canvas covers at scale 1; ?wide= / wl.wide decide, a pinned scale forces classic). */
 function desktopSize(): { w: number; h: number } {
   if (!wide) return { w: SCREEN_W, h: SCREEN_H };
-  const v = viewSize();
+  const v = { w: window.innerWidth, h: window.innerHeight };
   if (touchDevice()) return touchDesktop(v.w, v.h);
   return { w: Math.max(SCREEN_W, v.w), h: Math.max(SCREEN_H, v.h) };
 }
@@ -142,11 +135,9 @@ function layoutChrome() {
   }
 }
 function rescale() {
-  rotated = turnWanted && window.innerHeight > window.innerWidth;
   const { w: dw, h: dh } = desktopSize();
-  const v = viewSize();
+  const v = { w: window.innerWidth, h: window.innerHeight };
   scale = pinnedScale > 0 ? Math.trunc(pinnedScale) : fitScale(v.w, v.h, dw, dh);
-  canvas.classList.toggle('rotated', rotated);
   baseScale = scale;
   focused = '';
   canvas.width = dw; canvas.height = dh;
@@ -177,23 +168,20 @@ mountSpeedToggle();
 mountWideToggle();
 if (touchDevice()) mountTouchToggle();
 
-/** Touch devices: trackpad or direct touch, and the quarter turn. Top right. */
+/** Touch devices: trackpad or direct touch, the menu and full screen. */
 function mountTouchToggle(): void {
   const box = document.createElement('div');
   box.id = 'touch';
-  const pad = document.createElement('button'), turn = document.createElement('button');
-  pad.type = turn.type = 'button';
-  turn.textContent = 'Rotate';
+  const pad = document.createElement('button');
+  pad.type = 'button';
   const paint = () => {
     pad.textContent = trackpadOn() ? 'Trackpad' : 'Touch';
-    turn.setAttribute('aria-pressed', turnWanted ? 'true' : 'false');
   };
   pad.addEventListener('click', () => {
     setTrackpad(!trackpadOn());
     if (appRef) appRef.trackpad = trackpadOn();
     paint(); placePointer();
   });
-  turn.addEventListener('click', () => { turnWanted = !turnWanted; setRotated(turnWanted); paint(); rescale(); appRef?.onInvalidate(); });
   paint();
   // the zoom and speed boxes would cover the map on a phone: behind a button
   const more = document.createElement('button');
@@ -202,7 +190,17 @@ function mountTouchToggle(): void {
   more.title = more.ariaLabel = 'Menu';
   // the sheet's Settings tab: the speed and zoom controls (the desktop's corner buttons, hidden
   // here) and the close-up of dialogs
+  // full screen, unless opened from the home screen (already without the browser's bars)
+  const fullScreen = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches ? [] : [{
+    text: 'Full screen', on: !!document.fullscreenElement,
+    // Safari on iPhone has no page full screen
+    run: () => {
+      if ('requestFullscreen' in document.documentElement) toggleFullScreen();
+      else window.alert('For full screen on iPhone: tap Share, then "Add to Home Screen", and open Warlords II from its icon.');
+    },
+  }];
   const settings = () => [
+    ...fullScreen,
     ...Array.from(document.querySelectorAll<HTMLButtonElement>('#speed button, #wide button'), b => (
       { text: b.textContent ?? '', on: b.getAttribute('aria-pressed') === 'true', run: () => b.click() })),
     {
@@ -211,25 +209,12 @@ function mountTouchToggle(): void {
     },
   ];
   more.addEventListener('click', () => {
-    if (appRef) openMenuSheet(appRef, rotated, settings());
+    if (appRef) openMenuSheet(appRef, settings());
   });
   document.body.classList.add('touch');
   // a pinch is the game's, never Safari's page zoom (iOS ignores user-scalable=no)
   document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
-  box.append(pad, turn, more);
-  // full screen, unless opened from the home screen (already without the browser's bars)
-  if (!window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) {
-    const full = document.createElement('button');
-    full.type = 'button';
-    full.textContent = 'Full';
-    full.title = full.ariaLabel = 'Full screen';
-    full.addEventListener('click', () => {
-      // Safari on iPhone has no page full screen
-      if ('requestFullscreen' in document.documentElement) toggleFullScreen();
-      else window.alert('For full screen on iPhone: tap Share, then "Add to Home Screen", and open Warlords II from its icon.');
-    });
-    box.insertBefore(full, more);
-  }
+  box.append(pad, more);
   document.body.append(box, fingerPointer);
 }
 
@@ -379,7 +364,7 @@ async function boot() {
   window.addEventListener('pointerdown', audioInit, true);
   window.addEventListener('keydown', audioInit, true);
   const mods = (e: MouseEvent | KeyboardEvent): Mods => ({ shift: e.shiftKey, option: e.altKey, command: e.metaKey || e.ctrlKey });
-  const at = (e: PointerEvent): MouseEv => ({ ...toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale, rotated), mods: mods(e), when: e.timeStamp });
+  const at = (e: PointerEvent): MouseEv => ({ ...toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale), mods: mods(e), when: e.timeStamp });
   canvas.addEventListener('pointerdown', e => {
     if (e.button !== 0 || e.pointerType === 'touch') return;   // touch goes to the adapter below
     e.preventDefault();
@@ -423,7 +408,7 @@ async function boot() {
   canvas.addEventListener('wheel', e => {
     if (!e.ctrlKey) return;
     e.preventDefault();
-    const g = toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale, rotated);
+    const g = toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale);
     const L = app.game?.ctl.layout;
     if (!L) return;
     const f = { x: g.x - L.mapContent.left, y: g.y - L.mapContent.top };
