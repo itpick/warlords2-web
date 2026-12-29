@@ -121,7 +121,24 @@ export function setupRating(st: SetupState): number {
 export type SetupCommand =
   | { type: 'setupSide'; side: number }
   | { type: 'setupLevel'; level: ComputerLevel }
-  | { type: 'setupGreatest' };
+  | { type: 'setupGreatest' }
+  // the preset popup and Edit Options
+  | { type: 'setupPreset'; preset: Exclude<PresetName, 'custom'> }
+  | { type: 'setupOptions'; options: Options }
+  // View 3020 "More Choices"
+  | { type: 'setupMore' }
+  | { type: 'setupRoller'; side: number }
+  | { type: 'setupGreatestAll' }
+  | { type: 'setupFewer' };
+
+/** 'Roll' 3020: the order a More Choices roller steps through (PPC FUN_10059b7c). */
+export const ROLLER: Level[] = ['human', 'knight', 'lord', 'warlord', 'off'];
+
+/** Begin Game is dimmed under two playing sides (main.c RunMoreGameSetup). The replica also
+ *  needs a human: without one its game stops at once (engine/turn.ts 'noHuman'). */
+export function canBegin(st: SetupState): boolean {
+  return st.sides.filter(s => s.level !== 'off').length >= 2 && st.sides.some(s => s.level === 'human');
+}
 
 /** main.c:7611-7659 (RunEasyGameSetup's mouse-down branches) as pure transitions: each sets
  *  aiAssigned and re-syncs the levels. The input is never changed. */
@@ -131,17 +148,49 @@ export function applySetup(st: SetupState, c: SetupCommand): SetupState {
     case 'setupSide':
       if (!n.sides[c.side]?.used) return n;   // main.c:7697 SetupSlotUnused: not selectable
       n.selectedSide = c.side; n.aiAssigned = true;
+      syncSetupLevels(n);
       break;
     case 'setupLevel':
       n.computerLevel = c.level; n.aiAssigned = true;
+      syncSetupLevels(n);
       break;
     case 'setupGreatest':
       // FUN_1005aac8: checking it makes every side a Warlord and moves the Computer Level
       // radio to Warlord; unchecking only clears the flag.
       n.greatest = !n.greatest;
       if (n.greatest) { n.computerLevel = 'warlord'; n.aiAssigned = true; }
+      syncSetupLevels(n);
       break;
+    case 'setupPreset':
+      n.options = { ...PRESETS[c.preset] }; n.preset = c.preset;
+      break;
+    case 'setupOptions':
+      n.options = { ...c.options }; n.preset = matchPreset(n.options);
+      break;
+    // The More Choices commands edit the sides one by one, so they must not re-sync the levels
+    // from the easy view's two radios.
+    case 'setupMore':
+      n.aiAssigned = true;                      // its rating always counts the sides' levels
+      break;
+    case 'setupRoller': {
+      const s = n.sides[c.side];
+      if (s?.used) s.level = ROLLER[(ROLLER.indexOf(s.level) + 1) % ROLLER.length]!;
+      break;
+    }
+    case 'setupGreatestAll':
+      // FUN_1005aac8 on View 3020: every playing slot, the human's too, becomes a Warlord.
+      n.greatest = !n.greatest;
+      if (n.greatest) { n.computerLevel = 'warlord'; for (const s of n.sides) if (s.used) s.level = 'warlord'; }
+      break;
+    case 'setupFewer': {
+      // FUN_10057e5c: 'side' = the first human side, 'comp' = the first computer side's level
+      const human = n.sides.findIndex(s => s.level === 'human');
+      if (human >= 0) n.selectedSide = human;
+      const ai = n.sides.find(s => s.level !== 'human' && s.level !== 'off')?.level;
+      if (ai) n.computerLevel = ai as ComputerLevel;
+      syncSetupLevels(n);
+      break;
+    }
   }
-  syncSetupLevels(n);
   return n;
 }

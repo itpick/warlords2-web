@@ -55,6 +55,7 @@ import type { GameEvent } from './commands';
 import { fogBit } from './fog';
 import { dice } from './rng';
 import type { AIBlock, AIFront, AIOrder, GameState } from './state';
+import { sortCitySlotsByPrice } from './production';
 import { MAX_ARMIES } from './state';
 import { aiDist } from './move';
 import { terrainAt } from './terrain';
@@ -582,48 +583,6 @@ export function aiBuyFlyerSlot(s: GameState, w: World, p: number, ci: number): v
   }
 }
 
-/** FUN_100496c8's city-slot half, this city only: stable by |stat 4|, empties
- *  last, stats riding with the slot. Not the new-game jitter, and not the
- *  naval filter. */
-function sortCitySlotsByPrice(c: { slots: number[]; slotStrength: number[]; slotTurns: number[]; slotMove: number[]; slotCost: number[] }, w: World): void {
-  const idx = [0, 1, 2, 3];
-  const keyOf = (k: number): [number, number] => {
-    const t = c.slots[k] ?? -1;
-    if (t < 0) return [1, k];
-    return [0, Math.abs(w.units[t]!.stats[S.PRICE]!)];
-  };
-  for (let i = 1; i < 4; i++) {
-    const key = idx[i]!;
-    const kk = keyOf(key);
-    let j = i - 1;
-    while (j >= 0) {
-      const a = idx[j]!;
-      const ak = keyOf(a);
-      const before = kk[0] < ak[0] || (kk[0] === ak[0] && kk[1] < ak[1]) || (kk[0] === ak[0] && kk[1] === ak[1] && key < a);
-      if (!before) break;
-      idx[j + 1] = a;
-      j--;
-    }
-    idx[j + 1] = key;
-  }
-  const slots = idx.map(k => c.slots[k]!);
-  const str = idx.map(k => c.slotStrength[k]!);
-  const turns = idx.map(k => c.slotTurns[k]!);
-  const move = idx.map(k => c.slotMove[k]!);
-  const cost = idx.map(k => c.slotCost[k]!);
-  for (let k = 0; k < 4; k++) {
-    if (slots[k]! < 0) {
-      c.slots[k] = -1;
-      c.slotStrength[k] = c.slotTurns[k] = c.slotMove[k] = c.slotCost[k] = 0;
-    } else {
-      c.slots[k] = slots[k]!;
-      c.slotStrength[k] = str[k]!;
-      c.slotTurns[k] = turns[k]!;
-      c.slotMove[k] = move[k]!;
-      c.slotCost[k] = cost[k]!;
-    }
-  }
-}
 
 
 /** main.c AIPickTypeToBuy (FUN_10020f94). Budget 1500 and strength floor 5

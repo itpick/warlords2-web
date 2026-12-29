@@ -19,6 +19,8 @@ import './search';
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
   | { type: 'setProduction'; city: number; unitType: number }      // -1 = stop (STOP + Done)
+  | { type: 'buySlot'; city: number; slot: number; unitType: number }   // Build Production (View 3310)
+  | { type: 'doneBuying'; city: number }                            // its Done: slots re-sorted
   | { type: 'raze'; city: number }                                  // Build > Raze (FUN_1004f388)
   | { type: 'select'; armies: number[] }                           // marks them visited
   | { type: 'move'; armies: number[]; to: Point }                  // set orders and run (click / drag release)

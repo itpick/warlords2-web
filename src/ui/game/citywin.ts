@@ -70,7 +70,7 @@ export class CityWindow implements Win {
   /** The new production when Done changed it (setProduction already sent), else null. */
   readonly done: Promise<CityAnswer>;
   /** The window's choice: a unit type, or -1 (none / STOP). */
-  selected: number;
+  selected = -1;
   private settle!: (r: CityAnswer) => void;
   private settled = false;
   /** The shown pane (main.c's `tab`) and the city it shows: tabs 1-3 on a foreign city jump to
@@ -80,7 +80,7 @@ export class CityWindow implements Win {
   private readonly tabArg: number;
   /** The slots shown (arm1..arm4): the city's slot types in slot order, naval types only in a
    *  port, duplicates dropped. */
-  private readonly types: number[] = [];
+  private types: number[] = [];
   private readonly speed: Speed;
   private readonly now: () => number;
   private readonly opened: number;
@@ -99,13 +99,19 @@ export class CityWindow implements Win {
     this.city = city;
     // main.c ShowCityWindow: a foreign city opens on Info (its tabs 1-3 jump to an own city)
     this.tab = ctl.state.cities[city]!.owner === ctl.state.current ? this.tabArg : INFO_TAB;
-    const c = ctl.state.cities[city]!, port = (c.flags & 0x08) !== 0;
+    this.reload();
+  }
+
+  /** The shown city's slots and production choice (main.c's reloadCity). */
+  private reload(): void {
+    const c = this.ctl.state.cities[this.city]!, port = (c.flags & 0x08) !== 0;
+    this.types = [];
     for (const t of c.slots) {
-      if (t < 0 || t >= ctl.w.units.length) continue;
-      if (!port && (ctl.w.units[t]!.stats[S.NAVAL]! & 0xff) >= 1) continue;
+      if (t < 0 || t >= this.ctl.w.units.length) continue;
+      if (!port && (this.ctl.w.units[t]!.stats[S.NAVAL]! & 0xff) >= 1) continue;
       if (!this.types.includes(t)) this.types.push(t);
     }
-    this.selected = c.production >= 0 && c.production < ctl.w.units.length ? c.production : -1;
+    this.selected = c.production >= 0 && c.production < this.ctl.w.units.length ? c.production : -1;
   }
 
   frame(): Rect { return softShadowFrame(CITY_CONTENT); }
@@ -368,6 +374,16 @@ export class CityWindow implements Win {
    *  destination for armies in transit (the prompts swap, the overview click acts). */
   vecState = 0;
 
+  /** Opens View 3310 Build Production over this window (installed by the flow). */
+  openShop: ((city: number) => Promise<void>) | null = null;
+
+  private async buildProduction(): Promise<void> {
+    if (!this.openShop) return;
+    await this.openShop(this.city);
+    this.reload();
+    this.ctl.onChange();
+  }
+
   /** Build > Rename (PPC FUN_10025e44): View 3400 AskText, at most 15 characters; an empty
    *  answer or Cancel keeps the name. The name is UI state (the original writes sCityNames[]
    *  directly), so the window edits a clone through the controller's state field. */
@@ -435,7 +451,7 @@ export class CityWindow implements Win {
     else if (b.kind === 'tab' && inside(TABS[b.i]!, x, y)) this.pickTab(b.i);
     else if (b.kind === 'build' && inside(BLD[b.i]!, x, y)) {
       // main.c: Rename -> ShowBuildProduction is bldR[2]; Raze -> bldR[1]; Build Prod -> bldR[2]
-      if (b.i === 2) { this.tab = PROD_TAB; this.ctl.onChange(); }
+      if (b.i === 2) void this.buildProduction();
       else if (b.i === 0) void this.renameCity();
       else if (b.i === 1) void this.razeCity();
     }

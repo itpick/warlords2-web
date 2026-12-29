@@ -11,7 +11,8 @@ import { cstr, le16, macRoman } from './bytes';
 export const S = { STRENGTH: 0, TURNS: 1, COST: 2, MOVE: 3, PRICE: 4, SITE: 5, STACK: 9, ALLY: 13, PENALTY: 14, SPECIAL: 15, FLY: 16, FOREST: 17, HILLS: 18, NAVAL: 19 } as const;
 export const HERO = 0x1c, NAVY = 5, SCOUTS = 0x0b;
 
-export type UnitType = { id: number; name: string; stats: number[] };
+/** `order`: the entry's place in the army file, the order Build Production lists them in. */
+export type UnitType = { id: number; name: string; stats: number[]; order?: number };
 
 const UNIT_TYPE_ENTRY = 0x3e, UNIT_TYPES = 29;
 
@@ -25,7 +26,7 @@ export function parseUnitTable(dat: Uint8Array): UnitType[] {
   for (let i = 0; i < UNIT_TYPES; i++) {
     const o = i * UNIT_TYPE_ENTRY, id = dat[o]!;
     if (id >= UNIT_TYPES || out[id]) throw new Error(`unit table: ids are not a permutation (entry ${i} id ${id})`);
-    out[id] = { id, name: cstr(dat, o + 2, 20), stats: Array.from({ length: 20 }, (_, k) => le16(dat, o + 0x16 + 2 * k)) };
+    out[id] = { id, order: i, name: cstr(dat, o + 2, 20), stats: Array.from({ length: 20 }, (_, k) => le16(dat, o + 0x16 + 2 * k)) };
   }
   return out;
 }

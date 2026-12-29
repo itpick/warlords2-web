@@ -6,8 +6,11 @@ import {
   drawT3DButton, drawT3DCluster, drawT3DRadio, drawT3DCheckBox, drawT3DPopup, drawSunkenText,
   drawEmbossedString, drawDefaultRing, CREAM,
 } from '../gfx/controls';
+import { PopupMenu } from './popup';
+import { EditOptionsScreen } from './editoptions';
+import { drawMore, rollerRect, MORE_W, MORE_H, MORE_POP, MORE_EDIT, MORE_GREAT, MORE_FEWER, MORE_GO } from './setupmore';
 import type { Assets } from '../data/assets';
-import { applySetup, setupRating, type ComputerLevel, type SetupState } from '../engine/setup';
+import { applySetup, canBegin, setupRating, type ComputerLevel, type SetupState } from '../engine/setup';
 import { drawAltDBox, altDBoxFrame } from '../gfx/chrome';
 import { MBAR_HEIGHT } from './menubar';
 import { Done, type ScreenResult } from './screen';
@@ -38,8 +41,12 @@ export class SetupScreen implements Win {
   readonly layer = 'modal' as const;
   private readonly finish = new Done();
   readonly done: Promise<ScreenResult> = this.finish.promise;
-  /** Window content origin on screen: main.c:7507 (334,250) on 1024x768. */
-  readonly origin: { x: number; y: number };
+  /** View 3024 (false) or View 3020 "More Choices" (true). */
+  more = false;
+  /** The open preset popup. */
+  private popup: PopupMenu | null = null;
+  /** Opens a dialog over this one (the app gives the window manager's run). */
+  openDialog: <T>(w: Win, done: Promise<T>) => Promise<T> = () => Promise.reject(new Error('no window manager'));
   /** Keys count only once the window is up (main.c:7526 ShowWindow + FlushEvents). */
 
   /** The current choices; every click replaces it through applySetup (the engine's setup commands). */
@@ -47,10 +54,23 @@ export class SetupScreen implements Win {
 
   constructor(private readonly a: Assets, state: SetupState) {
     this.state = state;
-    this.origin = {
-      x: Math.trunc((SCREEN_W - (EASY_W + 2)) / 2),
-      y: MBAR_HEIGHT + Math.trunc((SCREEN_H - MBAR_HEIGHT - (EASY_H + 2)) / 2),
+  }
+
+  private get w(): number { return this.more ? MORE_W : EASY_W; }
+  private get h(): number { return this.more ? MORE_H : EASY_H; }
+  /** Window content origin on screen: main.c:7507 (334,250) for View 3024 on 1024x768. */
+  get origin(): { x: number; y: number } {
+    return {
+      x: Math.trunc((SCREEN_W - (this.w + 2)) / 2),
+      y: MBAR_HEIGHT + Math.trunc((SCREEN_H - MBAR_HEIGHT - (this.h + 2)) / 2),
     };
+  }
+
+  private popupBox(): Rect { return this.more ? MORE_POP : POP_R; }
+  /** CMNU 70, with the separator and "Custom" the original appends while no preset matches. */
+  private presetItems(): string[] {
+    const items = [PRESET_ITEMS.beginner, PRESET_ITEMS.intermediate, PRESET_ITEMS.advanced];
+    return this.state.preset === 'custom' ? [...items, '-', `(${PRESET_ITEMS.custom}`] : items;
   }
 
   private sideCount(): number { return Math.min(this.state.sides.length, MAX_FACTIONS); }
@@ -60,14 +80,22 @@ export class SetupScreen implements Win {
   /** The content, its 1-px frame and the 2-px shadow (right and bottom). */
   frame(): Rect {
     const { x: ox, y: oy } = this.origin;
-    return altDBoxFrame(rect(ox, oy, ox + EASY_W, oy + EASY_H));
+    return altDBoxFrame(rect(ox, oy, ox + this.w, oy + this.h));
   }
 
   draw(p: Port, _active = true): void {
     const { x: ox, y: oy } = this.origin, st = this.state;
-    drawAltDBox(p, rect(ox, oy, ox + EASY_W, oy + EASY_H));
-    p.origin = { x: ox, y: oy }; p.clip = rect(0, 0, EASY_W, EASY_H);
+    drawAltDBox(p, rect(ox, oy, ox + this.w, oy + this.h));
+    p.origin = { x: ox, y: oy }; p.clip = rect(0, 0, this.w, this.h);
     p.rgbBackColor(0xffff, 0xffff, 0xffff);
+    if (this.more) drawMore(p, this.a, st, PRESET_ITEMS[st.preset]);
+    else this.drawEasy(p);
+    this.popup?.draw(p);
+    p.origin = { x: 0, y: 0 }; p.clip = null;
+  }
+
+  private drawEasy(p: Port): void {
+    const st = this.state;
 
     // main.c:7536 TPlainPicture: PICT 1001 marble at the origin
     p.drawPicture(1001, 0, 0);
@@ -111,8 +139,6 @@ export class SetupScreen implements Win {
     drawT3DButton(p, GO_BTN, this.str(3010, 11, 'Begin Game'));
     // main.c:7606 the popup shows the matching preset, or "Custom"
     drawT3DPopup(p, POP_R.left, POP_R.top, PRESET_ITEMS[st.preset]);
-
-    p.origin = { x: 0, y: 0 }; p.clip = null;
   }
 
   /** main.c:4676 DrawSmallShieldIcon (ui/shields.ts): the default armies' 11x14 shield. */
@@ -127,12 +153,40 @@ export class SetupScreen implements Win {
     p.drawString(s);
   }
 
-  /** main.c:7611-7659 */
+  private editOptions(): void {
+    const dlg = new EditOptionsScreen(this.a, this.state.options);
+    void this.openDialog(dlg, dlg.done).then(o => {
+      if (o) this.state = applySetup(this.state, { type: 'setupOptions', options: o });
+    });
+  }
+
+  private begin(): void {
+    if (this.more && !canBegin(this.state)) return;
+    this.finish.resolve({ kind: 'setup', state: this.state });
+  }
+
+  /** main.c:7611-7659 (View 3024), 10321-10407 (View 3020) */
   mouseDown(e: MouseEv): void {
     if (this.finish.finished) return;
     const lx = e.x - this.origin.x, ly = e.y - this.origin.y;
-    if (lx < 0 || ly < 0 || lx >= EASY_W || ly >= EASY_H) return;   // FindWindow: inContent only
+    if (this.popup) { this.popup.move(lx, ly); return; }
+    if (lx < 0 || ly < 0 || lx >= this.w || ly >= this.h) return;   // FindWindow: inContent only
     const inR = (r: Rect) => lx >= r.left && lx < r.right && ly >= r.top && ly < r.bottom;
+    if (inR(this.popupBox())) {
+      const current = { beginner: 0, intermediate: 1, advanced: 2, custom: 4 }[this.state.preset];
+      this.popup = new PopupMenu(this.presetItems(), current, this.popupBox());
+      return;
+    }
+    if (this.more) {
+      for (let i = 0; i < this.sideCount(); i++) {
+        if (inR(rollerRect(i))) this.state = applySetup(this.state, { type: 'setupRoller', side: i });
+      }
+      if (inR(MORE_GREAT)) this.state = applySetup(this.state, { type: 'setupGreatestAll' });
+      else if (inR(MORE_EDIT)) this.editOptions();
+      else if (inR(MORE_GO)) this.begin();
+      else if (inR(MORE_FEWER)) { this.state = applySetup(this.state, { type: 'setupFewer' }); this.more = false; }
+      return;
+    }
     // T3DRadio views: the whole 16-tall row is the hit area
     for (let i = 0; i < this.sideCount(); i++) {
       if (inR(rect(9 + 22, 48 + 20 + 17 * i, 9 + 22 + 135, 48 + 20 + 17 * i + 16)) && !this.unused(i)) {
@@ -147,21 +201,29 @@ export class SetupScreen implements Win {
     if (inR(rect(179 + 14, 132 + 80, 179 + 14 + 138, 132 + 80 + 16))) {   // 'grea'
       this.state = applySetup(this.state, { type: 'setupGreatest' });   // FUN_1005aac8
     }
-    if (inR(POP_R)) {
-      // PopUpMenuSelect on the preset menu: menus are outside M1; the popup only draws.
-    } else if (inR(GO_R)) {
-      this.finish.resolve({ kind: 'setup', state: this.state });
-    } else if (inR(MORE_R)) {
-      // More Choices (View 3020) is outside M1.
-    } else if (inR(EDIT_R)) {
-      // Edit Options (main.c:7292 ShowEditOptions) is outside M1.
-    }
+    if (inR(GO_R)) this.begin();
+    else if (inR(MORE_R)) { this.state = applySetup(this.state, { type: 'setupMore' }); this.more = true; }
+    else if (inR(EDIT_R)) this.editOptions();
+  }
+
+  mouseMove(e: MouseEv): void {
+    this.popup?.move(e.x - this.origin.x, e.y - this.origin.y);
+  }
+
+  mouseUp(e: MouseEv): void {
+    if (!this.popup) return;
+    const r = this.popup.release(e.x - this.origin.x, e.y - this.origin.y);
+    if (r === 'stay') return;
+    this.popup = null;
+    const preset = typeof r === 'number' ? (['beginner', 'intermediate', 'advanced'] as const)[r] : undefined;
+    if (preset) this.state = applySetup(this.state, { type: 'setupPreset', preset });
   }
 
   /** main.c:7660-7664: Enter begins the game, Escape cancels. */
   key(e: KeyEv): boolean {
     if (this.finish.finished) return false;   // the key guard is the WM's (wm.ts key)
-    if (e.key === 'Enter') this.finish.resolve({ kind: 'setup', state: this.state });
+    if (this.popup && e.key === 'Escape') this.popup = null;
+    else if (e.key === 'Enter') this.begin();
     else if (e.key === 'Escape') this.finish.resolve({ kind: 'cancel' });
     else return false;
     return true;

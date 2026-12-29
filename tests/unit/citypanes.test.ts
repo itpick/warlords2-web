@@ -133,12 +133,15 @@ describe('the Build pane (View 3302)', () => {
   const RAZE = paneAt(16 + 24, 171 + 18);
   const BLDPROD = paneAt(16 + 24, 219 + 18);
 
-  test('Build Prod switches to the Production pane', () => {
+  test('Build Prod opens the Build Production shop', () => {
     const { cw } = cityScreen();
     cw.tab = 1;
     cw.mouseDown!(ev(...RENAME)); cw.mouseUp!(ev(...RENAME));    // no ask hook yet: a no-op
+    let opened = -1;
+    cw.openShop = async city => { opened = city; };
     cw.mouseDown!(ev(...BLDPROD)); cw.mouseUp!(ev(...BLDPROD));
-    expect(cw.tab).toBe(2);
+    expect(opened).toBe(cw.city);
+    expect(cw.tab).toBe(1);                                       // the Build pane stays
   });
 
   test('Rename poses the View 3400 AskText and renames on OK (at most 15)', async () => {

@@ -563,6 +563,7 @@ export class App {
       const st = newSetup(this.a.scenarios[r.index]!, r.index);
       this.setup = st;
       const setup = new SetupScreen(this.a, st);
+      setup.openDialog = (w, done) => this.wm.run(w, done);
       const r2 = await this.wm.run(setup, setup.done);
       if (r2.kind !== 'setup') continue;   // Escape in Game Setup: back to the picker
       // Game Setup returns a new state (its clicks go through applySetup); st is the defaults.

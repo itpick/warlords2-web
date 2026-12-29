@@ -18,6 +18,7 @@ import { playVoice, voiceAudible, voiceSeconds, type VoiceName } from '../../aud
 import { BannerWindow } from './banner';
 import { BattleWindow, warIntro } from './battlewin';
 import { CityWindow } from './citywin';
+import { BuyWindow } from './buywin';
 import { HeroWindow } from './herowin';
 import { MedalWindow } from './medalwin';
 import { NoticeWindow } from './notice';
@@ -150,6 +151,14 @@ export class GameFlow {
     }
   }
 
+  /** The city window with its dialogs: Rename / Raze ask, Build Prod opens the army shop. */
+  private cityWindow(city: number): CityWindow {
+    const w = new CityWindow(this.a, this.ctl, city);
+    w.ask = (lines, name) => { const d = new AskWindow(lines, name); return this.wm.run(d, d.closed); };
+    w.openShop = ci => { const d = new BuyWindow(this.a, this.ctl, ci); return this.wm.run(d, d.done); };
+    return w;
+  }
+
   private async playEvents(events: GameEvent[]): Promise<void> {
     const c = this.ctl;
     for (const e of events) {
@@ -199,7 +208,7 @@ export class GameFlow {
           c.controlsLive = true;
           c.onChange();
           // the window sends setProduction itself (Task 17); only await and remove it
-          const w = new CityWindow(this.a, c, e.city);
+          const w = this.cityWindow(e.city);
           await this.modal(w, w.done);
           break;
         }
@@ -708,7 +717,7 @@ export class GameFlow {
         c.phase = 'city';
         c.controlsLive = true;
         c.onChange();
-        const w = new CityWindow(this.a, c, e.city);
+        const w = this.cityWindow(e.city);
         await this.modal(w, w.done);
         c.display = null;
       } else if (e.type === 'pillageReport') {
