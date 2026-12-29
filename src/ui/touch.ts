@@ -50,8 +50,8 @@ export type TouchHost = {
   mouseMove?(e: MouseEv): void;
   /** A long press: the details of what is at the point. */
   inspect?(e: MouseEv): void;
-  /** The game desktop's size, the trackpad pointer's limits. */
-  bounds?(): { width: number; height: number };
+  /** The part of the game desktop on screen, the trackpad pointer's limits. */
+  bounds?(): { x?: number; y?: number; width: number; height: number };
   /** The pinch (wide mode): zoom one step in (`dir` 1) or out (-1) around the view-local
    *  `focus`, returning the new zoom level (the adapter compares against its last step). */
   zoomStep(dir: 1 | -1, focus: Point): number;
@@ -108,7 +108,7 @@ export class TouchAdapter {
     if (this.host.trackpad?.()) {
       if (!this.pointer) {
         const b = this.host.bounds!();
-        this.pointer = { x: Math.trunc(b.width / 2), y: Math.trunc(b.height / 2) };
+        this.pointer = { x: Math.trunc((b.x ?? 0) + b.width / 2), y: Math.trunc((b.y ?? 0) + b.height / 2) };
       }
       this.pad = { x: e.x, y: e.y, moved: false, drag: e.when - this.lastTap <= DRAG_GAP_MS, held: false };
     }
@@ -135,8 +135,8 @@ export class TouchAdapter {
     if (!t.moved && still) return;
     t.moved = true;
     if (t.drag && !t.held) { t.held = true; this.host.mouseDown(this.mouse(p.x, p.y, e.when)); }
-    const b = this.host.bounds!(), clamp = (v: number, max: number) => Math.max(0, Math.min(max - 1, Math.round(v)));
-    this.pointer = { x: clamp(p.x + (e.x - t.x) * POINTER_SPEED, b.width), y: clamp(p.y + (e.y - t.y) * POINTER_SPEED, b.height) };
+    const b = this.host.bounds!(), clamp = (v: number, min: number, len: number) => Math.max(min, Math.min(min + len - 1, Math.round(v)));
+    this.pointer = { x: clamp(p.x + (e.x - t.x) * POINTER_SPEED, b.x ?? 0, b.width), y: clamp(p.y + (e.y - t.y) * POINTER_SPEED, b.y ?? 0, b.height) };
     t.x = e.x; t.y = e.y;
     this.host.mouseMove?.(this.mouse(this.pointer.x, this.pointer.y, e.when));
     this.host.invalidate();

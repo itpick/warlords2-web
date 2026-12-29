@@ -10,7 +10,7 @@ import { musicStatus, setMusicEnabled } from './audio/music';
 import { voiceBusy, setVoiceBase, VOICE } from './audio/voice';
 import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
-import { App, fitScale, toGame, touchDesktop, SCREEN_W, SCREEN_H } from './ui/app';
+import { App, fitScale, focusView, toGame, touchDesktop, SCREEN_W, SCREEN_H } from './ui/app';
 import { IdbSaveStore } from './idbstore';
 import { setSpeed, speed, type Speed } from './ui/speed';
 import { setWide, setZoomLevel, wideOn, zoomLevelSaved, type ZoomLevel } from './ui/game/wide';
@@ -31,13 +31,34 @@ const wide = pinnedScale > 0 ? false : wideOn();
 /** The app once boot() made it (rescale and the letterbox buttons act through it; null before). */
 let appRef: App | null = null;
 let scale = 1;
-/** The touch view turned a quarter clockwise (for a phone held upright). */
-let rotated = rotatedOn();
+/** The whole desktop's scale; `scale` differs while the touch view is zoomed on a window. */
+let baseScale = 1;
+let focused = '';
+/** The Rotate button's choice, and whether the view is turned a quarter clockwise now: only
+ *  while the screen is upright, so turning the phone itself never leaves the game sideways. */
+let turnWanted = rotatedOn(), rotated = false;
 /** The trackpad mode's pointer picture (the canvas has no CSS cursor under a finger). */
 const fingerPointer = document.createElement('img');
 fingerPointer.id = 'pointer';
 fingerPointer.hidden = true;
 let hot = { x: 0, y: 0 };
+
+/** Touch devices: zoom in on the front dialog (the ⋯ button shows the whole desktop instead). */
+function applyFocus(): void {
+  const app = appRef;
+  if (!app || !touchDevice()) return;
+  const win = document.body.classList.contains('more') ? null : app.focusRect();
+  const key = `${win ? [win.left, win.top, win.right, win.bottom] : 'all'} ${rotated} ${window.innerWidth}x${window.innerHeight}`;
+  if (key === focused) return;
+  focused = key;
+  const desk = { w: canvas.width, h: canvas.height }, view = { w: window.innerWidth, h: window.innerHeight };
+  const f = win ? focusView(win, desk, view, rotated) : { scale: baseScale, x: view.w / 2, y: view.h / 2 };
+  scale = f.scale;
+  Object.assign(canvas.style, { width: `${desk.w * scale}px`, height: `${desk.h * scale}px`, left: `${f.x}px`, top: `${f.y}px` });
+  app.pointerArea = win ? { x: win.left, y: win.top, width: win.right - win.left, height: win.bottom - win.top } : null;
+  const p = app.touch.pointer, a = app.pointerArea;
+  if (p && a) app.touch.pointer = { x: Math.max(a.x, Math.min(a.x + a.width - 1, p.x)), y: Math.max(a.y, Math.min(a.y + a.height - 1, p.y)) };
+}
 
 /** The window as the game sees it: sides swapped when rotated. */
 function viewSize(): { w: number; h: number } {
@@ -101,10 +122,13 @@ function layoutChrome() {
   }
 }
 function rescale() {
+  rotated = turnWanted && window.innerHeight > window.innerWidth;
   const { w: dw, h: dh } = desktopSize();
   const v = viewSize();
   scale = pinnedScale > 0 ? Math.trunc(pinnedScale) : fitScale(v.w, v.h, dw, dh);
   canvas.classList.toggle('rotated', rotated);
+  baseScale = scale;
+  focused = '';
   canvas.width = dw; canvas.height = dh;
   canvas.style.width = `${dw * scale}px`;
   canvas.style.height = `${dh * scale}px`;
@@ -112,6 +136,7 @@ function rescale() {
   if (wrap) wrap.style.overflow = pinnedScale > 0 ? 'auto' : 'hidden';
   if (fsButton) fsButton.hidden = !!document.fullscreenElement;
   appRef?.setViewport(dw, dh);
+  applyFocus();
   layoutChrome();
   placePointer();
 }
@@ -140,14 +165,14 @@ function mountTouchToggle(): void {
   turn.textContent = 'Rotate';
   const paint = () => {
     pad.textContent = trackpadOn() ? 'Trackpad' : 'Direct touch';
-    turn.setAttribute('aria-pressed', rotated ? 'true' : 'false');
+    turn.setAttribute('aria-pressed', turnWanted ? 'true' : 'false');
   };
   pad.addEventListener('click', () => {
     setTrackpad(!trackpadOn());
     if (appRef) appRef.trackpad = trackpadOn();
     paint(); placePointer();
   });
-  turn.addEventListener('click', () => { rotated = !rotated; setRotated(rotated); paint(); rescale(); appRef?.onInvalidate(); });
+  turn.addEventListener('click', () => { turnWanted = !turnWanted; setRotated(turnWanted); paint(); rescale(); appRef?.onInvalidate(); });
   paint();
   // the zoom and speed boxes would cover the map on a phone: behind a button
   const more = document.createElement('button');
@@ -156,7 +181,7 @@ function mountTouchToggle(): void {
   more.title = more.ariaLabel = 'Zoom and speed controls';
   more.addEventListener('click', () => {
     more.setAttribute('aria-pressed', String(document.body.classList.toggle('more')));
-    layoutChrome();
+    layoutChrome(); applyFocus(); placePointer();
   });
   document.body.classList.add('touch');
   box.append(pad, turn, more);
@@ -249,7 +274,7 @@ async function boot() {
   app.setViewport(size.w, size.h);
   widePaint();
   const lut = displayLut();
-  const frame = () => { app.render(); present(app.port, ctx, lut); placePointer(); };
+  const frame = () => { app.render(); present(app.port, ctx, lut); applyFocus(); placePointer(); };
   let pending = false;
   app.onInvalidate = () => {
     if (pending) return;

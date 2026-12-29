@@ -10,6 +10,7 @@ import { Port } from '../gfx/port';
 import { rect } from '../gfx/bitmap';
 import type { Assets, MenuDef, MenuItemDef } from '../data/assets';
 import { newSetup, type SetupState } from '../engine/setup';
+import type { Rect } from '../gfx/bitmap';
 import { apply, type Command, type GameEvent } from '../engine/commands';
 import { MapInput } from './game/mapinput';
 import { loadWorld } from '../data/world';
@@ -101,6 +102,18 @@ export function fitScale(viewW: number, viewH: number, screenW = SCREEN_W, scree
 export function touchDesktop(viewW: number, viewH: number): { w: number; h: number } {
   const k = Math.max(SCREEN_W / viewW, SCREEN_H / viewH);
   return { w: Math.round(viewW * k), h: Math.round(viewH * k) };
+}
+
+/** The touch view's close-up of a window: the scale that fits it (with a margin) in the screen,
+ *  and where the canvas's centre goes so the window's centre lands mid-screen. */
+export function focusView(win: Rect, desk: { w: number; h: number }, view: { w: number; h: number }, rotated: boolean):
+  { scale: number; x: number; y: number } {
+  const gw = win.right - win.left + 16, gh = win.bottom - win.top + 16;
+  const sw = rotated ? view.h : view.w, sh = rotated ? view.w : view.h;
+  const scale = Math.min(sw / gw, sh / gh);
+  const dx = ((win.left + win.right) / 2 - desk.w / 2) * scale, dy = ((win.top + win.bottom) / 2 - desk.h / 2) * scale;
+  // a quarter turn clockwise sends the canvas offset (dx, dy) to (-dy, dx) on the screen
+  return rotated ? { scale, x: view.w / 2 + dy, y: view.h / 2 - dx } : { scale, x: view.w / 2 - dx, y: view.h / 2 - dy };
 }
 
 /** A client (CSS pixel) position on the scaled canvas back to game coordinates. */
@@ -212,7 +225,7 @@ export class App {
     trackpad: () => this.trackpad,
     mouseMove: e => { this.mouseMove(e); },
     inspect: e => { this.inspect(e); },
-    bounds: () => this.viewport,
+    bounds: () => this.pointerArea ?? { x: 0, y: 0, ...this.viewport },
     zoomStep: (dir, focus) => {
       const ctl = this.game?.ctl;
       if (!ctl) return this.zoom;
@@ -221,6 +234,10 @@ export class App {
       return this.zoom;
     },
   });
+  /** The window a small screen should zoom in on: the front dialog or pre-game screen. */
+  focusRect(): Rect | null { return this.wm.topModal()?.frame() ?? null; }
+  /** What the touch pointer is kept inside while zoomed in (main.ts sets it). */
+  pointerArea: { x: number; y: number; width: number; height: number } | null = null;
   /** Touch view: the panels in a fixed right-hand column (main.ts sets it on touch devices). */
   docked = false;
   /** Touch trackpad mode (ui/mobile.ts; main.ts sets it). */

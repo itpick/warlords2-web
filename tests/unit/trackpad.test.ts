@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest';
 import { TAP_MS, TouchAdapter, type TouchHost } from '../../src/ui/touch';
 import { NO_MODS, type MouseEv } from '../../src/ui/events';
-import { toGame, touchDesktop } from '../../src/ui/app';
+import { focusView, toGame, touchDesktop } from '../../src/ui/app';
 
 function host(trackpad: boolean) {
   const calls: string[] = [];
@@ -80,5 +80,21 @@ describe('the rotated view', () => {
   test('the desktop takes the screen\'s shape, at least 1024x768', () => {
     expect(touchDesktop(390, 844)).toEqual({ w: 1024, h: 2216 });
     expect(touchDesktop(844, 390)).toEqual({ w: 1662, h: 768 });
+  });
+});
+
+describe('the close-up of a dialog', () => {
+  const win = { left: 270, top: 212, right: 754, bottom: 576 }, desk = { w: 1024, h: 2216 };
+  test('upright: the window fills the width and sits mid-screen', () => {
+    const f = focusView(win, desk, { w: 390, h: 844 }, false);
+    expect(f.scale).toBeCloseTo(390 / 500);
+    expect(f.x + (512 - desk.w / 2) * f.scale).toBeCloseTo(195);
+    expect(f.y + (394 - desk.h / 2) * f.scale).toBeCloseTo(422);
+  });
+  test('turned: the window is fitted to the turned screen', () => {
+    const f = focusView(win, desk, { w: 390, h: 844 }, true);
+    expect(f.scale).toBeCloseTo(390 / 380);
+    expect(f.x - (394 - desk.h / 2) * f.scale).toBeCloseTo(195);
+    expect(f.y + (512 - desk.w / 2) * f.scale).toBeCloseTo(422);
   });
 });

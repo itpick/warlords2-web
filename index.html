@@ -20,7 +20,9 @@
   #wide button[aria-pressed="true"]{opacity:1;color:#eee;border-color:#888;}
   #wide button:hover{opacity:1;}
   /* A quarter turn (main.ts, touch devices): centred by hand, the unrotated box overflows. */
-  #screen.rotated{position:absolute;left:50%;top:50%;margin:0;transform:translate(-50%,-50%) rotate(90deg);}
+  /* Touch devices place the canvas by its centre (main.ts moves it to zoom on a window). */
+  body.touch #screen{position:absolute;left:50%;top:50%;margin:0;transform:translate(-50%,-50%);}
+  body.touch #screen.rotated{transform:translate(-50%,-50%) rotate(90deg);}
   #touch{position:fixed;right:6px;top:6px;z-index:2;display:flex;gap:4px;}
   #touch button{font:13px sans-serif;color:#eee;background:#222;border:1px solid #666;border-radius:4px;
     padding:6px 10px;opacity:.75;}
