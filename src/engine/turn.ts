@@ -16,6 +16,7 @@ import { heroOfferCheck } from './heroes';
 import { fogUpdatePlayer } from './fog';
 import { aiTurn, notorietyOnStanceDrop } from './ai';
 import { aiTraceRecord } from './aiTrace';
+import { questActive, questCheck } from './quests';
 import { offerPeace, roundEndVictory } from './endgame';
 
 /** main.c ProcessNeutralCities (PPC FUN_1002ce38), at the round boundary, only with Active
@@ -141,10 +142,12 @@ function roundBoundary(s: GameState, w: World, ev: GameEvent[]): void {
  *  when the side still owns it, else its first record), the hero offer (ShowHeroHire(cur, false),
  *  PPC FUN_1000d1a4; none once the dominance flag gs+0x15e is set, heroOfferCheck), and the
  *  fog (FogUpdatePlayer). The one place a human turn begins; newGame's first turn runs it too.
- *  (Autosave, music, the voice advisor, the TTURN2 tutorial and the quest check are UI or later
+ *  (Autosave, music, the voice advisor and the TTURN2 tutorial are UI or later
  *  milestones; LoadAndPlayMusic's Random() is sound, milestone 5, and is not modelled.) */
 export function beginHumanTurn(s: GameState, w: World, p: number, ev: GameEvent[]): void {
   ev.push({ type: 'turnBegins', player: p, turn: s.turn, trace: aiTraceRecord(s, p) });
+  // FUN_10065d24(-1), after the banner's click: the quest, then the level-ups and the offer
+  if (questActive(s, p)) questCheck(s, w, p, -1, 0, ev);
   heroLevelUps(s, p, w, ev);                               // FUN_10065d24: before the hero offer
   // the Offer of Peace comes instead of the hero offer (FUN_10065d24)
   const offer = offerPeace(s, ev) ? null : heroOfferCheck(s, w, p, false);
@@ -153,7 +156,6 @@ export function beginHumanTurn(s: GameState, w: World, p: number, ev: GameEvent[
     ev.push({ type: 'heroOffer', offer });
   }
   fogUpdatePlayer(s, p);
-  // TODO(M3): the quest check at turn start (FUN_1004e384(-1))
 }
 
 /** main.c AdvanceToNextPlayer's loop: the side that just played takes its stance-drop

@@ -166,7 +166,7 @@ export type HeroOffer = { player: number; city: number; name: string; female: bo
 /** What the engine waits for besides the hero offer (answerTreaty / answerVictory). */
 export type Decision =
   | { kind: 'treaty'; armies: number[]; to: Point; owner: number }
-  | { kind: 'victory'; city: number; who: string; lines: [number, number]; enabled: boolean[]; def: number }
+  | { kind: 'victory'; city: number; who: string; lines: [number, number]; enabled: boolean[]; def: number; questIn?: boolean }   // questIn: the quest hero attacked in the battle
   | { kind: 'peace' };
 
 /** One line of the Production report: kind 0 a vectored unit arrived, 1 one was made and sent on,

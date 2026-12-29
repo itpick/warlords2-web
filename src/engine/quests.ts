@@ -1,16 +1,17 @@
 // Quests (PPC 1.0.7; main.c's "Quests" block, docs/2026-10-03-quest-spec-disassembly.md in $DEC).
 // The record is gs+0x1142 + p*0xC: active, type, hero, target, need, have. Nothing generates a
 // quest at turn start or from a menu: a hero takes one at a temple (FUN_1004b11c), the human's
-// with the Quest button of View 4110 (not built here), a computer's after its temple blessing
-// (FUN_10013a10 -> FUN_1004b11c(1)). FUN_1004e384 checks the current side's quest after an event:
-// -1 its turn start, 0 a battle it started, 1 a pillage / sack (the gold), 2 a raze, 3 an item
-// taken, 4 an occupation; a done quest rolls its reward (FUN_1004dc94) and applies it
-// (FUN_1004e0f4: an item, a hidden site shown, gold or allies, +10 XP). The computer's side of
-// it: the quest temple (FUN_100159c8), the quest city (FUN_100164e4's head), the quest hero's
-// march (FUN_10015324) and the check after each of its battles (FUN_10012a8c, the forced raze).
-// The human never holds a quest here (no Quest button, no View 4200), so the human's notices
-// ("Alas!", the reward view and its victory tune) have no window; the checks still run for any
-// side that holds one.
+// with the Quest button of View 4110 (FUN_1004bc90: questGenerate, command takeQuest), a
+// computer's after its temple blessing (FUN_10013a10 -> FUN_1004b11c(1): questGenerateAI). One
+// quest a side. FUN_1004e384 checks the current side's quest after an event: -1 its turn start,
+// 0 a battle it started, 1 a pillage / sack (the gold), 2 a raze, 3 an item (Inspect Heroes
+// closed, a ruin's item taken: command checkItemQuest), 4 an occupation; a done quest rolls its
+// reward (FUN_1004dc94) and applies it (FUN_1004e0f4: an item, a hidden site shown, gold or
+// allies, +10 XP). A human side gets the events questFailed (the two "Alas!" lines) and
+// questCompleted (View 4200); a computer's quest is silent. Its side of it: the quest temple
+// (FUN_100159c8), the quest city (FUN_100164e4's head), the quest hero's march (FUN_10015324)
+// and the check after each of its battles (FUN_10012a8c, the forced raze).
+// Not modelled: gs+0x15c (the game won) re-rolls types 3 to 5; the web's game ends when won.
 import type { World } from '../data/world';
 import type { Army, GameState } from './state';
 import type { GameEvent } from './commands';
@@ -18,9 +19,12 @@ import type { Battle } from './battle';
 import { HERO, S } from '../data/units';
 import { MAX_ARMIES } from './state';
 import { dice } from './rng';
+import { handle } from './registry';
+import { fogRevealUnit } from './fog';
+import { siteAt, templeUnder } from './search';
 import { terrainAt } from './terrain';
 import { aiDist } from './move';
-import { ITEM_ST_CARRIED, ITEM_ST_NONE, addAlliesToStack } from './heroes';
+import { ITEM_ST_CARRIED, ITEM_ST_GROUND, ITEM_ST_NONE, ITEM_ST_RUIN, addAlliesToStack, heroAllyType } from './heroes';
 import { syncAIOrders } from './ai';
 import { isSpecialItem } from './init';
 import { addHistoryLine } from './history';
@@ -84,27 +88,28 @@ export function questRecRemoved(s: GameState, idx: number): void {
   }
 }
 
-/** main.c QuestRefMask / QuestRefSet around a regroup: the quest heroes are followed by their
- *  record object while the records are rebuilt (questTrackBegin), the record holding the hero
- *  afterwards is written back (questTrackEnd). */
+/** main.c QuestRefMask / QuestRefSet around a regroup: the quest heroes, and the heroes a
+ *  slay-hero quest names, are followed by their record object while the records are rebuilt
+ *  (questTrackBegin), the record holding the hero afterwards is written back (questTrackEnd). */
 const track: (Army | null)[] = [];
 export function questTrackBegin(s: GameState): void {
   track.length = 0;
   for (let p = 0; p < 8; p++) {
     const q = questRec(s, p);
     track.push(q.active && q.hero >= 0 ? s.armies[q.hero] ?? null : null);
+    track.push(q.active && q.type === QUEST_SLAY_HERO && q.target >= 0 ? s.armies[q.target] ?? null : null);
   }
 }
 /** A hero unit moved from record object `from` to `to` (aiFillRecord). */
 export function questTrackMoved(from: Army, to: Army): void {
-  for (let p = 0; p < track.length; p++) if (track[p] === from) track[p] = to;
+  for (let i = 0; i < track.length; i++) if (track[i] === from) track[i] = to;
 }
 export function questTrackEnd(s: GameState): void {
-  if (!s.quests || track.length !== 8) { track.length = 0; return; }
+  if (!s.quests || track.length !== 16) { track.length = 0; return; }
   for (let p = 0; p < 8; p++) {
-    const t = track[p];
-    if (!t) continue;
-    s.quests[p]!.hero = s.armies.indexOf(t);
+    const hero = track[p * 2], target = track[p * 2 + 1];
+    if (hero) s.quests[p]!.hero = s.armies.indexOf(hero);
+    if (target) s.quests[p]!.target = s.armies.indexOf(target);
   }
   track.length = 0;
 }
@@ -201,8 +206,9 @@ function rewardRoll(s: GameState, w: World, me: number): { kind: number; arg: nu
 
 /** FUN_1004e0f4: the reward, the history line (kind 2, the hero's name: "%s completes quest",
  *  FUN_10038c60), then +10 XP for the quest hero. */
-function rewardApply(s: GameState, w: World, me: number, kind: number, arg: number): void {
+function rewardApply(s: GameState, w: World, me: number, kind: number, arg: number): number {
   const hr = questRec(s, me).hero, h = s.armies[hr]!;
+  let ally = -1;
   switch (kind) {
     case 0: {                                               // GiveItemToHero(hr, arg + 1)
       const it = s.items[arg];
@@ -216,12 +222,13 @@ function rewardApply(s: GameState, w: World, me: number, kind: number, arg: numb
     case 1: {                                               // the site becomes known to me
       const site = s.cities[arg]!;
       site.site.known = (site.site.known ?? 0) | (1 << me);
+      if (s.players[me]!.human) fogRevealUnit(s, w, me, site.x, site.y, false);
       break;
     }
     case 2: s.players[me]!.gold = Math.min(30000, s.players[me]!.gold + arg); break;
     case 3: {
-      const t = questAllyType(s, w);
-      if (arg > 0) addAlliesToStack(s, w, hr, t, arg);
+      ally = questAllyType(s, w);
+      if (arg > 0) addAlliesToStack(s, w, hr, ally, arg);
       syncAIOrders(s);           // a computer's reward can land mid-turn: each ally needs its order
       break;
     }
@@ -229,32 +236,38 @@ function rewardApply(s: GameState, w: World, me: number, kind: number, arg: numb
   addHistoryLine(s, me, 2, 0, 0, s.armies[hr]?.name ?? '');
   const k = heroSlot(s, hr);                                // AddHeroXP(+10), cap 60
   if (k >= 0) s.armies[hr]!.xp[k] = Math.min(60, s.armies[hr]!.xp[k]! + 10);
+  return ally;
 }
 
-/** main.c QuestCancel(g): the human's two "Alas!" lines of DAT group g (not shown: no human
- *  holds a quest here), then the quest ends. */
-function cancel(s: GameState, me: number): number {
+/** A human side's "Alas!" notice: the two DAT lines from `line` on. */
+function alas(s: GameState, me: number, line: number, ev: GameEvent[]): void {
+  if (s.players[me]?.human) ev.push({ type: 'questFailed', player: me, lines: [line, line + 1] });
+}
+/** main.c QuestCancel(g): the two lines of DAT group g (0x21..0x2b, from 279 on) to a human,
+ *  then the quest ends. */
+function cancel(s: GameState, me: number, g: number, ev: GameEvent[]): number {
+  alas(s, me, 279 + (g - 0x21) * 2, ev);
   questRecW(s, me).active = 0;
   return 0;
 }
 
 /** FUN_1004e384: side me's quest after an event (the caller tests that a quest is active).
  *  Returns 1 when the quest was completed (rewarded). */
-export function questCheck(s: GameState, w: World, me: number, code: number, gold: number, ev: GameEvent[]): number {
-  void ev;
+export function questCheck(
+  s: GameState, w: World, me: number, code: number, gold: number, ev: GameEvent[], inStack = questHeroAttacked(s, me),
+): number {
   if (me < 0 || me > 7) return 0;
   const q = questRecW(s, me), qt = q.type, t = q.target;
-  if (questHeroRec(s, me) < 0) return cancel(s, me);                              // 0x21 thy hero is dead
+  if (questHeroRec(s, me) < 0) return cancel(s, me, 0x21, ev);              // thy hero is dead
   if (code < -1 || code > 4) return 0;
-  const inStack = questHeroAttacked(s, me);
   let done = false;
   switch (code) {
     case -1:
-      if ((qt === QUEST_OCCUPY || qt === QUEST_RAZE) && !cityTile(s, w, t)) return cancel(s, me);   // 0x22
-      if ((qt === QUEST_RAZE || qt === QUEST_OCCUPY) && cityOwner(s, t) === me) return cancel(s, me);  // 0x2b
-      if (qt === QUEST_SLAY_HERO && heroSlot(s, t) < 0) return cancel(s, me);                        // 0x2a
-      if (qt === QUEST_SLAUGHTER && (t < 0 || t > 7 || !s.players[t]!.alive)) return cancel(s, me);  // 0x28
-      if (qt === QUEST_FIND_ITEM && (s.items[t]?.status ?? ITEM_ST_NONE) === ITEM_ST_NONE) return cancel(s, me);  // 0x29
+      if ((qt === QUEST_OCCUPY || qt === QUEST_RAZE) && !cityTile(s, w, t)) return cancel(s, me, 0x22, ev);
+      if ((qt === QUEST_RAZE || qt === QUEST_OCCUPY) && cityOwner(s, t) === me) return cancel(s, me, 0x2b, ev);
+      if (qt === QUEST_SLAY_HERO && heroSlot(s, t) < 0) return cancel(s, me, 0x2a, ev);
+      if (qt === QUEST_SLAUGHTER && (t < 0 || t > 7 || !s.players[t]!.alive)) return cancel(s, me, 0x28, ev);
+      if (qt === QUEST_FIND_ITEM && (s.items[t]?.status ?? ITEM_ST_NONE) === ITEM_ST_NONE) return cancel(s, me, 0x29, ev);
       break;
     case 0:
       if (!inStack) break;
@@ -267,7 +280,7 @@ export function questCheck(s: GameState, w: World, me: number, code: number, gol
       if (qt === QUEST_SLAY_HERO && last.targetSlain) done = true;
       break;
     case 1:
-      if ((qt === QUEST_RAZE || qt === QUEST_OCCUPY) && cityOwner(s, t) === me && cityTile(s, w, t)) return cancel(s, me);  // 0x25
+      if ((qt === QUEST_RAZE || qt === QUEST_OCCUPY) && cityOwner(s, t) === me && cityTile(s, w, t)) return cancel(s, me, 0x25, ev);
       if (!inStack) break;
       if (qt === QUEST_STEAL_GOLD) { q.have += gold; if (q.have >= q.need) done = true; }
       break;
@@ -275,9 +288,9 @@ export function questCheck(s: GameState, w: World, me: number, code: number, gol
       const h = s.armies[q.hero]!;
       if (qt === QUEST_RAZE && cityOwner(s, t) === 0x0f && !cityTile(s, w, t) && cityAtAny(s, h.x, h.y) === t) {
         if (inStack) done = true;
-        else { q.active = 0; return 0; }                    // DAT 289/290 to a human
+        else { alas(s, me, 289, ev); q.active = 0; return 0; }
       }
-      if (qt === QUEST_OCCUPY && !cityTile(s, w, t)) return cancel(s, me);                             // 0x27
+      if (qt === QUEST_OCCUPY && !cityTile(s, w, t)) return cancel(s, me, 0x27, ev);
       break;
     }
     case 3: {
@@ -293,15 +306,18 @@ export function questCheck(s: GameState, w: World, me: number, code: number, gol
     case 4:
       if (qt === QUEST_OCCUPY && cityOwner(s, t) === me && cityTile(s, w, t)) {
         if (inStack) done = true;
-        else { q.active = 0; return 0; }                    // DAT 283/284 to a human
+        else { alas(s, me, 283, ev); q.active = 0; return 0; }
       }
-      if (qt === QUEST_RAZE && cityOwner(s, t) === me && cityTile(s, w, t)) return cancel(s, me);      // 0x24
+      if (qt === QUEST_RAZE && cityOwner(s, t) === me && cityTile(s, w, t)) return cancel(s, me, 0x24, ev);
       break;
   }
   if (!done) return 0;
   q.active = 0;
   const r = rewardRoll(s, w, me);
-  rewardApply(s, w, me, r.kind, r.arg);
+  const ally = rewardApply(s, w, me, r.kind, r.arg);
+  const h = s.armies[q.hero]!;
+  if (s.players[me]!.human)
+    ev.push({ type: 'questCompleted', player: me, kind: r.kind, arg: r.arg, ally, hero: h.name, at: { x: h.x, y: h.y } });
   return 1;
 }
 
@@ -377,3 +393,144 @@ export function questGenerateAI(s: GameState, w: World, me: number, heroRec: num
     }
   }
 }
+
+/** T[1d11] of the human's quest types (data+0xBE90). */
+const HUMAN_TYPES = [QUEST_SLAY_HERO, QUEST_FIND_ITEM, QUEST_KILL_TYPE, QUEST_SLAUGHTER, QUEST_OCCUPY, QUEST_RAZE,
+  QUEST_STEAL_GOLD, QUEST_OCCUPY, QUEST_OCCUPY, QUEST_RAZE, QUEST_STEAL_GOLD];
+
+/** FUN_1003a0f4: where item i is (on the ground, in its ruin, with its carrier); null when gone,
+ *  and the caller keeps the last position. */
+export function questItemPos(s: GameState, i: number): { x: number; y: number } | null {
+  const it = s.items[i];
+  if (!it) return null;
+  if (it.status === ITEM_ST_GROUND) return { x: it.x, y: it.y };
+  const at = it.status === ITEM_ST_RUIN ? s.cities[it.carrier] : it.status === ITEM_ST_CARRIED ? s.armies[it.carrier] : undefined;
+  return at ? { x: at.x, y: at.y } : null;
+}
+
+/** FUN_1004b11c(0): side me's hero record heroRec takes a quest. Each try rolls a type from
+ *  HUMAN_TYPES; a type with nothing to aim at is rolled again. The history line comes first. */
+export function questGenerate(s: GameState, w: World, me: number, heroRec: number): void {
+  if (me < 0 || me > 7 || heroSlot(s, heroRec) < 0) return;
+  const q = questRecW(s, me);
+  addHistoryLine(s, me, 3, 0, 0, s.armies[heroRec]!.name);
+  const hero = s.armies[heroRec]!, hx = hero.x, hy = hero.y;
+  const near = (p: { x: number; y: number }) => Math.abs(hx - p.x) < 50 && Math.abs(hy - p.y) < 50;
+  const plain = (i: number) => !isSpecialItem(s.items[i]!.type, s.items[i]!.value);
+  for (let tries = 1; tries < 1000; tries++) {
+    const type = HUMAN_TYPES[dice(s, 1, 11, -1)]!;
+    q.active = 1; q.hero = heroRec; q.type = type;          // written on every try
+    switch (type) {
+      case QUEST_SLAY_HERO: {
+        const heroes: number[] = [];                        // the last record's last unit first
+        for (let r = s.armies.length - 1; r >= 0; r--) {
+          const a = s.armies[r]!;
+          for (let k = 3; k >= 0; k--) if (a.types[k] === HERO && a.owner !== me) heroes.push(r);
+        }
+        if (heroes.length === 0) continue;
+        q.target = heroes[dice(s, 1, heroes.length, 0) - 1]!;
+        return;
+      }
+      case QUEST_FIND_ITEM: {
+        let pos = { x: hx, y: hy }, n = 0;
+        for (let i = 0; i < s.items.length; i++) {
+          pos = questItemPos(s, i) ?? pos;
+          if (s.items[i]!.status === ITEM_ST_RUIN && plain(i) && near(pos)) n++;
+        }
+        if (n === 0) continue;
+        const k = dice(s, 1, n, 0);
+        let m = 0, i = 0;
+        for (; i < s.items.length; i++) {
+          pos = questItemPos(s, i) ?? pos;
+          // the count takes items in ruins; the pick takes any that is not gone (the original's)
+          if (s.items[i]!.status !== ITEM_ST_NONE && plain(i) && near(pos) && ++m === k) break;
+        }
+        q.target = Math.min(i, s.items.length - 1);
+        const at = questItemPos(s, q.target);                // its place is shown
+        if (at) {
+          fogRevealUnit(s, w, me, at.x, at.y, false);
+          const si = siteAt(s, at.x, at.y);
+          if (si >= 0) { const c = s.cities[si]!; c.site.known = (c.site.known ?? 0) | (1 << me); }
+        }
+        return;
+      }
+      case QUEST_KILL_TYPE: {
+        let t = 0x19, found = false;
+        for (let att = 0; att < 5 && !found; att++) {
+          t = heroAllyType(s, w);                            // FUN_10032d4c
+          found = s.armies.some(a => a.owner !== me && a.x >= 0 && a.y >= 0 && a.types.includes(t));
+        }
+        if (!found) continue;
+        q.target = t;
+        return;
+      }
+      case QUEST_SLAUGHTER: {
+        let att = 0, p = 0, found = false;
+        do {
+          p = dice(s, 1, 8, -1);
+          if (p !== me && s.players[p]!.alive) found = true;
+          att++;
+        } while (!found && att < 200);
+        if (!found || att >= 200) continue;
+        const n = dice(s, 1, 12, 10);
+        let live = 0;
+        for (const a of s.armies)
+          if (a.owner === p && a.x >= 0 && a.y >= 0) live += a.types.filter(t => t !== 0xff).length;
+        if (n > live) continue;
+        q.target = p; q.need = n; q.have = 0;
+        return;
+      }
+      case QUEST_OCCUPY: {
+        let best = 0, bestC = -1;
+        for (let c = s.cityCount - 1; c >= 0; c--) {
+          const o = cityOwner(s, c);
+          if (o === me || !cityTile(s, w, c)) continue;
+          let sc = dice(s, 1, 50, 0);
+          const ct = s.cities[c]!;
+          if (aiDist(hx, hy, ct.x, ct.y) < 60) sc += 50;
+          if (s.options.diplomacy && o !== 0x0f && (s.diplomacy[me * 8 + o]! & 3) === 2) sc += dice(s, 1, 50, 0);
+          if (sc > best) { best = sc; bestC = c; }
+        }
+        if (bestC === -1) continue;
+        q.target = bestC;
+        return;
+      }
+      case QUEST_RAZE: {
+        if (s.options.razing === 'never' || s.cityCount <= 0) continue;
+        let att = 0, c = 0, found = false;
+        do {
+          c = dice(s, 1, s.cityCount, -1);
+          const ct = s.cities[c]!;
+          if (cityOwner(s, c) !== me && cityTile(s, w, c) && (aiDist(hx, hy, ct.x, ct.y) <= 60 || att >= 100)) found = true;
+          att++;
+        } while (!found && att < 200);
+        if (!found || att >= 200) continue;
+        q.target = c;
+        return;
+      }
+      default:                                              // QUEST_STEAL_GOLD
+        q.target = 0; q.have = 0;
+        q.need = dice(s, 3, 300, 500);
+        return;
+    }
+  }
+}
+
+/** The first record of the stack that holds a hero (the selected hero, data+0x4A1BC), or -1. */
+export function questHeroOf(s: GameState, armies: readonly number[]): number {
+  return armies.find(i => heroSlot(s, i) >= 0) ?? -1;
+}
+/** View 4110's Quest button: quests on, none held, and a hero in the stack (FUN_1004bd0c). */
+export function questOffered(s: GameState, armies: readonly number[]): boolean {
+  return s.options.quests && !questActive(s, s.current) && questHeroOf(s, armies) >= 0;
+}
+
+handle('takeQuest', (s, c, w) => {
+  if (templeUnder(s, w, c.armies) < 0 || !questOffered(s, c.armies)) return;
+  questGenerate(s, w, s.current, questHeroOf(s, c.armies));
+});
+
+// FUN_10095330 (after Inspect Heroes) and FUN_10053330 (Take it): the check of code 3.
+handle('checkItemQuest', (s, _c, w, ev) => {
+  if (questActive(s, s.current)) questCheck(s, w, s.current, 3, 0, ev);
+});

@@ -26,6 +26,8 @@ import { NoticeWindow } from './notice';
 import { PillageWindow } from './pillagewin';
 import { VictoryWindow } from './victorywin';
 import { TempleWindow } from './templewin';
+import { QuestWindow } from './questwin';
+import { questActive, questOffered } from '../../engine/quests';
 import { StackWindow } from './stackwin';
 import { formatLine } from './dialogs';
 import { sageFinds, siteUnder, stackHasHero, templeUnder, type SageFind } from '../../engine/search';
@@ -269,6 +271,10 @@ export class GameFlow {
         case 'sideEliminated':
           await this.notice([formatElim(this.a.dat[e.line] ?? '', this.ctl.state.players[e.player]?.name ?? '')]);
           break;
+        case 'questFailed':
+        case 'questCompleted':
+          await this.questEvent(e);
+          break;
         case 'peaceOffer':
           await this.peaceOffer();
           break;
@@ -509,6 +515,27 @@ export class GameFlow {
     }
   }
 
+  /** A side's quest ends: the two "Alas!" lines, or View 4200 to the victory tune. */
+  private async questEvent(e: GameEvent): Promise<void> {
+    const c = this.ctl;
+    if (e.type === 'questFailed') {
+      await this.notice(e.lines.map(i => this.a.dat[i] ?? ''));
+    } else if (e.type === 'questCompleted') {
+      c.phase = 'dialog';
+      c.onChange();
+      selectMusic(MUSIC.victory);                     // FUN_10092484(3)
+      const w = new QuestWindow(this.a, c, e);
+      await this.modal(w, w.done);
+    }
+  }
+
+  /** The quest after an item was taken (PPC FUN_10095330 / FUN_10053330). */
+  private async itemQuest(): Promise<void> {
+    const c = this.ctl;
+    if (!questActive(c.state, c.state.current)) return;
+    for (const e of c.send({ type: 'checkItemQuest' })) await this.questEvent(e);
+  }
+
   /** Heroes > Inspect Heroes: the hero nearest the selected stack, or the view's middle, first. */
   private inspectHeroes(): Promise<void> {
     const c = this.ctl, lead = c.selection ? c.state.armies[c.selection.lead] : undefined;
@@ -518,7 +545,7 @@ export class GameFlow {
       c.send({ type: take ? 'takeItem' : 'dropItem', army, item });
       c.rebuildSelection();                                      // a flying or movement item changes the stack
     });
-    return this.modal(w, w.done);
+    return this.modal(w, w.done).then(() => this.itemQuest());
   }
 
   /** The sage's "Items" (View 4130) and the three lines it answers with (DAT 353-356, 360). */
@@ -581,8 +608,15 @@ export class GameFlow {
         c.phase = 'dialog';
         c.onChange();
         selectMusic(MUSIC.temple);
-        const tw = new TempleWindow(this.a, c.state.cities[si]?.name ?? '');
-        if (await this.modal(tw, tw.done) !== 'bless') return;
+        const tw = new TempleWindow(this.a, c.state.cities[si]?.name ?? '', questOffered(c.state, armies));
+        if (await this.modal(tw, tw.done) === 'quest') {
+          c.send({ type: 'takeQuest', armies });
+          if (questActive(c.state, c.state.current)) {
+            const qw = new QuestWindow(this.a, c);
+            await this.modal(qw, qw.done);
+          }
+          return;
+        }
       }
       for (const e of c.send({ type: 'search', armies }))
         if (e.type === 'blessed')
@@ -644,6 +678,7 @@ export class GameFlow {
         const win = new SearchWindow(this.a, lines, item);
         const answer = await this.modal(win, win.done);
         if (item && answer === 'done') c.send({ type: 'leaveItem', item: f.item });
+        else if (item) await this.itemQuest();
       }
     } finally {
       this.running--;
@@ -839,6 +874,7 @@ export class GameFlow {
       await this.modal(mw, mw.closed);
       if (humanMedal) selectMusic(MUSIC.turn);
     }
+    for (const e of events) await this.questEvent(e);   // FUN_1002fd74: before the Victory choice
     const d = c.state.decision;
     if (d && d.kind === 'victory') {
       c.phase = 'dialog';
@@ -865,6 +901,7 @@ export class GameFlow {
   private async afterVictory(events: GameEvent[]): Promise<void> {
     const c = this.ctl;
     for (const e of events) {
+      await this.questEvent(e);
       if (e.type === 'occupy') {
         // the capture notice's chord (ShowCityCaptureNotification's PlaySound(SND_CHORD),
         // main.c:17039); occupy is where the notice shows (CaptureCityFinish -> View 3800)

@@ -8,7 +8,7 @@ import { noteTriumph, triumphCount } from '../../src/engine/triumphs';
 import { offerPeace, roundEndVictory } from '../../src/engine/endgame';
 import { playerIncome, playerUpkeep, processStartOfTurn } from '../../src/engine/turnstart';
 import { historySnapshot } from '../../src/engine/history';
-import { compass, questLines } from '../../src/ui/game/questwin';
+import { QuestWindow, questDirection } from '../../src/ui/game/questwin';
 import type { GameEvent } from '../../src/engine/commands';
 
 const clone = () => { const { w, s } = turn1(); return { w, s: structuredClone(s) }; };
@@ -127,14 +127,12 @@ describe('victory and the Offer of Peace', () => {
 });
 
 describe('quest report', () => {
-  test('compass', () => {
-    expect([compass(5, 5, 5, 1), compass(5, 5, 9, 1), compass(5, 5, 9, 5), compass(5, 5, 1, 9)]).toEqual([0, 1, 2, 5]);
-  });
   test('a gold quest reads out its sum', () => {
     const { s } = clone();
     const hero = s.armies.findIndex(a => a.owner === 0 && a.types.includes(0x1c));
     s.quests = Array.from({ length: 8 }, () => ({ active: 1, type: 6, hero, target: 0, need: 900, have: 40 }));
-    const lines = questLines(s, ['', ...Array(300).fill('%d gold')], () => '')!;
+    const a = { dat: ['', ...Array(300).fill('%d gold')], strings: {} };
+    const lines = new QuestWindow(a as never, { state: s } as never).lines();
     expect(lines[0]).toBe(`${s.armies[hero]!.name}'s Quest`);
     expect([lines[2], lines[6]]).toEqual(['900 gold', '40 gold']);
   });

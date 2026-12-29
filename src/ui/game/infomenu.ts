@@ -27,7 +27,7 @@ export class InfoMenus {
   private make(ctl: GameController, cmd: number) {
     const a = ctl.a;
     if (cmd === 1506) return new DiplomacyWindow(ctl, 'report');
-    if (cmd === 1507) return new QuestWindow(ctl);
+    if (cmd === 1507) return new QuestWindow(ctl.a, ctl);
     if (cmd === 1805) return new TriumphsWindow(ctl);
     if (cmd >= 1800) {
       // FUN_10037fe4: nothing to show on turn one

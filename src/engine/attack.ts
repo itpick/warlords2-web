@@ -5,7 +5,7 @@ import type { World } from '../data/world';
 import { MAP_W } from '../data/scenario';
 import { HERO, S } from '../data/units';
 import type { GameEvent, Line, MedalAward } from './commands';
-import type { GameState, Point } from './state';
+import type { Decision, GameState, Point } from './state';
 import { MAX_ARMIES } from './state';
 import { EMPTY, NEUTRAL, cityAt, removeArmy } from './armies';
 import { handle } from './registry';
@@ -16,7 +16,7 @@ import { applyBattle, awardMedal, battleRounds, battleValues, gatherBattle, show
 import {
   PMODE_FLYING, TERRAIN_COST, armyHasFlightItem, moveStackTo, moversMinMP, pathBuildStack, roadAt, unitFlies, unitNaval,
 } from './move';
-import { questActive, questCheck, questNoteBattle } from './quests';
+import { QUEST_RAZE, QUEST_STEAL_GOLD, questActive, questCheck, questHeroAttacked, questHeroOf, questNoteBattle, questRec } from './quests';
 import { aiQuestAfterBattle } from './aiHeroes';
 
 /** The owner of the army standing on the tile, else the city's, else 15 (no one). */
@@ -257,8 +257,24 @@ function fight(
   // already stands on the tile): the mover's quest (FUN_1004e384(0)), then the computer's
   // FUN_10012a8c with the battle tile
   if (m.owner === s.current && questActive(s, m.owner)) questCheck(s, w, m.owner, 0, 0, ev);
+  if (human && s.decision?.kind === 'victory') questVictory(s, w, s.decision, movers);
   if (!human) aiQuestAfterBattle(s, w, m.owner, to.x, to.y, ev);
   return won;
+}
+
+/** FUN_100472f4's quest part: whether the quest hero attacked (FUN_1004e384's test after
+ *  Occupy, Pillage, Sack and Raze), and the default button when that hero is the stack's: Raze for
+ *  a raze quest's city, Sack or else Pillage for a gold quest. */
+function questVictory(s: GameState, w: World, d: Extract<Decision, { kind: 'victory' }>, movers: number[]): void {
+  if (!s.options.quests || !questActive(s, s.current)) return;
+  if (questHeroAttacked(s, s.current)) d.questIn = true;
+  const q = questRec(s, s.current);
+  if (q.hero !== questHeroOf(s, movers)) return;
+  if (q.type === QUEST_RAZE && q.target === d.city) d.def = 3;
+  else if (q.type === QUEST_STEAL_GOLD) {
+    if (sackValue(s, w, d.city) > 0) d.def = 2;
+    else if (pillageValue(s, w, d.city) > 0) d.def = 1;
+  }
 }
 
 /** The computer's path attack (main.c PathAttack from AIMoveStack, PPC FUN_100180d0 /
