@@ -50,6 +50,7 @@ export function loadAssetsFs(dir = 'assets'): Assets {
     strings: readJson<Record<string, string[]>>(`${dir}/data/strings.json`),
     dat: readJson<string[]>(`${dir}/data/dat1000.json`),
     views: readJson<Record<string, ViewRec[]>>(`${dir}/data/views.json`),
+    characters: readJson<Record<string, string[]>>(`${dir}/data/characters.json`),
     txst: readJson<Record<string, TxSt>>(`${dir}/data/txst.json`),
     scenarios: readJson<ScenarioInfo[]>(`${dir}/data/scenarios.json`),
     menus: readJson<MenuDef[]>(`${dir}/data/menus.json`),

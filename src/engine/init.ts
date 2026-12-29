@@ -98,7 +98,7 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
     const alive = sd.used && lv !== 'off' && sd.capY > 0 && sd.capY < MAP_H;     // gs+0x138
     const cap = { x: sd.capX, y: sd.capY };                                     // pstat[3], pstat[5]
     const pl: Player = {
-      name: sd.name, alive,
+      name: setup.sides[p]?.name ?? sd.name, alive,
       human: alive && lv === 'human',                                           // gs+0xD0 == 0
       level: alive ? levelWord(lv) : 0,                                         // gs+0xC0
       gold: alive ? sd.gold : 0,                                                // gs+0x186 (SCN+0x185 LE)

@@ -1,15 +1,16 @@
 // Game Setup "More Choices" (View 3020), transliterated from the C remake's RunMoreGameSetup
 // ($DEC/src/main.c:9936-10418): eight side boxes (portrait and a roller cycling Human, Knight,
-// Lord, Warlord, Off) and the Options column. The original's 'Character' computer players and
-// e-mail games are not built here, so those controls stay dimmed.
+// Lord, Warlord, Off), each computer side's 'Character' box (View 3022, sidesetup.ts) and the
+// Options column with "Select Random Characters". E-mail games are not built here, so those
+// controls stay dimmed.
 import type { Port } from '../gfx/port';
 import { rect, type Rect } from '../gfx/bitmap';
 import {
   drawT3DButton, drawT3DButtonDisabled, drawT3DCluster, drawT3DClusterColor, drawT3DCheckBox,
-  drawT3DPopup, drawSunkenText, drawEmbossedString, drawDefaultRing, CREAM,
+  drawT3DButton2, drawT3DPopup, drawSunkenText, drawEmbossedString, drawDefaultRing, CREAM,
 } from '../gfx/controls';
 import type { Assets } from '../data/assets';
-import { canBegin, setupRating, type Level, type SetupState } from '../engine/setup';
+import { canBegin, isComputer, setupRating, type Level, type SetupState } from '../engine/setup';
 import { drawT3DIconButton } from './game/controlwin';
 
 export const MORE_W = 507, MORE_H = 348;
@@ -42,6 +43,8 @@ export const MORE_EDIT = rect(356, 56, 488, 77);
 export const MORE_GREAT = rect(354, 87, 492, 103);
 export const MORE_FEWER = rect(356, 272, 488, 293);
 export const MORE_GO = rect(352, 310, 492, 339);
+export const MORE_RANDOM = rect(356, 218, 488, 255);
+export const characterRect = (i: number): Rect => rect(BOXES[i]![1] + 64, BOXES[i]![0] + 48, BOXES[i]![1] + 154, BOXES[i]![0] + 64);
 export const rollerRect = (i: number): Rect => rect(BOXES[i]![1] + 65, BOXES[i]![0] + 20, BOXES[i]![1] + 149, BOXES[i]![0] + 43);
 
 function drawRoller(p: Port, left: number, top: number, text: string) {
@@ -73,11 +76,15 @@ export function drawMore(p: Port, a: Assets, st: SetupState, popupText: string):
     const side = st.sides[i];
     const used = !!side?.used, level: Level = used ? side.level : 'off';
     drawT3DClusterColor(p, rect(h, v, h + 161, v + 75), used ? side.name : 'Not used', used ? SIDE_RGB[i]! : [0x6f6f, 0x6f6f, 0x6f6f]);
-    // PPC FUN_10057e5c: cicn 3020 + level for a computer side, 3024/3025 for a human
-    const icon = level === 'human' ? 3024 + (i & 1) : level === 'lord' ? 3021 : level === 'warlord' ? 3022 : level === 'knight' ? 3020 : 0;
+    // PPC FUN_10057e5c: cicn 3020 + level for a computer side (+7 with a character), 3024/3025 for a human
+    const computer = { knight: 3020, lord: 3021, warlord: 3022, human: 0, off: 0 }[level];
+    const icon = level === 'human' ? 3024 + (i & 1) : computer && computer + (side?.character ? 7 : 0);
     if (icon) drawT3DIconButton(p, rect(h + 14, v + 21, h + 55, v + 62), icon, true);
     drawRoller(p, h + 65, v + 20, ROLLER_TEXT[level]);
-    drawDimCheck(p, h + 64, v + 48, str('3020', 9, 'Character'));
+    if (!isComputer(level)) { drawDimCheck(p, h + 64, v + 48, str('3020', 9, 'Character')); return; }
+    drawT3DCheckBox(p, h + 64, v + 48, !!side?.character);
+    p.textFont('Chicago'); p.textSize(12); p.textFace(0);
+    drawEmbossedString(p, str('3020', 9, 'Character'), h + 81, v + 59, CREAM);
   });
 
   drawT3DCluster(p, rect(340, 7, 502, 115), str('3020', 4, 'Options'));
@@ -88,7 +95,9 @@ export function drawMore(p: Port, a: Assets, st: SetupState, popupText: string):
   drawSunkenText(p, rect(340, 128, 502, 147), `Difficulty Rating ${setupRating(st)}%`, 'Illuria', 17, 1);
   drawDimCheck(p, 371, 164, str('3020', 10, 'E-mail game'));
   drawT3DButtonDisabled(p, rect(356, 181, 488, 201), str('3010', 15, 'Set Addresses'));
-  drawT3DButtonDisabled(p, rect(356, 218, 488, 255), str('3010', 10, 'Select Random\rCharacters'));
+  const random = str('3010', 10, 'Select Random\rCharacters');
+  if (st.sides.some(s => isComputer(s.level))) drawT3DButton2(p, MORE_RANDOM, random);
+  else drawT3DButtonDisabled(p, MORE_RANDOM, random);
   drawT3DButton(p, MORE_FEWER, str('3010', 22, 'Fewer Choices'));
   drawDefaultRing(p, MORE_GO);
   const go = rect(MORE_GO.left + 4, MORE_GO.top + 4, MORE_GO.right - 4, MORE_GO.bottom - 4);

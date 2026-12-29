@@ -78,7 +78,8 @@ export type PresetName = 'beginner' | 'intermediate' | 'advanced' | 'custom';
  *  and the sOpt* globals). */
 export interface SetupState {
   scenario: number;
-  sides: { name: string; used: boolean; level: Level }[];
+  /** character: a computer side's card 1..8 (View 3022), 0 or absent the standard one. */
+  sides: { name: string; used: boolean; level: Level; character?: number }[];
   selectedSide: number;
   computerLevel: ComputerLevel;
   preset: PresetName;
@@ -102,11 +103,20 @@ export function newSetup(scn: SetupScenario, scenario: number): SetupState {
   return st;
 }
 
+/** A change of level drops the side's character (PPC FUN_10059b7c: gs+0xE0 = 0). */
+function setLevel(s: SetupState['sides'][number], level: Level): void {
+  if (s.level !== level) delete s.character;
+  s.level = level;
+}
+
+/** A side that can have a character: the computer's (View 3020 'chaN' is dimmed for the others). */
+export const isComputer = (l: Level): boolean => l !== 'human' && l !== 'off';
+
 /** main.c:8183 the per-side levels from the setup: unused off, the chosen side human, others the
  *  computer level (every one a Warlord with "I am the Greatest"); the preset follows the options. */
 export function syncSetupLevels(st: SetupState): void {
   st.sides.forEach((s, i) => {
-    s.level = !s.used ? 'off' : i === st.selectedSide ? 'human' : st.greatest ? 'warlord' : st.computerLevel;
+    setLevel(s, !s.used ? 'off' : i === st.selectedSide ? 'human' : st.greatest ? 'warlord' : st.computerLevel);
   });
   st.preset = matchPreset(st.options);
 }
@@ -129,7 +139,10 @@ export type SetupCommand =
   | { type: 'setupMore' }
   | { type: 'setupRoller'; side: number }
   | { type: 'setupGreatestAll' }
-  | { type: 'setupFewer' };
+  | { type: 'setupFewer' }
+  // View 3022 "Side Setup" OK, the unchecked 'chaN', and 'sele' "Select Random Characters"
+  | { type: 'setupCharacter'; side: number; character: number; name?: string }
+  | { type: 'setupRandomCharacters'; characters: number[] };
 
 /** 'Roll' 3020: the order a More Choices roller steps through (PPC FUN_10059b7c). */
 export const ROLLER: Level[] = ['human', 'knight', 'lord', 'warlord', 'off'];
@@ -174,13 +187,24 @@ export function applySetup(st: SetupState, c: SetupCommand): SetupState {
       break;
     case 'setupRoller': {
       const s = n.sides[c.side];
-      if (s?.used) s.level = ROLLER[(ROLLER.indexOf(s.level) + 1) % ROLLER.length]!;
+      if (s?.used) setLevel(s, ROLLER[(ROLLER.indexOf(s.level) + 1) % ROLLER.length]!);
       break;
     }
     case 'setupGreatestAll':
       // FUN_1005aac8 on View 3020: every playing slot, the human's too, becomes a Warlord.
       n.greatest = !n.greatest;
-      if (n.greatest) { n.computerLevel = 'warlord'; for (const s of n.sides) if (s.used) s.level = 'warlord'; }
+      if (n.greatest) { n.computerLevel = 'warlord'; for (const s of n.sides) if (s.used) setLevel(s, 'warlord'); }
+      break;
+    case 'setupCharacter': {
+      const s = n.sides[c.side];
+      if (!s || !isComputer(s.level)) break;
+      s.character = c.character;
+      if (c.name !== undefined) s.name = c.name;
+      break;
+    }
+    case 'setupRandomCharacters':
+      // FUN_1005b938: a card 1..8 for every computer side
+      n.sides.forEach((s, i) => { if (isComputer(s.level)) s.character = c.characters[i] ?? 0; });
       break;
     case 'setupFewer': {
       // FUN_10057e5c: 'side' = the first human side, 'comp' = the first computer side's level

@@ -12,6 +12,8 @@ export type MenuDef = { id: number; title: string; enabled: boolean; items: Menu
 export interface Assets {
   menus: MenuDef[];
   pal: RGB[]; strings: Record<string, string[]>; dat: string[]; views: Record<string, ViewRec[]>;
+  /** DESC 1000-3008: each computer character's name and description lines. */
+  characters: Record<string, string[]>;
   txst: Record<string, TxSt>; scenarios: ScenarioInfo[];
   pict(id: number): Bitmap; cicn(id: number): Bitmap; font(family: string, size: number): FontData;
   /** Small colour icon 'ics8' id with its 'ics#' mask as alpha (tools/mac/icondec.py). */
@@ -155,8 +157,9 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
   }
   const cty = await json<Record<string, Record<string, string>>>(`${base}/data/cty.json`);
   const spc = await json<Record<string, Record<string, string>>>(`${base}/data/spc.json`);
+  const characters = await json<Record<string, string[]>>(`${base}/data/characters.json`);
   const need = <T>(m: Map<any, T>, k: any, what: string) => { const v = m.get(k); if (!v) throw new Error(`missing ${what} ${k}`); return v; };
-  return { pal, strings, dat, views, txst, scenarios, menus,
+  return { characters, pal, strings, dat, views, txst, scenarios, menus,
     useSets: art.use, pict: id => art.pict(id) ?? need(picts, id, 'PICT'), cicn: id => art.cicn(id) ?? need(cicns, id, 'cicn'), icon: id => need(icons, id, 'icon'),
     font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'), smooth: groupSmooth(smooth), blend: blendLookup(blend),
     ...gameDataAccessors(bins, manifest.scenarioDirs ?? {}, cursors,

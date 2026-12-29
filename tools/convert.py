@@ -209,6 +209,9 @@ def main(argv=None):
     dump_json([[c >> 8 for c in e] for e in entries], 'data', 'pltt1000.json')
     dump_json({str(rid): pstrs(d) for (t, rid), (_n, d) in sorted(app.items()) if t == 'STR#'},
               'data', 'strings.json')
+    # DESC 1000-3008: the computer characters (View 3022), name then description lines
+    dump_json({str(rid): mac(d).rstrip('\r\n').split('\r\n') for (t, rid), (_n, d) in sorted(app.items()) if t == 'DESC'},
+              'data', 'characters.json')
     dat = app[('DAT ', 1000)][1]
     dump_json([mac(s) for s in dat.split(b'\0')], 'data', 'dat1000.json')
     dump_json({str(rid): viewdump.dump(d) for (t, rid), (_n, d) in sorted(app.items()) if t == 'View'},
