@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>Warlords II</title>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Warlords II</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;}
   #wrap{position:fixed;inset:0;overflow:hidden;display:flex;}
@@ -19,6 +19,14 @@
     padding:2px 6px;opacity:.55;cursor:pointer;text-align:left;}
   #wide button[aria-pressed="true"]{opacity:1;color:#eee;border-color:#888;}
   #wide button:hover{opacity:1;}
+  /* A quarter turn (main.ts, touch devices): centred by hand, the unrotated box overflows. */
+  #screen.rotated{position:absolute;left:50%;top:50%;margin:0;transform:translate(-50%,-50%) rotate(90deg);}
+  #touch{position:fixed;right:6px;top:6px;z-index:2;display:flex;gap:4px;}
+  #touch button{font:13px sans-serif;color:#eee;background:#222;border:1px solid #666;border-radius:4px;
+    padding:6px 10px;opacity:.75;}
+  #touch button[aria-pressed="true"]{opacity:1;border-color:#fff;}
+  #pointer{position:fixed;left:0;top:0;z-index:3;width:24px;height:24px;image-rendering:pixelated;pointer-events:none;}
+  body.touch:not(.more) #wide, body.touch:not(.more) #speed, body.touch:not(.more) #fullscreen{display:none;}
 </style></head>
 <body><div id="wrap"><canvas id="screen" width="1024" height="768"></canvas></div>
 <button id="fullscreen" title="Full screen (F)">Full screen</button>

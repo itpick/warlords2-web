@@ -12,6 +12,11 @@
 //   dispatched as an ordinary mouse down/up pair, so menus, windows and the map all behave.
 // - Two fingers: the pinch zoom (wide mode's ask 7). The distance ratio between moves steps
 //   the zoom out / in around the pinch centre; the one-finger pan suspends for the sequence.
+// - Long press: a still finger held past 400 ms asks for the details of what is there
+//   (host.inspect), the touch stand-in for the desktop's click / Shift-click on a site.
+// - Trackpad mode (host.trackpad()): the finger moves a pointer it does not sit under. A drag
+//   moves it (relative, 1.3x), a tap clicks at it, tap-then-drag holds the button (menus, path
+//   drags), a long press inspects at it, and two fingers pan as well as pinch.
 //
 // The host is the narrow face of the App the adapter needs, so the unit tests run it without
 // the DOM and without a full App.
@@ -22,6 +27,10 @@ import { tapPad } from './tappad';
 /** A tap is up within 400 ms of the down and within 10 px of it (the plan's ask 2 numbers). */
 export const TAP_MS = 400;
 export const TAP_SLOP = 10;
+/** The trackpad pointer travels this much further than the finger. */
+export const POINTER_SPEED = 1.3;
+/** A press this soon after a trackpad tap drags with the button held. */
+export const DRAG_GAP_MS = 300;
 
 /** What the adapter drives: pan through a GameController-shaped view host, tap through the
  *  App's mouse entry points. */
@@ -35,6 +44,14 @@ export type TouchHost = {
   mouseUp(e: MouseEv): void;
   /** The port needs a draw after a pan or a tap. */
   invalidate(): void;
+  /** Trackpad mode is on. Absent: direct touch. */
+  trackpad?(): boolean;
+  /** The pointer moved (trackpad mode). */
+  mouseMove?(e: MouseEv): void;
+  /** A long press: the details of what is at the point. */
+  inspect?(e: MouseEv): void;
+  /** The game desktop's size, the trackpad pointer's limits. */
+  bounds?(): { width: number; height: number };
   /** The pinch (wide mode): zoom one step in (`dir` 1) or out (-1) around the view-local
    *  `focus`, returning the new zoom level (the adapter compares against its last step). */
   zoomStep(dir: 1 | -1, focus: Point): number;
@@ -53,6 +70,26 @@ export class TouchAdapter {
 
   constructor(private readonly host: TouchHost) {}
 
+  /** The trackpad mode's pointer in game px (null until the first trackpad touch). */
+  pointer: Point | null = null;
+  /** The gesture in trackpad mode: the finger's last point, whether it has left the slop, and
+   *  whether the button is wanted (a press right after a tap) or already down. */
+  private pad = { x: 0, y: 0, moved: false, drag: false, held: false };
+  private lastTap = -Infinity;
+  /** The pan base of a two-finger trackpad drag: the fingers' centre and the view then. */
+  private twoPan: { cx: number; cy: number; view: Point } | null = null;
+
+  private mouse(x: number, y: number, when: number, cancelled = false): MouseEv {
+    return { x, y, mods: NO_MODS, when, ...(cancelled ? { cancelled: true } : {}) };
+  }
+
+  /** Lets go of a held trackpad button (a second finger or the system took over). */
+  private release(when: number): void {
+    if (!this.pad.held) return;
+    this.pad.held = false;
+    this.host.mouseUp(this.mouse(this.pointer!.x, this.pointer!.y, when, true));
+  }
+
   /** True while a one-finger drag pans (main.ts may use it to skip hover work). */
   get panning(): boolean { return this.g !== null && !this.multi; }
 
@@ -60,11 +97,21 @@ export class TouchAdapter {
   down(e: MouseEv, id: number): void {
     if (this.g) {
       this.multi = true;
+      this.release(e.when);
       // the pinch's two pointers: the tracked finger plus this one
       if (this.pinch === null) this.pinch = { a: this.g.id, b: id, ax: this.g.x, ay: this.g.y, bx: e.x, by: e.y, last: Math.hypot(e.x - this.g.x, e.y - this.g.y) };
+      const p = this.pinch;
+      this.twoPan = { cx: (p.ax + p.bx) / 2, cy: (p.ay + p.by) / 2, view: { ...this.host.viewOf() } };
       return;
     }
     this.g = { id, x: e.x, y: e.y, when: e.when, startView: { ...this.host.viewOf() } };
+    if (this.host.trackpad?.()) {
+      if (!this.pointer) {
+        const b = this.host.bounds!();
+        this.pointer = { x: Math.trunc(b.width / 2), y: Math.trunc(b.height / 2) };
+      }
+      this.pad = { x: e.x, y: e.y, moved: false, drag: e.when - this.lastTap <= DRAG_GAP_MS, held: false };
+    }
   }
 
   /** A touch pointermove of one finger. The pinch tracks both pointers' moves; a one-finger
@@ -74,10 +121,24 @@ export class TouchAdapter {
     const d = this.g;
     if (!d || this.multi || id !== d.id) return;
     const dx = e.x - d.x, dy = e.y - d.y;
-    if (Math.abs(dx) <= TAP_SLOP && Math.abs(dy) <= TAP_SLOP) return;
+    const still = Math.abs(dx) <= TAP_SLOP && Math.abs(dy) <= TAP_SLOP;
+    if (this.host.trackpad?.()) { this.padMove(e, still); return; }
+    if (still) return;
     // mapinput's pan rule: the view follows from the press point (TILE-sized steps fall out
     // of the pointer stream's granularity; setView clamps to the map)
     this.host.setView(d.startView.x - dx, d.startView.y - dy);
+    this.host.invalidate();
+  }
+
+  private padMove(e: MouseEv, still: boolean): void {
+    const t = this.pad, p = this.pointer!;
+    if (!t.moved && still) return;
+    t.moved = true;
+    if (t.drag && !t.held) { t.held = true; this.host.mouseDown(this.mouse(p.x, p.y, e.when)); }
+    const b = this.host.bounds!(), clamp = (v: number, max: number) => Math.max(0, Math.min(max - 1, Math.round(v)));
+    this.pointer = { x: clamp(p.x + (e.x - t.x) * POINTER_SPEED, b.width), y: clamp(p.y + (e.y - t.y) * POINTER_SPEED, b.height) };
+    t.x = e.x; t.y = e.y;
+    this.host.mouseMove?.(this.mouse(this.pointer.x, this.pointer.y, e.when));
     this.host.invalidate();
   }
 
@@ -90,6 +151,11 @@ export class TouchAdapter {
     if (id === p.a) { p.ax = x; p.ay = y; } else if (id === p.b) { p.bx = x; p.by = y; } else return;
     const dist = Math.hypot(p.bx - p.ax, p.by - p.ay);
     if (dist <= 0) return;
+    const two = this.twoPan;
+    if (two && this.host.trackpad?.()) {
+      this.host.setView(two.view.x - Math.round((p.ax + p.bx) / 2 - two.cx), two.view.y - Math.round((p.ay + p.by) / 2 - two.cy));
+      this.host.invalidate();
+    }
     const ratio = dist / p.last;
     if (ratio >= 4 / 3) this.host.zoomStep(1, { x: Math.trunc((p.ax + p.bx) / 2), y: Math.trunc((p.ay + p.by) / 2) });
     else if (ratio <= 3 / 4) this.host.zoomStep(-1, { x: Math.trunc((p.ax + p.bx) / 2), y: Math.trunc((p.ay + p.by) / 2) });
@@ -109,10 +175,15 @@ export class TouchAdapter {
     }
     const d = this.g;
     this.g = null;
+    if (this.host.trackpad?.() && d && id === d.id) { this.padUp(e, d, cancelled); return; }
     if (!d || cancelled || id !== d.id) return;
     const dt = e.when - d.when;
     const dx = e.x - d.x, dy = e.y - d.y;
-    if (dt > TAP_MS || Math.abs(dx) > TAP_SLOP || Math.abs(dy) > TAP_SLOP) return;   // a pan: the view already moved
+    if (Math.abs(dx) > TAP_SLOP || Math.abs(dy) > TAP_SLOP) return;   // a pan: the view already moved
+    if (dt > TAP_MS) {
+      if (this.host.inspect) { this.host.inspect(this.mouse(e.x, e.y, e.when)); this.host.invalidate(); }
+      return;
+    }
     // a tap: the pad-widened point, dispatched as the mouse sees a click (ask 3's wrapper)
     const t = tapPad(e.x, e.y);
     this.host.mouseDown({ ...t, mods: NO_MODS, when: d.when });
@@ -120,8 +191,25 @@ export class TouchAdapter {
     this.host.invalidate();
   }
 
+  private padUp(e: MouseEv, d: Gesture, cancelled: boolean): void {
+    const t = this.pad, p = this.pointer!;
+    if (t.held) {
+      t.held = false;
+      this.host.mouseUp(this.mouse(p.x, p.y, e.when, cancelled));
+    } else if (!cancelled && !t.moved) {
+      if (e.when - d.when > TAP_MS) this.host.inspect?.(this.mouse(p.x, p.y, e.when));
+      else {
+        this.host.mouseDown(this.mouse(p.x, p.y, d.when));
+        this.host.mouseUp(this.mouse(p.x, p.y, e.when));
+        this.lastTap = e.when;
+      }
+    }
+    this.host.invalidate();
+  }
+
   /** The system took the pointer (a browser scroll, a system gesture): no pan, no tap, no pinch. */
   cancel(id: number): void {
+    this.release(0);
     if (this.pinch && (id === this.pinch.a || id === this.pinch.b)) { this.pinch = null; this.multi = false; }
     if (this.g === null || this.g.id === id) { this.g = null; this.multi = false; }
   }

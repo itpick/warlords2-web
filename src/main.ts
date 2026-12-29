@@ -10,11 +10,12 @@ import { musicStatus, setMusicEnabled } from './audio/music';
 import { voiceBusy, setVoiceBase, VOICE } from './audio/voice';
 import { displayLut } from './gfx/clut';
 import { present } from './gfx/present';
-import { App, fitScale, toGame, SCREEN_W, SCREEN_H } from './ui/app';
+import { App, fitScale, toGame, touchDesktop, SCREEN_W, SCREEN_H } from './ui/app';
 import { IdbSaveStore } from './idbstore';
 import { setSpeed, speed, type Speed } from './ui/speed';
 import { setWide, setZoomLevel, wideOn, zoomLevelSaved, type ZoomLevel } from './ui/game/wide';
 import type { Mods, MouseEv } from './ui/events';
+import { rotatedOn, setRotated, setTrackpad, touchDevice, trackpadOn } from './ui/mobile';
 
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -30,13 +31,39 @@ const wide = pinnedScale > 0 ? false : wideOn();
 /** The app once boot() made it (rescale and the letterbox buttons act through it; null before). */
 let appRef: App | null = null;
 let scale = 1;
+/** The touch view turned a quarter clockwise (for a phone held upright). */
+let rotated = rotatedOn();
+/** The trackpad mode's pointer picture (the canvas has no CSS cursor under a finger). */
+const fingerPointer = document.createElement('img');
+fingerPointer.id = 'pointer';
+fingerPointer.hidden = true;
+let hot = { x: 0, y: 0 };
+
+/** The window as the game sees it: sides swapped when rotated. */
+function viewSize(): { w: number; h: number } {
+  return rotated ? { w: window.innerHeight, h: window.innerWidth } : { w: window.innerWidth, h: window.innerHeight };
+}
+
+/** Puts the trackpad pointer picture where the game's pointer is. */
+function placePointer(): void {
+  const p = appRef?.trackpad ? appRef.touch.pointer : null;
+  fingerPointer.hidden = !p;
+  if (!p) return;
+  const r = canvas.getBoundingClientRect();
+  const x = rotated ? r.right - p.y * scale : r.left + p.x * scale;
+  const y = rotated ? r.top + p.x * scale : r.top + p.y * scale;
+  fingerPointer.style.transformOrigin = `${hot.x}px ${hot.y}px`;
+  fingerPointer.style.transform = `translate(${x - hot.x}px, ${y - hot.y}px)${rotated ? ' rotate(90deg)' : ''}`;
+}
 const wrap = document.getElementById('wrap') as HTMLElement | null;
 
 /** The game desktop's size: the viewport in wide mode, 1024x768 classic (the CSS px the
  *  canvas covers at scale 1; ?wide= / wl.wide decide, a pinned scale forces classic). */
 function desktopSize(): { w: number; h: number } {
   if (!wide) return { w: SCREEN_W, h: SCREEN_H };
-  return { w: Math.max(SCREEN_W, window.innerWidth), h: Math.max(SCREEN_H, window.innerHeight) };
+  const v = viewSize();
+  if (touchDevice()) return touchDesktop(v.w, v.h);
+  return { w: Math.max(SCREEN_W, v.w), h: Math.max(SCREEN_H, v.h) };
 }
 
 /** Dev speed toggle and Full screen sit in the letterbox, never on the game canvas. */
@@ -75,7 +102,9 @@ function layoutChrome() {
 }
 function rescale() {
   const { w: dw, h: dh } = desktopSize();
-  scale = pinnedScale > 0 ? Math.trunc(pinnedScale) : fitScale(window.innerWidth, window.innerHeight, dw, dh);
+  const v = viewSize();
+  scale = pinnedScale > 0 ? Math.trunc(pinnedScale) : fitScale(v.w, v.h, dw, dh);
+  canvas.classList.toggle('rotated', rotated);
   canvas.width = dw; canvas.height = dh;
   canvas.style.width = `${dw * scale}px`;
   canvas.style.height = `${dh * scale}px`;
@@ -84,6 +113,7 @@ function rescale() {
   if (fsButton) fsButton.hidden = !!document.fullscreenElement;
   appRef?.setViewport(dw, dh);
   layoutChrome();
+  placePointer();
 }
 function toggleFullScreen() {
   if (document.fullscreenElement) void document.exitFullscreen();
@@ -99,6 +129,39 @@ let widePaint: () => void = () => {};
 
 mountSpeedToggle();
 mountWideToggle();
+if (touchDevice()) mountTouchToggle();
+
+/** Touch devices: trackpad or direct touch, and the quarter turn. Top right. */
+function mountTouchToggle(): void {
+  const box = document.createElement('div');
+  box.id = 'touch';
+  const pad = document.createElement('button'), turn = document.createElement('button');
+  pad.type = turn.type = 'button';
+  turn.textContent = 'Rotate';
+  const paint = () => {
+    pad.textContent = trackpadOn() ? 'Trackpad' : 'Direct touch';
+    turn.setAttribute('aria-pressed', rotated ? 'true' : 'false');
+  };
+  pad.addEventListener('click', () => {
+    setTrackpad(!trackpadOn());
+    if (appRef) appRef.trackpad = trackpadOn();
+    paint(); placePointer();
+  });
+  turn.addEventListener('click', () => { rotated = !rotated; setRotated(rotated); paint(); rescale(); appRef?.onInvalidate(); });
+  paint();
+  // the zoom and speed boxes would cover the map on a phone: behind a button
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.textContent = '⋯';
+  more.title = more.ariaLabel = 'Zoom and speed controls';
+  more.addEventListener('click', () => {
+    more.setAttribute('aria-pressed', String(document.body.classList.toggle('more')));
+    layoutChrome();
+  });
+  document.body.classList.add('touch');
+  box.append(pad, turn, more);
+  document.body.append(box, fingerPointer);
+}
 
 /** The zoom control (the plan's ask 6) next to the speed toggle: +, − and reset, persisted in
  *  wl.zoom (src/ui/game/wide.ts); the +/− keys and ctrl+wheel do the same on the game. */
@@ -179,12 +242,14 @@ async function boot() {
     ...(seedParam !== null && /^\d+$/.test(seedParam) ? { seed: Number(seedParam) & 0x7fffffff } : {}),
   });
   appRef = app;
+  app.trackpad = trackpadOn();
+  app.docked = touchDevice();
   app.zoom = zoomLevelSaved();   // the persisted zoom (wl.zoom) before any game starts
   const size = desktopSize();
   app.setViewport(size.w, size.h);
   widePaint();
   const lut = displayLut();
-  const frame = () => { app.render(); present(app.port, ctx, lut); };
+  const frame = () => { app.render(); present(app.port, ctx, lut); placePointer(); };
   let pending = false;
   app.onInvalidate = () => {
     if (pending) return;
@@ -211,7 +276,13 @@ async function boot() {
     return css;
   };
   app.onError = showError;
-  app.onCursor = id => { canvas.style.cursor = cssFor(id); };
+  app.onCursor = id => {
+    const css = cssFor(id);
+    canvas.style.cursor = css;
+    const m = /^url\((.*)\) (\d+) (\d+), auto$/.exec(css);
+    if (m) { fingerPointer.src = m[1]!; hot = { x: Number(m[2]), y: Number(m[3]) }; placePointer(); }
+  };
+  app.onCursor(-1);
 
   // The selected stack's halo (PICT 1002, 4 frames; main.c sHaloFrame) advances every 6 ticks
   // while a stack is selected, in every speed mode (M2 preflight P18).
@@ -238,7 +309,7 @@ async function boot() {
   window.addEventListener('pointerdown', audioInit, true);
   window.addEventListener('keydown', audioInit, true);
   const mods = (e: MouseEvent | KeyboardEvent): Mods => ({ shift: e.shiftKey, option: e.altKey, command: e.metaKey || e.ctrlKey });
-  const at = (e: PointerEvent): MouseEv => ({ ...toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale), mods: mods(e), when: e.timeStamp });
+  const at = (e: PointerEvent): MouseEv => ({ ...toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale, rotated), mods: mods(e), when: e.timeStamp });
   canvas.addEventListener('pointerdown', e => {
     if (e.button !== 0 || e.pointerType === 'touch') return;   // touch goes to the adapter below
     e.preventDefault();
@@ -282,7 +353,7 @@ async function boot() {
   canvas.addEventListener('wheel', e => {
     if (!e.ctrlKey) return;
     e.preventDefault();
-    const g = toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale);
+    const g = toGame(e.clientX, e.clientY, canvas.getBoundingClientRect(), scale, rotated);
     const L = app.game?.ctl.layout;
     if (!L) return;
     const f = { x: g.x - L.mapContent.left, y: g.y - L.mapContent.top };

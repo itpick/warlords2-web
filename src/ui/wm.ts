@@ -109,6 +109,13 @@ export class WindowManager {
     this.pointer = e;
     if (this.capture) { this.last = e; this.capture.mouseMove?.(e, true); this.onInvalidate(); return; }
     const modal = this.topModal(), w = this.hit(e.x, e.y);
+    this.hover(w, modal, e);
+  }
+  /** Set by the app: the pointer rests somewhere other than a document window (a floating
+   *  panel, a dialog, the desktop), where the map's cursor must not stay. */
+  onPlainPointer: () => void = () => {};
+  private hover(w: Win | null, modal: Win | null, e: MouseEv): void {
+    if (!w || w.layer !== 'document' || modal) this.onPlainPointer();
     if (w && (!modal || w === modal)) w.mouseMove?.(e, false);
   }
   mouseUp(e: MouseEv): void {
@@ -140,8 +147,7 @@ export class WindowManager {
   idle(): void {
     const p = this.pointer;
     if (!p || this.capture) return;
-    const modal = this.topModal(), w = this.hit(p.x, p.y);
-    if (w && (!modal || w === modal)) w.mouseMove?.(p, false);
+    this.hover(this.hit(p.x, p.y), this.topModal(), p);
   }
   key(e: KeyEv): boolean {
     const w = this.active();

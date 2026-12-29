@@ -11,6 +11,7 @@ import { rect } from '../gfx/bitmap';
 import type { Assets, MenuDef, MenuItemDef } from '../data/assets';
 import { newSetup, type SetupState } from '../engine/setup';
 import { apply, type Command, type GameEvent } from '../engine/commands';
+import { MapInput } from './game/mapinput';
 import { loadWorld } from '../data/world';
 import { newGame } from '../engine/init';
 import { GameController, openGameWindows } from './game/controller';
@@ -95,8 +96,17 @@ export function fitScale(viewW: number, viewH: number, screenW = SCREEN_W, scree
   return Math.min(viewW / screenW, viewH / screenH);
 }
 
+/** A touch device's wide desktop: the smallest one of at least 1024x768 with the screen's own
+ *  shape, so it fills the screen upright or turned. */
+export function touchDesktop(viewW: number, viewH: number): { w: number; h: number } {
+  const k = Math.max(SCREEN_W / viewW, SCREEN_H / viewH);
+  return { w: Math.round(viewW * k), h: Math.round(viewH * k) };
+}
+
 /** A client (CSS pixel) position on the scaled canvas back to game coordinates. */
-export function toGame(clientX: number, clientY: number, canvasRect: DOMRect, scale: number): { x: number; y: number } {
+export function toGame(clientX: number, clientY: number, canvasRect: DOMRect, scale: number, rotated = false): { x: number; y: number } {
+  // rotated a quarter turn clockwise: the game's x runs down the screen, its y leftwards
+  if (rotated) return { x: Math.trunc((clientY - canvasRect.top) / scale), y: Math.trunc((canvasRect.right - clientX) / scale) };
   return { x: Math.trunc((clientX - canvasRect.left) / scale), y: Math.trunc((clientY - canvasRect.top) / scale) };
 }
 
@@ -167,7 +177,7 @@ export class App {
     this.viewport = { width, height };
     this.port = makeGamePort(this.a, width, height);
     const ctl = this.game?.ctl;
-    if (ctl) { ctl.layout = gameLayout(this.viewport, this.zoom); }
+    if (ctl) { ctl.layout = gameLayout(this.viewport, this.zoom, this.docked); }
     this.menuBarLaidOut = false;
     this.onInvalidate();
   }
@@ -199,6 +209,10 @@ export class App {
     mouseDown: e => { this.mouseDown(e); },
     mouseUp: e => { this.mouseUp(e); },
     invalidate: () => this.onInvalidate(),
+    trackpad: () => this.trackpad,
+    mouseMove: e => { this.mouseMove(e); },
+    inspect: e => { this.inspect(e); },
+    bounds: () => this.viewport,
     zoomStep: (dir, focus) => {
       const ctl = this.game?.ctl;
       if (!ctl) return this.zoom;
@@ -207,6 +221,16 @@ export class App {
       return this.zoom;
     },
   });
+  /** Touch view: the panels in a fixed right-hand column (main.ts sets it on touch devices). */
+  docked = false;
+  /** Touch trackpad mode (ui/mobile.ts; main.ts sets it). */
+  trackpad = false;
+  /** A long press on the map: the details of the ruin, temple or city there. */
+  inspect(e: MouseEv): void {
+    if (this.menus.open || this.wm.topModal()) return;
+    const ctl = this.game?.ctl;
+    if (ctl) new MapInput(ctl).inspect(e);
+  }
   /** File menu flows against `store`. */
   readonly files: Files;
   setCursor(id: number): void { this.onCursor(id); }
@@ -216,6 +240,7 @@ export class App {
     this.menuBar = new MenuBar(withClearCacheItem(withMusicItem(a.menus)));
     for (const id of MENU_IDS_DISABLED_MODAL) this.menuBar.setEnabled(id, false);
     this.wm.onInvalidate = () => this.onInvalidate();
+    this.wm.onPlainPointer = () => this.game?.ctl.setCursor(-1);
     this.helmetDeps = { head: () => a.pict(1050), blink: () => a.pict(1051) };
     this.menus = new MenuTracker(this.menuBar, c => this.commandEnabled(c));
     this.store = opts.store ?? new MemorySaveStore();
@@ -347,7 +372,7 @@ export class App {
     this.saveName = null;
     const start = newGame(world, st, seed);
     const ctl = new GameController(this.a, world, start.state);
-    ctl.layout = gameLayout(this.viewport, this.zoom);
+    ctl.layout = gameLayout(this.viewport, this.zoom, this.docked);
     ctl.zoom = this.zoom;
     ctl.onChange = () => this.onInvalidate();
     ctl.onCursor = id => this.setCursor(id);
@@ -412,7 +437,7 @@ export class App {
     this.saveName = null;
     const start = newGame(world, st, seed);
     const ctl = new GameController(this.a, world, start.state);
-    ctl.layout = gameLayout(this.viewport, this.zoom);
+    ctl.layout = gameLayout(this.viewport, this.zoom, this.docked);
     ctl.zoom = this.zoom;
     ctl.onChange = () => this.onInvalidate();
     ctl.onCursor = id => this.setCursor(id);

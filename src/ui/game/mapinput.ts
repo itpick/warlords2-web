@@ -8,7 +8,9 @@
 // destination kept UI-side in ctl.dragDest); at the release a drag moves to the release tile, a
 // click on the stack's own tile with orders cancels them, a click elsewhere with orders runs
 // them, and any other click dispatches on the map cursor type (FUN_1000b3d8).
-import { MAP_H, MAP_W, TILE } from '../../data/scenario';
+import { MAP_H, MAP_W, T, TILE } from '../../data/scenario';
+import { fogBit } from '../../engine/fog';
+import { terrainAt } from '../../engine/terrain';
 import { scrollBarHit, scrollThumbAt, scrollValueAt, type ScrollPart, type ScrollState } from '../../gfx/chrome';
 import { cityAt } from '../../engine/armies';
 import { isAdjacentAttackTarget, previewPath } from '../../engine/move';
@@ -253,6 +255,17 @@ export class MapInput {
       default:                                             // 0 nothing, 4 Option
         return;
     }
+  }
+
+  /** A long press: the details of what is on the tile, whatever is selected. */
+  inspect(e: MouseEv): void {
+    const c = this.ctl, s = c.state, tile = c.tileAt(e.x, e.y);
+    if (!tile || !this.live()) return;
+    if (s.options.hiddenMap && !fogBit(s.fogExplored, s.current, tile.x, tile.y)) return;
+    const site = s.cities.findIndex((k, i) => i >= s.cityCount && k.sType >= 2 && k.x === tile.x && k.y === tile.y);
+    if (site >= 0 && terrainAt(s, c.w, tile.x, tile.y) === T.RUIN) { c.onUi({ kind: 'siteInfo', city: site }); return; }
+    const ci = cityAt(s, tile.x, tile.y);
+    if (ci >= 0) c.onUi({ kind: s.cities[ci]!.owner === s.current ? 'cityProduction' : 'cityInfo', city: ci });
   }
 
   /** The button-up motion: the map cursor (main.c:37150 SetCrsrId(1000 + MapCursorType)). The

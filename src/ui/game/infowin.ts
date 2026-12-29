@@ -271,6 +271,13 @@ export class InfoWindow implements Win {
     const c = this.content();
     drawFloatWindow(p, c, true);   // the floaters always look active in M2
     const saved = p.clip;
+    const dock = this.ctl.layout.dock;
+    if (dock) {
+      // the docked column's marble below the last panel
+      const marble = p.pictures(1001), top = c.bottom + 2;
+      p.clip = rect(dock.left, top, dock.right, dock.bottom);
+      for (let y = top; y < dock.bottom; y += marble.height) p.drawPicture(1001, dock.left, y);
+    }
     p.clip = intersect(c, saved);
     drawInfoArea(p, this.ctl, c);
     p.clip = saved;
