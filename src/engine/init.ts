@@ -105,6 +105,7 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
       capital: { ...cap }, home: { ...cap },                                    // pstat+4/6, +0x0E/0x10
       notoriety: 0, heroGender: 0, nextRef: { ...cap },
     };
+    if (!sd.used || lv === 'off') pl.off = true;
     s.players.push(pl);
   }
 

@@ -17,6 +17,7 @@ import { fogUpdatePlayer } from './fog';
 import { aiTurn, notorietyOnStanceDrop } from './ai';
 import { aiTraceRecord } from './aiTrace';
 import { questActive, questCheck } from './quests';
+import { offerPeace, roundEndVictory } from './endgame';
 
 /** main.c ProcessNeutralCities (PPC FUN_1002ce38), at the round boundary, only with Active
  *  neutrals (gs+0x11a > 1): a neutral city on terrain 10 whose attacked-by mask (ext+0x50) is
@@ -88,13 +89,12 @@ export function eliminateDeadPlayers(s: GameState, w: World, ev: GameEvent[]): v
 }
 
 /** PPC FUN_1003d094's dominance flag (gs+0x15e), the part of the round-end flags this replica
- *  runs: with the game not won (gs+0x15c: the replica has no won flag yet, see the TODO below),
+ *  runs: with the game not won (gs+0x15c),
  *  exactly one living human (gs+0xd0 == 0) and at least one living computer side (gs+0xd0 == 1),
  *  and the flag still clear, the cities per side (FUN_1002bdc4: owner < 8 over the gs+0x1602
  *  cities, razed ones included) give the human's count H and the strongest living computer
  *  side's C; H > N/2 and H > C + N/8 (N = gs+0x1602, integer halves / eighths) set it. The
- *  surrender view the human sees next (FUN_10065d24 -> FUN_10040da4, View 4500, gs+0x160) is not
- *  modelled. */
+ *  Offer of Peace follows at the human's turn start (endgame.ts). */
 export function roundEndDominance(s: GameState): void {
   if (s.dominance) return;
   let humans = 0, computers = 0, human = -1;
@@ -130,8 +130,9 @@ function roundBoundary(s: GameState, w: World, ev: GameEvent[]): void {
     }
   s.orderIndex = 0;                                        // gs+0x174 (gs+0x118 = 0)
   eliminateDeadPlayers(s, w, ev);
-  roundEndDominance(s);
-  // TODO(M3): RoundEndGameFlags (FUN_1003d094's rest: the victory and the Offer of Peace flags)
+  // FUN_1003d094: a lone side wins, else the dominance flag behind the Offer of Peace
+  roundEndVictory(s, ev);
+  if (!s.over) roundEndDominance(s);
   processNeutralCities(s, w);
   historySnapshot(s, w);                                   // FUN_10038890 (turns <= 201)
 }
@@ -148,13 +149,13 @@ export function beginHumanTurn(s: GameState, w: World, p: number, ev: GameEvent[
   // FUN_10065d24(-1), after the banner's click: the quest, then the level-ups and the offer
   if (questActive(s, p)) questCheck(s, w, p, -1, 0, ev);
   heroLevelUps(s, p, w, ev);                               // FUN_10065d24: before the hero offer
-  const offer = heroOfferCheck(s, w, p, false);
+  // the Offer of Peace comes instead of the hero offer (FUN_10065d24)
+  const offer = offerPeace(s, ev) ? null : heroOfferCheck(s, w, p, false);
   if (offer) {
     s.pending = offer;
     ev.push({ type: 'heroOffer', offer });
   }
   fogUpdatePlayer(s, p);
-  // TODO(M3): the victory and the Offer of Peace
 }
 
 /** main.c AdvanceToNextPlayer's loop: the side that just played takes its stance-drop
@@ -170,6 +171,7 @@ export function advanceToNextPlayer(s: GameState, w: World, ev: GameEvent[]): bo
   notorietyOnStanceDrop(s, s.current);
   for (;;) {
     if (s.orderIndex > 7) roundBoundary(s, w, ev);        // gs+0x118, set when the index passed 7
+    if (s.over) return false;                              // won at the round boundary
     if (!s.players.some(p => p.alive && p.human)) {
       s.over = 'noHuman';
       ev.push({ type: 'noHumanLeft' });
@@ -180,7 +182,7 @@ export function advanceToNextPlayer(s: GameState, w: World, ev: GameEvent[]): bo
     s.orderIndex++;                                        // gs+0x174
     const pl = s.players[next]!;
     if (!pl.alive) continue;
-    processStartOfTurn(s, w, next);
+    processStartOfTurn(s, w, next, ev);
     if (pl.human) return true;
     aiTurn(s, w, next, ev);
   }

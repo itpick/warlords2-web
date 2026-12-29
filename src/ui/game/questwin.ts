@@ -1,14 +1,16 @@
-// View 4200, the quest (PPC FUN_1004d0d0 / FUN_1004c0b8 the quest itself, FUN_1004d9cc /
-// FUN_1004d404 a completed one): 508x352 on the marble; the overview (20,20) 224x312 with the
+// View 4200, the quest (PPC FUN_1004d0d0 / FUN_1004c0b8 the quest itself, as taken at a temple
+// or from Reports > Quest; FUN_1004d9cc / FUN_1004d404 a completed one): 508x352 on the marble; the overview (20,20) 224x312 with the
 // quest drawn on it and the knight on the quest hero; the scroll PICT 4200 (245,40); 'str1'
 // (279,63) 206x48 in Illuria 24 and 'str2'..'str7' (from (272,118), 20 apart) in Illuria 17,
 // plain brown (TxSt 1025 / 1012); OK (the view's 'done', 420,307 72x29 with its ring). The
-// view's title "Quest" is hidden while the scroll shows. The lines are DAT 238..278.
+// view's title "Quest" (hidden in the resource) and one of the four "no quest" lines (DAT
+// 234..237) show instead of the scroll when the side holds no quest. The lines are DAT 238..278.
 import type { Port } from '../../gfx/port';
 import { insetRect, rect, type Rect } from '../../gfx/bitmap';
-import { drawDefaultRing, drawT3DButton, drawT3DFrame } from '../../gfx/controls';
+import { drawDefaultRing, drawSunkenText, drawT3DButton, drawT3DFrame } from '../../gfx/controls';
 import { drawKeyed } from '../../gfx/sprites';
 import type { Assets } from '../../data/assets';
+import { HERO } from '../../data/units';
 import type { Point } from '../../engine/state';
 import type { GameEvent } from '../../engine/commands';
 import { fogBit } from '../../engine/fog';
@@ -24,6 +26,7 @@ import { Buttons, edges } from './sitewins';
 export type QuestCompleted = Extract<GameEvent, { type: 'questCompleted' }>;
 
 const OVER = rect(20, 20, 20 + OV_W, 20 + OV_H);
+const TITLE = rect(244, 20, 244 + 256, 20 + 39), NONE = rect(245, 111, 245 + 256, 111 + 19);
 export const QUEST_DONE = rect(424, 311, 424 + 64, 311 + 21);
 const LINES: Rect[] = [
   [279, 63, 206, 48], [272, 118, 215, 20], [271, 138, 215, 20], [269, 158, 216, 20],
@@ -43,21 +46,27 @@ export function questDirection(from: Point, to: Point): string {
 export class QuestWindow extends Buttons<void> {
   readonly name = 'quest';
 
-  /** Without `done` the current side's quest; with it, the quest just completed. */
+  /** FUN_1005f678(0x15, -1): the "no quest" line, one of DAT 234..237. */
+  private readonly none = 234 + Math.floor(Math.random() * 4);
+
+  /** Without `completed` the current side's quest; with it, the quest just completed. */
   constructor(a: Assets, private readonly ctl: GameController, private readonly completed?: QuestCompleted) {
     super(a, 508, 352);
   }
+
+  get closed(): Promise<void> { return this.done; }
 
   protected buttons(): Record<string, Rect> { return { done: QUEST_DONE }; }
   protected press(): void { this.finish(); }
 
   private get side(): number { return this.completed?.player ?? this.ctl.state.current; }
 
-  /** The quest hero's tile. */
+  /** The quest hero's tile; null with no quest held (FUN_1004d0d0: the quest active and its
+   *  record a hero on the map). */
   private heroAt(): Point | null {
     if (this.completed) return this.completed.at;
-    const h = this.ctl.state.armies[questRec(this.ctl.state, this.side).hero];
-    return h ? { x: h.x, y: h.y } : null;
+    const q = questRec(this.ctl.state, this.side), h = this.ctl.state.armies[q.hero];
+    return q.active && h && h.x >= 0 && h.y >= 0 && h.types.includes(HERO) ? { x: h.x, y: h.y } : null;
   }
 
   /** 'str1'..'str7'; an empty one is not set. */
@@ -71,7 +80,7 @@ export class QuestWindow extends Buttons<void> {
       return [`${c.hero}'s Quest`, dat(270), dat(271), '', dat(a as number), dat(b as number), what as string];
     }
     const q = questRec(s, this.side), h = this.heroAt();
-    if (!q.active || !h) return [];
+    if (!h) return [];
     const head = `${s.armies[q.hero]!.name}'s Quest`;
     const to = (p: Point | null | undefined) => (p ? questDirection(h, p) : '');
     switch (q.type) {
@@ -210,8 +219,13 @@ export class QuestWindow extends Buttons<void> {
       p.foreIndex(fore);
       p.clip = rect(0, 0, this.w, this.h);
     }
-    this.scroll(p, 245, 40);
-    this.lines().forEach((s, i) => this.write(p, LINES[i]!, s, i === 0 ? 24 : 17));
+    if (h) {
+      this.scroll(p, 245, 40);
+      this.lines().forEach((s, i) => this.write(p, LINES[i]!, s, i === 0 ? 24 : 17));
+    } else {
+      drawSunkenText(p, TITLE, this.str(4200, 1, 'Quest'), 'Illuria', 36, 1);
+      drawSunkenText(p, NONE, this.a.dat[this.none] ?? '', 'Illuria', 17, 1);
+    }
     drawDefaultRing(p, insetRect(QUEST_DONE, -4, -4));
     drawT3DButton(p, QUEST_DONE, this.str(3300, 1, 'OK'));
   }

@@ -18,6 +18,8 @@ import './search';
 import './orders';
 import './heroact';
 import './quests';
+import './diplomacy';
+import './endgame';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -50,6 +52,8 @@ export type Command =
   | { type: 'plantFlag'; army: number }                            // Heroes > Plant Flag
   | { type: 'takeQuest'; armies: number[] }                        // View 4110's Quest: the stack's hero
   | { type: 'checkItemQuest' }                                     // Inspect Heroes closed / an item taken
+  | { type: 'propose'; side: number; state: number }   // Diplomatic Action (View 4302)
+  | { type: 'answerPeace'; accept: boolean }           // the computer sides' Offer of Peace
   | { type: 'save' };
 
 /** A notice line: a DAT index, and the name or number a `%s` in it takes. */
@@ -92,6 +96,9 @@ export type GameEvent =
   | { type: 'searched'; site: number; hero: string; guardian: number; slain: boolean; found: Find }  // View 4100
   | { type: 'questFailed'; player: number; lines: [number, number] }   // View 1020: the two "Alas!" DAT lines
   | { type: 'questCompleted'; player: number; kind: number; arg: number; ally: number; hero: string; at: Point }  // View 4200; kind 0 item, 1 site, 2 gold, 3 allies
+  | { type: 'diplomacy'; player: number; other: number; war: boolean }   // DAT 581 / 580, during a computer's turn
+  | { type: 'peaceOffer' }                                        // View 4500; waits for answerPeace
+  | { type: 'gameWon'; player: number }                           // View 4510
   | { type: 'saved' };
 
 export type Applied = { state: GameState; events: GameEvent[] };

@@ -11,7 +11,7 @@
 // questCompleted (View 4200); a computer's quest is silent. Its side of it: the quest temple
 // (FUN_100159c8), the quest city (FUN_100164e4's head), the quest hero's march (FUN_10015324)
 // and the check after each of its battles (FUN_10012a8c, the forced raze).
-// Not modelled: gs+0x15c (the game won) re-rolls types 3 to 5, as the web has no such flag yet.
+// Not modelled: gs+0x15c (the game won) re-rolls types 3 to 5; the web's game ends when won.
 import type { World } from '../data/world';
 import type { Army, GameState } from './state';
 import type { GameEvent } from './commands';
@@ -25,6 +25,7 @@ import { siteAt, templeUnder } from './search';
 import { terrainAt } from './terrain';
 import { aiDist } from './move';
 import { ITEM_ST_CARRIED, ITEM_ST_GROUND, ITEM_ST_NONE, ITEM_ST_RUIN, addAlliesToStack, heroAllyType } from './heroes';
+import { syncAIOrders } from './ai';
 import { isSpecialItem } from './init';
 import { addHistoryLine } from './history';
 
@@ -228,6 +229,7 @@ function rewardApply(s: GameState, w: World, me: number, kind: number, arg: numb
     case 3: {
       ally = questAllyType(s, w);
       if (arg > 0) addAlliesToStack(s, w, hr, ally, arg);
+      syncAIOrders(s);           // a computer's reward can land mid-turn: each ally needs its order
       break;
     }
   }

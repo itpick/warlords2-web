@@ -138,7 +138,8 @@ describe('menus per phase', () => {
     expect(commandEnabled(ctl, 1402)).toBe(false);
     expect(commandEnabled(ctl, 1404)).toBe(false);
     expect(commandEnabled(ctl, 1408)).toBe(false);
-    expect(commandEnabled(ctl, 1500)).toBe(false);              // reports: later milestones
+    expect(commandEnabled(ctl, 1506)).toBe(ctl.state.options.diplomacy);
+    expect(commandEnabled(ctl, 1500)).toBe(true);               // Reports
     const lead = ctl.state.armies.findIndex(a => a.owner === ctl.state.current && a.x >= 0);
     ctl.select(lead);
     expect(commandEnabled(ctl, 1408)).toBe(true);

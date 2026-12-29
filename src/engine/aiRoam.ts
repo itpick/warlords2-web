@@ -25,6 +25,7 @@ import { aiNeighbours, aiNeutralNeighbours } from './aiNb';
 import { aiMoveStack, aiCityOwner } from './aiMove';
 import { aiWinEstimate } from './aiBattle';
 import { questActive, questGenerateAI } from './quests';
+import { TRIUMPH_HERO, TRIUMPH_STANDARD, noteTriumph } from './triumphs';
 
 export const AIO_RELEASED = 0x20, AIO_STUCK = 0x40, AIO_CONTINUE = 0x80, AIO_EXPED = 0x100, AIO_DONE = 0x200;
 
@@ -87,6 +88,9 @@ export function siteGuardianFight(s: GameState, w: World, rec: number, si: numbe
     // the hero is slain: its items drop at the ruin (FUN_1000fc38's drop), its slot empties and the
     // record's units close up; the original's hero is a unit of its own and leaves the unit list,
     // so a record left empty goes
+    // History > Triumphs: the hero and the Standards it carried are the side's losses
+    noteTriumph(s, a.owner, 0x0f, TRIUMPH_HERO);
+    for (const id of a.items) if (id > 0 && id <= 8) noteTriumph(s, a.owner, 0x0f, TRIUMPH_STANDARD);
     aiDisbandUnit(s, w, rec, slot);
     if (a.types.every(t => t === EMPTY)) removeArmy(s, w, rec);
   }
@@ -142,6 +146,7 @@ export function searchSiteReward(s: GameState, w: World, rec: number, si: number
       const n = dice(s, 1, 2, 0) + (c.site.hard ? 2 : 0);
       const unit = rankedAllyType(w, c.site.allyRank ?? 0xff);
       found = { kind: 'allies', unit, count: addAlliesToStack(s, w, rec, unit, n) };
+      syncAIOrders(s);             // the allies are new records: each needs its order
       addHistoryLine(s, owner, 6, 100, 0, a.name);                      // FUN_100539e8: allies
       break;
     }
@@ -309,6 +314,7 @@ function splitUnitsOff(s: GameState, rec: number, nLeave: number): void {
   b.sprite = b.types[0]!;
   recalcArmyStrength(a); recalcArmyStrength(b);
   s.armies.push(b);
+  syncAIOrders(s);               // the new record needs its order before the next walk
 }
 
 function recHasAllyType(w: World, a: { types: number[] }): boolean {
