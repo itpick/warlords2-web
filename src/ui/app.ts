@@ -226,6 +226,10 @@ export class App {
     trackpad: () => this.trackpad,
     mouseMove: e => { this.mouseMove(e); },
     inspect: e => { this.inspect(e); },
+    direct: (x, y) => {
+      const r = this.game?.ctl.layout.places?.overview;
+      return !!r && !this.focusRect() && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+    },
     bounds: () => this.pointerArea ?? { x: 0, y: 0, ...this.viewport },
     zoomStep: (dir, focus) => {
       const ctl = this.game?.ctl;

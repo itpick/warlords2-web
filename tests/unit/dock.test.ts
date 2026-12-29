@@ -74,5 +74,14 @@ describe('a game in the touch view', () => {
     // the minimap's top-left quarter scrolls the view there
     app.mouseDown(ev(P.overview.left + 10, P.overview.top + 10)); app.mouseUp(ev(P.overview.left + 10, P.overview.top + 10)); await settle();
     expect(app.game!.ctl.view).toEqual({ x: 0, y: 0 });
+    // in trackpad mode too, a finger drags the minimap's view about
+    app.trackpad = true;
+    const at = (x: number, y: number) => ev(x, y);
+    app.touch.down(at(P.overview.left + 20, P.overview.top + 20), 1);
+    app.touch.move(at(P.overview.right - 5, P.overview.bottom - 5), 1);
+    app.touch.up(at(P.overview.right - 5, P.overview.bottom - 5), 1);
+    await settle();
+    expect(app.game!.ctl.view.x).toBeGreaterThan(1000);
+    expect(app.game!.ctl.view.y).toBeGreaterThan(1000);
   });
 });

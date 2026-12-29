@@ -46,7 +46,9 @@ export type TouchHost = {
   invalidate(): void;
   /** Trackpad mode is on. Absent: direct touch. */
   trackpad?(): boolean;
-  /** The pointer moved (trackpad mode). */
+  /** The point takes the finger itself, as a held button, whatever the mode (the minimap). */
+  direct?(x: number, y: number): boolean;
+  /** The pointer moved (trackpad mode, and a direct finger). */
   mouseMove?(e: MouseEv): void;
   /** A long press: the details of what is at the point. */
   inspect?(e: MouseEv): void;
@@ -63,6 +65,8 @@ type Pinch = { a: number; b: number; ax: number; ay: number; bx: number; by: num
 export class TouchAdapter {
   /** The one-finger gesture in progress, null with the finger up. */
   private g: Gesture | null = null;
+  /** The finger holding a direct spot, where it was last. */
+  private held: { id: number; x: number; y: number } | null = null;
   /** The second finger arrived: the sequence is a pinch (wide mode's ask 7); no pans, no taps. */
   private multi = false;
   /** The pinch state while both fingers are down (the ids, the last distance and centre). */
@@ -95,6 +99,13 @@ export class TouchAdapter {
 
   /** A touch pointerdown. A second concurrent finger starts the pinch. */
   down(e: MouseEv, id: number): void {
+    if (this.held) return;   // one finger on the minimap: others wait
+    if (!this.g && this.host.direct?.(e.x, e.y)) {
+      this.held = { id, x: e.x, y: e.y };
+      this.host.mouseDown(this.mouse(e.x, e.y, e.when));
+      this.host.invalidate();
+      return;
+    }
     if (this.g) {
       this.multi = true;
       this.release(e.when);
@@ -117,6 +128,13 @@ export class TouchAdapter {
   /** A touch pointermove of one finger. The pinch tracks both pointers' moves; a one-finger
    *  drag pans once past the slop (inside it nothing happens: no pan, no hover). */
   move(e: MouseEv, id: number): void {
+    if (this.held) {
+      if (id !== this.held.id) return;
+      this.held = { id, x: e.x, y: e.y };
+      this.host.mouseMove?.(this.mouse(e.x, e.y, e.when));
+      this.host.invalidate();
+      return;
+    }
     if (this.multi && this.pinch) { this.pinchMove(id, e.x, e.y); return; }
     const d = this.g;
     if (!d || this.multi || id !== d.id) return;
@@ -168,6 +186,13 @@ export class TouchAdapter {
    *  the second one's returns the first to its one-finger pan (the pan is start-relative and
    *  never ran during the pinch, so the next move continues from the start view). */
   up(e: MouseEv, id: number, cancelled = false): void {
+    if (this.held) {
+      if (id !== this.held.id) return;
+      this.held = null;
+      this.host.mouseUp(this.mouse(e.x, e.y, e.when, cancelled));
+      this.host.invalidate();
+      return;
+    }
     if (this.multi) {
       if (this.pinch && (id === this.pinch.a || id === this.pinch.b)) this.pinch = null;
       if (this.g === null || id === this.g.id) { this.multi = false; this.g = null; return; }
@@ -210,6 +235,11 @@ export class TouchAdapter {
 
   /** The system took the pointer (a browser scroll, a system gesture): no pan, no tap, no pinch. */
   cancel(id: number): void {
+    if (this.held?.id === id) {
+      const { x, y } = this.held;
+      this.held = null;
+      this.host.mouseUp(this.mouse(x, y, 0, true));
+    }
     this.release(0);
     if (this.pinch && (id === this.pinch.a || id === this.pinch.b)) { this.pinch = null; this.multi = false; }
     if (this.g === null || this.g.id === id) { this.g = null; this.multi = false; }
