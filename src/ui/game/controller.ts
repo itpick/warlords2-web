@@ -316,6 +316,7 @@ export class GameController {
     switch (id) {
       case 0x057a: if (armies.length) this.runMove({ type: 'runOrders', armies }); return;
       case 0x057c: if (armies.length) { this.send({ type: 'cancelPath', armies }); this.preview = null; } return;
+      case 0x65: this.undo(); return;   // Edit > Undo
       case 0x057d: this.nextGroupEvents(this.send({ type: 'nextGroup' })); return;
       case 0x057e: this.nextGroupEvents(this.send({ type: 'leaveGroup', armies })); return;
       case 0x0580: this.deselect(); return;
@@ -415,6 +416,38 @@ export class GameController {
     return this.selection && this.selection.slots.length > 0 ? 'stack' : 'treasury';
   }
 
+  /** The last move, kept while it can still be taken back: only while the state is the one it
+   *  left, so anything done since (another command, a turn, a load) drops it. */
+  private lastMove: { before: GameState; after: GameState; selection: GameController['selection'] } | null = null;
+
+  canUndo(): boolean { return this.lastMove !== null && this.lastMove.after === this.state; }
+
+  /** Edit > Undo (as the C remake's "reverse last army move"): the stack goes back with the
+   *  moves it had. */
+  undo(): void {
+    if (!this.canUndo()) return;
+    const { before, selection } = this.lastMove!;
+    this.lastMove = null;
+    this.state = before;
+    this.selection = selection;
+    this.preview = null;
+    this.display = null;
+    const a = selection ? before.armies[selection.lead] : undefined;
+    if (a) this.centerOn(a.x, a.y);
+    this.onChange();
+  }
+
+  /** Keeps a move for Undo when nothing but the move came of it: no fight, treaty, medal or
+   *  city taken, no die rolled (none can be rerolled) and, with Hidden Map, nothing revealed. */
+  private remember(c: Command, before: GameState, events: GameEvent[], selection: GameController['selection']): void {
+    const after = this.state;
+    const plain = (c.type === 'move' || c.type === 'runOrders')
+      && events.some(e => e.type === 'moved') && events.every(e => e.type === 'moved' || e.type === 'stoppedShort')
+      && after.rng === before.rng && after.cities.every((city, i) => city.owner === before.cities[i]!.owner)
+      && (!after.options.hiddenMap || after.fogExplored.every((v, i) => v === before.fogExplored[i]));
+    this.lastMove = plain ? { before, after, selection } : null;
+  }
+
   /** apply() a command, keep the new state, return its events. In a net game the app
    *  replaces this with the session's send (the host applies; a client relays). */
   send: (c: Command) => GameEvent[] = (c: Command): GameEvent[] => {
@@ -422,6 +455,7 @@ export class GameController {
     const sel = this.selection;
     const r = apply(before, c, this.w);
     this.state = r.state;
+    this.remember(c, before, r.events, sel);
     if (r.events.some(e => e.type === 'battle'))
       this.display = { map: before, info: before, selection: sel };
     else if (r.events.some(e => e.type === 'treaty'))

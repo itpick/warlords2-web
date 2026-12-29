@@ -15,6 +15,7 @@ import { searchEnabled } from '../../engine/search';
 import type { GameController } from './controller';
 
 export const CMD = {
+  undo: 101,
   open: 20, save: 30, saveAs: 32, revert: 34,
   exportSaveFile: 3611, importSaveFile: 3612,
   moveGroup: 1402, moveAll: 1403, cancelPath: 1404, nextGroup: 1405, leaveGroup: 1406, deselect: 1408,
@@ -47,7 +48,7 @@ export function menuTitles(ctl: GameController): Record<number, boolean> {
     default:
       on = [FILE, ORDERS, REPORTS, HEROES, VIEW, GAME, HELP_MENU_ID];
       if (ctl.state.turn >= 2) on.push(HISTORY);
-      if (ctl.selection) on.push(EDIT);
+      if (ctl.selection || ctl.canUndo()) on.push(EDIT);
   }
   return Object.fromEntries(ALL.map(id => [id, on.includes(id)]));
 }
@@ -70,6 +71,7 @@ export function commandEnabled(ctl: GameController, cmd: number): boolean {
     case CMD.endTurn: case CMD.nextGroup: case CMD.moveAll: return true;
     case CMD.moveGroup: return !!lead && pathStepsRemain(lead);
     case CMD.cancelPath: return !!lead && hasDestination(lead);
+    case CMD.undo: return ctl.canUndo();
     case CMD.deselect: return ctl.selection !== null;
     case CMD.search: return searchEnabled(ctl.state, ctl.w, ctl.selectedArmies());
     default: return false;

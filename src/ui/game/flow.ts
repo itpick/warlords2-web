@@ -391,7 +391,7 @@ export class GameFlow {
     switch (cmd) {
       case CMD.endTurn: this.spawn(this.endTurn()); return;
       case CMD.moveAll: this.spawn(this.moveAll()); return;
-      case CMD.moveGroup: case CMD.cancelPath: case CMD.nextGroup: case CMD.deselect:
+      case CMD.undo: case CMD.moveGroup: case CMD.cancelPath: case CMD.nextGroup: case CMD.deselect:
         this.ctl.command(cmd);
         return;
       case CMD.search: this.spawn(this.search()); return;
