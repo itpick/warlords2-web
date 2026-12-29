@@ -278,14 +278,14 @@ export function showWar(p: Port, tile: { x: number; y: number }, view: { x: numb
 /** The touch view has no title bar: the map's name over the map, the game's (save) name under
  *  it, both in the panels' embossed cream Illuria, half through. */
 export function drawMapTitle(p: Port, ctl: GameController): void {
-  const c = ctl.layout.mapContent, W = c.right - c.left, H = 46;
+  const c = ctl.layout.mapContent, W = c.right - c.left, H = 50;
   const savedOrigin = p.origin, savedClip = p.clip;
   p.origin = { x: c.left, y: c.top };
   p.clip = rect(0, 0, W, H);
   const under = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) under[y * W + x] = p.getPixel(x, y);
   p.textFace(0);
-  for (const [text, size, base] of [[ctl.mapName, 20, 20], [ctl.saveName ?? 'untitled', 17, 39]] as const) {
+  for (const [text, size, base] of [[ctl.mapName, 24, 24], [ctl.saveName ?? 'untitled', 17, 43]] as const) {
     p.textFont('Illuria'); p.textSize(size);
     drawEmbossedString(p, text, Math.trunc((W - p.stringWidth(text)) / 2), base, CREAM);
   }

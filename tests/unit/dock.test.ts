@@ -46,3 +46,16 @@ describe('the docked column (touch view)', () => {
     for (const r of [L.vbar, L.hbar, L.grow]) expect((r.right - r.left) * (r.bottom - r.top)).toBe(0);
   });
 });
+
+describe('a game in the touch view', () => {
+  test('draws (its title needs a font the game has)', async () => {
+    const app = new App(testAssets(), { seed: 1 });
+    app.docked = true;
+    app.setViewport(1662, 768);
+    const settle = async () => { for (let i = 0; i < 50 && !(app.game?.flow.idle ?? true); i++) await tick(); await tick(); app.render(); };
+    void app.run(); app.render(); await tick();
+    app.selectScenario('Erythea Campaign'); app.key(kev('Enter')); await tick(); app.render(); app.key(kev('Enter')); await settle();
+    expect(app.game).toBeTruthy();
+    expect(() => app.render()).not.toThrow();
+  });
+});
