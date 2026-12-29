@@ -11,7 +11,7 @@ export type WideChoice = 'on' | 'off';
 /** localStorage key of the wide toggle. */
 export const WIDE_KEY = 'wl.wide';
 /** The map zoom levels: 1 = the original's 40 px tiles, 2 = 30, 3 = 20 (the scales 1, 0.75, 0.5);
- *  0 = 60 and -1 = 80 magnify, for the touch view's small screens only. */
+ *  0 = 50 and -1 = 70 magnify, for the touch view's small screens only. */
 export type ZoomLevel = -1 | 0 | 1 | 2 | 3;
 /** localStorage key of the map zoom. */
 export const ZOOM_KEY = 'wl.zoom';
@@ -75,19 +75,20 @@ function zoomLevel(v: string | null): ZoomLevel | null {
 }
 
 /** Decides the map zoom from a saved choice and the page's query string (?zoom=1..3): a saved
- *  choice wins, then ?zoom=, then level 1 — the original's 40 px tiles. */
-export function zoomFor(search: string, saved: string | null = null): ZoomLevel {
+ *  choice wins, then ?zoom=, then `fallback`: level 1, the original's 40 px tiles (the touch view
+ *  passes its own, closer one). */
+export function zoomFor(search: string, saved: string | null = null, fallback: ZoomLevel = 1): ZoomLevel {
   const choice = zoomLevel(saved);
-  if (choice) return choice;
+  if (choice !== null) return choice;
   const q = zoomLevel(new URLSearchParams(search).get('zoom'));
-  if (q) return q;
-  return 1;
+  if (q !== null) return q;
+  return fallback;
 }
 
 /** The map zoom the page starts with (the saved choice, else 1). */
-export function zoomLevelSaved(): ZoomLevel {
+export function zoomLevelSaved(fallback: ZoomLevel = 1): ZoomLevel {
   const search = typeof location === 'undefined' ? '' : location.search;
-  return zoomFor(search, stored(ZOOM_KEY));
+  return zoomFor(search, stored(ZOOM_KEY), fallback);
 }
 
 /** Remembers the map zoom. The next zoomLevelSaved() sees it, including after reload. */

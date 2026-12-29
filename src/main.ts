@@ -308,7 +308,7 @@ async function boot() {
   appRef = app;
   app.trackpad = trackpadOn();
   app.docked = touchDevice();
-  app.zoom = zoomLevelSaved();   // the persisted zoom (wl.zoom) before any game starts
+  app.zoom = zoomLevelSaved(touchDevice() ? 0 : 1);   // a phone's map starts at 1.25x   // the persisted zoom (wl.zoom) before any game starts
   const size = desktopSize();
   app.setViewport(size.w, size.h);
   widePaint();

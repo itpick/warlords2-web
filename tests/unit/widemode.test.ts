@@ -40,6 +40,9 @@ describe('the layout functions: classic is the constants', () => {
     expect(zoomFor('?zoom=3', null)).toBe(3);
     expect(zoomFor('?zoom=3', '2')).toBe(2);
     expect(zoomFor('?zoom=9', null)).toBe(1);
+    // the touch view's own default, which a saved choice still overrides
+    expect(zoomFor('', null, -1)).toBe(-1);
+    expect(zoomFor('', '2', -1)).toBe(2);
   });
 });
 
@@ -123,9 +126,9 @@ describe('the zoom: the tile<->screen mapping both ways', () => {
     const g = gameScreen(w, s, 'map_t1_full.png');
     g.ctl.minZoom = -1;
     expect(g.ctl.zoomStep(1)).toBe(true);
-    expect(g.ctl.tile()).toBe(1.5);
+    expect(g.ctl.tile()).toBe(1.25);
     expect(g.ctl.zoomStep(1)).toBe(true);
-    expect(g.ctl.tile()).toBe(2);
+    expect(g.ctl.tile()).toBe(1.75);
     expect(g.ctl.zoomStep(1)).toBe(false);
   });
 

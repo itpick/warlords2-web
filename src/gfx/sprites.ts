@@ -43,19 +43,14 @@ const spriteSrc = (idx: number): Rect => {
  *  half way to white, 0x80 + c/2 per 8-bit channel, set through SetCPixel. main.c's
  *  (c + 0xFFFF) / 2 makes black 0x7F7F, which lands on the 0x77 grey; the original shows 0x87
  *  (select_t1_full.png, Heavy Cav.), as for the disabled icons (ui/game/controlwin.ts).
- *  `sc` shrinks the blit (wide mode's map zoom: 3/4, 1/2) — source pixels thin out evenly. */
+ *  `sc` scales the blit (the map zoom: 1/2 to 1.75) — source pixels thin out or repeat evenly. */
 export function drawArmySprite(p: Port, a: Assets, owner: number, sprite: number, x: number, y: number, faded = false, sc = 1): void {
   void a;
   const id = armySheet(owner), s = spriteSrc(sprite);
-  if (!faded && sc === 1) {
-    p.foreIndex(0xff);
-    drawKeyed(p, id, s, rect(x, y, x + 32, y + 29));
-    return;
-  }
   const w = Math.round(32 * sc), h = Math.round(29 * sc);
   if (!faded) {
     p.foreIndex(0xff);
-    p.copyBits(p.pictures(id), s, rect(x, y, x + w, y + h), 'transparent', c => p.clut.color2Index(c));
+    drawKeyed(p, id, s, rect(x, y, x + w, y + h));
     return;
   }
   const b = p.pictures(id), key = sheetKeyRgb(id, b);

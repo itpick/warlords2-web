@@ -34,7 +34,7 @@ export const CLASSIC: Viewport = { width: 1024, height: 768 };
 
 /** The zoom's tile scale: level 1 = 40 px tiles (the original), 2 = 30, 3 = 20. */
 export function tileScale(zoom: ZoomLevel): number {
-  return zoom < 1 ? 1 + (1 - zoom) / 2 : ZOOM_SCALES[zoom - 1]!;
+  return zoom === 0 ? 1.25 : zoom === -1 ? 1.75 : ZOOM_SCALES[zoom - 1]!;
 }
 
 export interface Layout {
