@@ -14,7 +14,7 @@ export function loadRgnJson(dir = 'assets'): unknown {
 }
 
 import type { RGB } from '../../src/gfx/clut';
-import { groupSmooth, blendLookup, gameDataAccessors, type Cursor, type Manifest, type SmoothBlend, type Assets, type ViewRec, type TxSt, type ScenarioInfo, type MenuDef, type FontData, type FontMeta, type SmoothMeta } from '../../src/data/assets';
+import { groupSmooth, blendLookup, gameDataAccessors, setSwitch, type Cursor, type Manifest, type SmoothBlend, type Assets, type ViewRec, type TxSt, type ScenarioInfo, type MenuDef, type FontData, type FontMeta, type SmoothMeta } from '../../src/data/assets';
 
 const readJson = <T>(p: string): T => JSON.parse(readFileSync(p, 'utf8')) as T;
 
@@ -31,6 +31,12 @@ export function loadAssetsFs(dir = 'assets'): Assets {
     ({ meta: readJson<SmoothMeta>(`${dir}/fonts/smooth/${n}.json`), atlas: loadPng(`${dir}/fonts/smooth/${n}.png`) }));
   const need = <T>(m: Map<any, T>, k: any, what: string) => { const v = m.get(k); if (!v) throw new Error(`missing ${what} ${k}`); return v; };
   const bins = new Map<string, Uint8Array>(), cursors = new Map<number, Cursor>();
+  const setArt = new Map<string, Bitmap>();
+  for (const [d, set] of Object.entries(manifest.sets ?? {})) {
+    for (const n of [...set.pict.map(id => `pict/${id}`), ...set.cicn.map(id => `cicn/${id}`)]) setArt.set(`${d}/${n}`, loadPng(`${dir}/sets/${d}/${n}.png`));
+    for (const b of set.bin) bins.set(`sets/${d}/${b}.bin`, new Uint8Array(readFileSync(`${dir}/sets/${d}/${b}.bin`)));
+  }
+  const art = setSwitch(setArt);
   for (const p of manifest.bin ?? []) bins.set(p, new Uint8Array(readFileSync(`${dir}/${p}`)));
   if (manifest.cursors?.length) {
     const hot = readJson<Record<string, { hotX: number; hotY: number }>>(`${dir}/data/cursors.json`);
@@ -47,7 +53,7 @@ export function loadAssetsFs(dir = 'assets'): Assets {
     txst: readJson<Record<string, TxSt>>(`${dir}/data/txst.json`),
     scenarios: readJson<ScenarioInfo[]>(`${dir}/data/scenarios.json`),
     menus: readJson<MenuDef[]>(`${dir}/data/menus.json`),
-    pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'), icon: id => need(icons, id, 'icon'),
+    useSets: art.use, pict: id => art.pict(id) ?? need(picts, id, 'PICT'), cicn: id => art.cicn(id) ?? need(cicns, id, 'cicn'), icon: id => need(icons, id, 'icon'),
     font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'),
     smooth: groupSmooth(smooth),
     blend: blendLookup(manifest.blend ? readJson<SmoothBlend>(`${dir}/${manifest.blend}`) : null),

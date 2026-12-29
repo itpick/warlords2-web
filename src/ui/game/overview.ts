@@ -66,17 +66,17 @@ export function buildOverviewBase(a: Assets, w: World, hillPool: readonly number
   return out;
 }
 
-const baseCache = new WeakMap<World, { pool: number[]; tiles: Uint8Array; base: Uint8Array }>();
+const baseCache = new WeakMap<World, { pool: number[]; tiles: Uint8Array; colours: Uint8Array; base: Uint8Array }>();
 /** The base for a world and pool, built once (it never changes in M2; a razed city rebuilds it
  *  (PPC FUN_10064498 repaints only the changed tiles; ruin tiles are not hill tiles, so the pool
  *  is read the same way and the rebuild equals the repaint)).
  *  The state is a new object after every command, so the pool and the tiles are compared by value. */
 function overviewBase(a: Assets, w: World, hillPool: readonly number[], tiles: Uint8Array): Uint8Array {
   const c = baseCache.get(w);
-  if (c && c.pool.length === hillPool.length && c.pool.every((v, i) => v === hillPool[i])
+  if (c && c.colours === w.mapColor && c.pool.length === hillPool.length && c.pool.every((v, i) => v === hillPool[i])
       && c.tiles.length === tiles.length && c.tiles.every((v, i) => v === tiles[i])) return c.base;
   const base = buildOverviewBase(a, w, hillPool, tiles);
-  baseCache.set(w, { pool: [...hillPool], tiles: tiles.slice(), base });
+  baseCache.set(w, { pool: [...hillPool], tiles: tiles.slice(), colours: w.mapColor, base });
   return base;
 }
 

@@ -23,6 +23,7 @@ import { drawEmbossedString } from '../../gfx/controls';
 import { CREAM } from '../../gfx/controls';
 import { SCROLLBAR } from './layout';
 import { copyPixels } from './scaled';
+import { isRandomFile, randomSets } from '../../data/randomMap';
 
 const TERRAIN_TILES_PER_SHEET = 96, TERRAIN_COLS = 16;   // PICT 30022 / 30023: 16 x 6 tiles of 40x40
 const ROADS_PER_ROW = 13, ROAD_STRIDE = 48;               // PICT 30021 (PPC_0001.c:2992)
@@ -106,6 +107,7 @@ export function drawMapView(p: Port, ctl: GameController): void {
     }
 
   // --- sites (pass 0) then cities (pass 1) (main.c:8652)
+  const citySet = isRandomFile(w.scenario.file) && randomSets(w.scenario.file).city > 0;
   const n = Math.min(s.cities.length, 139);
   for (let pass = 0; pass < 2; pass++)
     for (let i = 0; i < n; i++) {
@@ -124,7 +126,12 @@ export function drawMapView(p: Port, ctl: GameController): void {
         // 80x80 from PICT 30023, 7 per row: 0 neutral, 1-8 sides 0-7
         const k = c.owner >= 0 && c.owner < 8 ? c.owner + 1 : 0;
         const sx = (k % 7) * 80, sy = Math.trunc(k / 7) * 80, cs = 80 * sc;
-        p.copyBits(p.pictures(30023), rect(sx, sy, sx + 80, sy + 80), rect(d.x, d.y, d.x + cs, d.y + cs), 'copy', c2i);
+        const dest = rect(d.x, d.y, d.x + cs, d.y + cs);
+        if (citySet) {
+          // a City Set's PICT 25000: the owned cities along the top row, the neutral one third row
+          const at = c.owner >= 0 && c.owner < 8 ? rect(c.owner * 80, 0, c.owner * 80 + 80, 80) : rect(0, 160, 80, 240);
+          drawKeyed(p, 25000, at, dest);
+        } else p.copyBits(p.pictures(30023), rect(sx, sy, sx + 80, sy + 80), dest, 'copy', c2i);
       }
     }
 

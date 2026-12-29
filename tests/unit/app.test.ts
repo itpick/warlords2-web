@@ -82,13 +82,13 @@ test('the scenario index and a clicked side reach app.setup (Game Setup returns 
   expect(before?.selectedSide).toBe(0);
 });
 
-test('Use Random Map reaches the placeholder; Escape in Setup goes back to the picker', async () => {
+test('Use Random Map opens A Random World; Escape in Setup goes back to the picker', async () => {
   const app = boot();
   app.mouseDown(ev(271 + 100, 213 + 300));   // 'Rand' (15,292)-(187,312) in the picker window
   await tick(); app.render();
-  expect(app.screenName).toBe('placeholder');
-  app.key(kev('Enter')); await tick(); app.render();
-  expect(app.screenName).toBe('picker');   // the generator is not built: back to choose a scenario
+  expect(app.screenName).toBe('randomworld');
+  app.key(kev('Escape')); await tick(); app.render();
+  expect(app.screenName).toBe('picker');
   const b = boot();
   b.key(kev('Enter')); await tick(); b.render();
   b.key(kev('Escape')); await tick();

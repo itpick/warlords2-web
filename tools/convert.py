@@ -152,6 +152,9 @@ def game_data(app: dict, terrain: dict) -> tuple:
     for i in [30000, 30020] + list(range(30010, 30018)):
         write_bin(f'terrain/Grasslands/DAT{i}.bin', terrain[('DAT ', i)][1], bins)
     write_bin('data/DAT1011.bin', app[('DAT ', 1011)][1], bins)
+    # the random map generator's inputs: kept in the repository (extracted by resource name with
+    # warlords2-decompile/tools/random_map_oracle), only listed here
+    bins += [f'data/randmap/{n}.bin' for n in ('armytype', 'dat1010', 'error', 'file', 'scn30000', 'string', 'terrinfo')]
     return sorted(bins), dirs
 
 

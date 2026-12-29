@@ -15,6 +15,9 @@ import type { ZoomLevel } from './game/wide';
 import { apply, type Command, type GameEvent } from '../engine/commands';
 import { MapInput } from './game/mapinput';
 import { loadWorld } from '../data/world';
+import { randomFile, randomInfo } from '../data/randomMap';
+import type { ScenarioInfo } from '../data/assets';
+import { RandomWorldScreen } from './randomworld';
 import { newGame } from '../engine/init';
 import { GameController, openGameWindows } from './game/controller';
 import { gameLayout } from './game/layout';
@@ -24,7 +27,6 @@ import { MenuBar } from './menubar';
 import { MenuTracker } from './menus';
 import { PickerScreen } from './picker';
 import { SetupScreen } from './setup';
-import { PlaceholderScreen } from './placeholder';
 import { WindowManager } from './wm';
 import { NO_MODS, type KeyEv, type Mods, type MouseEv } from './events';
 import { Files, type PickOpen } from './files';
@@ -129,7 +131,7 @@ export function toGame(clientX: number, clientY: number, canvasRect: DOMRect, sc
   return { x: Math.trunc((clientX - canvasRect.left) / scale), y: Math.trunc((clientY - canvasRect.top) / scale) };
 }
 
-export type ScreenName = 'boot' | 'picker' | 'setup' | 'lobby' | 'game' | 'placeholder';
+export type ScreenName = 'boot' | 'picker' | 'setup' | 'lobby' | 'game' | 'randomworld' | 'placeholder';
 
 /** The seed when none is pinned: the Mac's GetDateTime (seconds since 1904), masked to 31 bits
  *  (the original seeds randSeed from it). The one place outside the engine that makes a seed. */
@@ -500,8 +502,7 @@ export class App {
    *  events (banner, hero offer, production windows) play. The new controller takes the wide
    *  mode's state: the layout of the current viewport and the persisted zoom level. The seed
    *  override is the network lobby's (the host's broadcast seed; the local game rolls its own). */
-  private startGame(st: SetupState, seedOverride?: number): void {
-    const info = this.a.scenarios[st.scenario]!;
+  private startGame(st: SetupState, seedOverride?: number, info: ScenarioInfo = this.a.scenarios[st.scenario]!): void {
     const world = loadWorld(this.a, info.file);
     const seed = seedOverride ?? gameSeed(this.opts.seed ?? macSeed());
     this.seed = seed;
@@ -546,21 +547,20 @@ export class App {
         else { showHelmet(this.wm, 0, voiceSecondsToTicks(voiceSeconds(VOICE.vquit))); await playVoice(VOICE.vquit).catch(() => {}); hideHelmet(this.wm); }
         continue;
       }
+      let info: ScenarioInfo | undefined, index = -1;
       if (r.kind === 'random') {
-        // Random map generation is milestone 5: straight to the placeholder. The original
-        // says 'vmoment' ("One moment...", HelmetVoice(SND_VMOMENT), main.c:8934, PPC
-        // FUN_10088724 -> FUN_10092c5c(0)) from its random-map setup dialog before
-        // GenerateRandomMap; the generator is not ported yet, so the line is noted here.
+        // A Random World's sliders, then "One moment..." (HelmetVoice(SND_VMOMENT), PPC
+        // FUN_10088724) while the map is generated
+        const dialog = new RandomWorldScreen(this.a);
+        const choices = await this.wm.run(dialog, dialog.done);
+        if (!choices) continue;
         showHelmet(this.wm, 0, voiceSecondsToTicks(voiceSeconds(VOICE.vmoment)));
         await playVoice(VOICE.vmoment).catch(() => {});
+        info = randomInfo(this.a, randomFile(gameSeed(this.opts.seed ?? macSeed()), choices, choices.sets, choices.allies));
         hideHelmet(this.wm);
-        this.setup = null;
-        const notice = new PlaceholderScreen();
-        await this.wm.run(notice, notice.done);
-        continue;
-      }
-      if (r.kind !== 'scenario') continue;
-      const st = newSetup(this.a.scenarios[r.index]!, r.index);
+      } else if (r.kind === 'scenario') { index = r.index; info = this.a.scenarios[index]!; this.a.useSets(null); }
+      else continue;
+      const st = newSetup(info, index);
       this.setup = st;
       const setup = new SetupScreen(this.a, st);
       setup.openDialog = (w, done) => this.wm.run(w, done);
@@ -568,7 +568,7 @@ export class App {
       if (r2.kind !== 'setup') continue;   // Escape in Game Setup: back to the picker
       // Game Setup returns a new state (its clicks go through applySetup); st is the defaults.
       this.setup = r2.state;
-      this.startGame(r2.state);
+      this.startGame(r2.state, undefined, info);
       return;
     }
   }

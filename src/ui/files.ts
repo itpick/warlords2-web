@@ -10,6 +10,8 @@ import type { GameController } from './game/controller';
 import type { GameFlow } from './game/flow';
 import type { WindowManager } from './wm';
 import type { SaveStore } from './saves';
+import { isRandomFile } from '../data/randomMap';
+import { loadWorld } from '../data/world';
 
 export type PickOpen = (names: string[]) => Promise<string | null>;
 
@@ -108,6 +110,12 @@ export class Files {
   async applyLoaded(text: string, name: string | null): Promise<void> {
     const ctl = this.d.getCtl(), flow = this.d.getFlow();
     if (!ctl || !flow) return;
+    // a save of another generated map brings its map with it: rebuilt from the name's seed
+    const file = (JSON.parse(text) as { state?: { scenario?: string } }).state?.scenario ?? '';
+    if (isRandomFile(file) && file !== ctl.w.scenario.file) {
+      Object.assign(ctl.w, loadWorld(this.d.a, file));
+      ctl.mapName = 'A Random World';
+    }
     const state = decodeSave(text, ctl.w);
     ctl.state = state;
     ctl.display = null;

@@ -1,4 +1,6 @@
 import type { RGB } from '../gfx/clut';
+import { generatedCty, generatedSpc } from './generated';
+import { setDirs, type Sets } from './sets';
 import type { Bitmap } from '../gfx/bitmap';
 export type ViewRec = { kind: string; cls: string; id: string; v: number; h: number; height: number; width: number; refs: number[] };
 export type TxSt = { font: string; size: number; face: number; color: RGB };
@@ -20,6 +22,8 @@ export interface Assets {
   blend(fore: RGB): number[][] | undefined;
   /** A raw resource copied by tools/convert.py game_data (manifest "bin"); throws on an unknown path. */
   bin(path: string): Uint8Array;
+  /** Makes pict() and cicn() show these terrain/army/city/shield sets (null: the standard ones). */
+  useSets(sets: Sets | null): void;
   /** The assets directory of a scenario, by its scenarios.json `file` ("scenarios/<slug>"). */
   scenarioDir(file: string): string;
   /** The CTY 10000 records (main.c sCityDescs): [cityIndex] -> the description with its '|'
@@ -45,6 +49,7 @@ export type SmoothSet = { meta: SmoothMeta; atlas: Bitmap };
 export type SmoothBlend = { fores: RGB[]; table: number[][][] };
 export type Manifest = { pict: number[]; cicn: number[]; icon?: number[]; fonts?: string[]; smooth?: string[]; blend?: string;
   bin?: string[]; scenarioDirs?: Record<string, string>; cursors?: number[]; sounds?: number[];
+  sets?: Record<string, { pict: number[]; cicn: number[]; bin: string[] }>;
   /** tools/music.py: tune id -> assets/music file (src/audio/music.ts musicFile builds the same names). */
   music?: Record<string, string> };
 /** The bin/scenarioDir/cursor accessors over loaded data (shared by loadAssets and loadAssetsFs). */
@@ -52,17 +57,32 @@ export function gameDataAccessors(bins: Map<string, Uint8Array>, dirs: Record<st
   cty = new Map<string, Record<string, string>>(), spc = new Map<string, Record<string, string>>()):
   Pick<Assets, 'bin' | 'scenarioDir' | 'cursor' | 'cityDescs' | 'siteDescs'> {
   return {
-    siteDescs: file => spc.get(file) ?? {},
+    siteDescs: file => spc.get(file) ?? generatedSpc.get(file) ?? {},
     bin: path => { const b = bins.get(path); if (!b) throw new Error(`missing bin ${path}`); return b; },
     scenarioDir: file => { const d = dirs[file]; if (d === undefined) throw new Error(`missing scenario dir ${file}`); return d; },
     cursor: id => { const c = cursors.get(id); if (!c) throw new Error(`missing cursor ${id}`); return c; },
     // assets/data/cty.json (tools/cty.py): scenario file name -> { '#NNN' -> description }; each
     // host's loader pre-fills `cty` (the browser fetches, Node readFileSync)
     cityDescs: file => {
-      const r = cty.get(file);
+      const r = cty.get(file) ?? generatedCty.get(file);
       if (r === undefined) throw new Error(`missing cty ${file}`);
       return r;
     },
+  };
+}
+/** The chosen sets' pictures, keyed "<set>/pict/<id>", laid over the standard ones. */
+export function setSwitch(art: Map<string, Bitmap>) {
+  let dirs: string[] = [];
+  const find = (kind: string, id: number) => {
+    for (let i = dirs.length - 1; i >= 0; i--) {
+      const hit = art.get(`${dirs[i]}/${kind}/${id}`);
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  return {
+    use: (sets: Sets | null) => { dirs = sets ? setDirs(sets) : []; },
+    pict: (id: number) => find('pict', id), cicn: (id: number) => find('cicn', id),
   };
 }
 export function blendLookup(b: SmoothBlend | null): (fore: RGB) => number[][] | undefined {
@@ -99,6 +119,13 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
     json<Record<string, TxSt>>(`${base}/data/txst.json`), json<ScenarioInfo[]>(`${base}/data/scenarios.json`),
     json<MenuDef[]>(`${base}/data/menus.json`), json<Manifest>(`${base}/manifest.json`),
   ]);
+  const setArt = new Map<string, Bitmap>(), setBins: string[] = [];
+  for (const [dir, set] of Object.entries(manifest.sets ?? {})) {
+    await Promise.all([...set.pict.map(id => `pict/${id}`), ...set.cicn.map(id => `cicn/${id}`)]
+      .map(async n => setArt.set(`${dir}/${n}`, await png(`${base}/sets/${dir}/${n}.png`))));
+    setBins.push(...set.bin.map(b => `sets/${dir}/${b}.bin`));
+  }
+  const art = setSwitch(setArt);
   const picts = new Map<number, Bitmap>(), cicns = new Map<number, Bitmap>(), fonts = new Map<string, FontData>();
   await Promise.all(manifest.pict.map(async id => picts.set(id, await png(`${base}/pict/${id}.png`))));
   await Promise.all(manifest.cicn.map(async id => cicns.set(id, await png(`${base}/cicn/${id}.png`))));
@@ -111,7 +138,7 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
     ({ meta: await json<SmoothMeta>(`${base}/fonts/smooth/${n}.json`), atlas: await png(`${base}/fonts/smooth/${n}.png`) })));
   const blend = manifest.blend ? await json<SmoothBlend>(`${base}/${manifest.blend}`) : null;
   const bins = new Map<string, Uint8Array>(), cursors = new Map<number, Cursor>();
-  await Promise.all((manifest.bin ?? []).map(async p => bins.set(p, new Uint8Array(await (await get(`${base}/${p}`)).arrayBuffer()))));
+  await Promise.all([...(manifest.bin ?? []), ...setBins].map(async p => bins.set(p, new Uint8Array(await (await get(`${base}/${p}`)).arrayBuffer()))));
   if (manifest.cursors?.length) {
     const hot = await json<Record<string, { hotX: number; hotY: number }>>(`${base}/data/cursors.json`);
     await Promise.all(manifest.cursors.map(async id =>
@@ -121,7 +148,7 @@ export async function loadAssets(base = '/assets'): Promise<Assets> {
   const spc = await json<Record<string, Record<string, string>>>(`${base}/data/spc.json`);
   const need = <T>(m: Map<any, T>, k: any, what: string) => { const v = m.get(k); if (!v) throw new Error(`missing ${what} ${k}`); return v; };
   return { pal, strings, dat, views, txst, scenarios, menus,
-    pict: id => need(picts, id, 'PICT'), cicn: id => need(cicns, id, 'cicn'), icon: id => need(icons, id, 'icon'),
+    useSets: art.use, pict: id => art.pict(id) ?? need(picts, id, 'PICT'), cicn: id => art.cicn(id) ?? need(cicns, id, 'cicn'), icon: id => need(icons, id, 'icon'),
     font: (fam, size) => need(fonts, `${fam}-${size}`, 'font'), smooth: groupSmooth(smooth), blend: blendLookup(blend),
     ...gameDataAccessors(bins, manifest.scenarioDirs ?? {}, cursors,
       new Map(Object.entries(cty)), new Map(Object.entries(spc))) };
