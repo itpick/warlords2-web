@@ -99,6 +99,8 @@ function desktopSize(): { w: number; h: number } {
   if (!wide) return { w: SCREEN_W, h: SCREEN_H };
   const v = { w: window.innerWidth, h: window.innerHeight };
   if (touchDevice()) return touchDesktop(v.w, v.h);
+  // before a game the screens keep their places on the 1024x768 desktop, which sits in the middle
+  if (!appRef?.game) return { w: SCREEN_W, h: SCREEN_H };
   return { w: Math.max(SCREEN_W, v.w), h: Math.max(SCREEN_H, v.h) };
 }
 
@@ -142,7 +144,9 @@ function rescale() {
   sizedFor = `${window.innerWidth}x${window.innerHeight}`;
   const { w: dw, h: dh } = desktopSize();
   const v = { w: window.innerWidth, h: window.innerHeight };
-  scale = pinnedScale > 0 ? Math.trunc(pinnedScale) : fitScale(v.w, v.h, dw, dh);
+  const fit = fitScale(v.w, v.h, dw, dh);
+  // that centred pre-game screen is not blown up past the size the game will be shown at
+  scale = pinnedScale > 0 ? Math.trunc(pinnedScale) : wide && !touchDevice() ? Math.min(1, fit) : fit;
   baseScale = scale;
   focused = '';
   canvas.width = dw; canvas.height = dh;
@@ -302,6 +306,7 @@ async function boot() {
     ...(seedParam !== null && /^\d+$/.test(seedParam) ? { seed: Number(seedParam) & 0x7fffffff } : {}),
   });
   appRef = app;
+  app.onGameStart = () => rescale();
   app.trackpad = trackpadOn();
   app.docked = touchDevice();
   app.zoom = zoomLevelSaved(touchDevice() ? 0 : 1);   // a phone's map starts at 1.25x   // the persisted zoom (wl.zoom) before any game starts

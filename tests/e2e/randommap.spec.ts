@@ -6,7 +6,8 @@ test('a random world starts from the picker', async ({ page }) => {
   const screen = (s: string) => page.waitForFunction(n => (window as any).__wl?.screen === n, s);
   await screen('picker');
   const shot = (n: string) => page.screenshot({ path: `test-results/${n}.png` });
-  await page.mouse.click(372, 515);
+  const box = (await page.locator('#screen').boundingBox())!;   // centred before a game
+  await page.mouse.click(box.x + 372, box.y + 515);
   await screen('randomworld');
   await shot('rand-dialog');
   await page.keyboard.press('Enter');

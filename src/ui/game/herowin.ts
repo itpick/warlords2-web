@@ -19,6 +19,7 @@ import { speed as currentSpeed, type Speed } from '../speed';
 import { CARET_TICKS, TextField } from '../textfield';
 import { drawOverview, drawOverviewMarker } from './overview';
 import { drawMarble } from './dialogs';
+import { centredContent } from './helmet';
 import type { GameController } from './controller';
 
 const W = 504, H = 352;   // HIRE_WIN_W / HIRE_WIN_H
@@ -50,7 +51,11 @@ function formatHeroLine(fmt: string, city: string, num: number): string {
 }
 
 export type HeroAnswer = { hire: boolean; name: string; female: boolean };
-export type HeroWindowOptions = { speed?: Speed; now?: () => number };
+export type HeroWindowOptions = {
+  speed?: Speed; now?: () => number;
+  /** Centre the window on this screen point (the starting city), kept on a screen of this size. */
+  at?: { x: number; y: number }; screen?: { width: number; height: number };
+};
 
 export class HeroWindow implements Win {
   readonly name = 'hero';
@@ -70,7 +75,10 @@ export class HeroWindow implements Win {
   private blinkTimer: ReturnType<typeof setTimeout> | null = null;
   private removedFlag = false;
 
+  private readonly content: Rect;
+
   constructor(private readonly a: Assets, private readonly ctl: GameController, private readonly offer: HeroOffer, opts: HeroWindowOptions = {}) {
+    this.content = opts.at && opts.screen ? centredContent(HERO_CONTENT, softShadowFrame(HERO_CONTENT), opts.at, opts.screen) : HERO_CONTENT;
     this.done = new Promise(res => { this.settle = res; });
     this.female = offer.female;
     this.speed = opts.speed ?? currentSpeed();
@@ -81,7 +89,7 @@ export class HeroWindow implements Win {
     this.field.selectAll();
   }
 
-  frame(): Rect { return softShadowFrame(HERO_CONTENT); }
+  frame(): Rect { return softShadowFrame(this.content); }
   takesText(): boolean { return true; }
 
   private stopBlink(): void {
@@ -110,8 +118,8 @@ export class HeroWindow implements Win {
   // main.c ShowHeroHire (the needsRedraw block)
   draw(p: Port, _active = true): void {
     this.removedFlag = false;
-    drawSoftShadow(p, HERO_CONTENT);
-    p.origin = { x: HERO_CONTENT.left, y: HERO_CONTENT.top };
+    drawSoftShadow(p, this.content);
+    p.origin = { x: this.content.left, y: this.content.top };
     const all = rect(0, 0, W, H);
     // the marble, then the edge pictures, each clipped to its strip
     drawMarble(p, W, H, EDGES);
@@ -170,7 +178,7 @@ export class HeroWindow implements Win {
     return this.a.strings[String(id)]?.[index - 1] || fallback;
   }
 
-  private local(e: MouseEv): [number, number] { return [e.x - HERO_CONTENT.left, e.y - HERO_CONTENT.top]; }
+  private local(e: MouseEv): [number, number] { return [e.x - this.content.left, e.y - this.content.top]; }
 
   mouseDown(e: MouseEv): void {
     const [x, y] = this.local(e);

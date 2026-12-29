@@ -9,7 +9,7 @@
 // menu bar, and the flow drives it (show -> show -> hide). The blink runs on its own cadence
 // read from the clock (the original's WaitNextEvent loop), so the render loop does not tick it.
 import type { Port } from '../../gfx/port';
-import { rect } from '../../gfx/bitmap';
+import { rect, type Rect } from '../../gfx/bitmap';
 
 /** main.c HelmetVoice's X, Y. */
 export const HELM_X = 357, HELM_Y = 124;
@@ -76,6 +76,15 @@ export type HelmetState = {
  *  than the screen is centred on the screen. */
 export const onScreen = (c: number, size: number, limit: number): number =>
   size >= limit ? Math.trunc((limit - size) / 2) : Math.max(0, Math.min(limit - size, Math.round(c - size / 2)));
+
+/** A window's content moved so that its frame is centred on the screen point `at` and stays on
+ *  the screen. */
+export function centredContent(content: Rect, frame: Rect, at: { x: number; y: number }, screen: { width: number; height: number }): Rect {
+  const w = content.right - content.left, h = content.bottom - content.top;
+  const left = onScreen(at.x, frame.right - frame.left, screen.width) + content.left - frame.left;
+  const top = onScreen(at.y, frame.bottom - frame.top, screen.height) + content.top - frame.top;
+  return rect(left, top, left + w, top + h);
+}
 
 export type HelmetDeps = {
   /** PICT 1050 / 1051 (the app's assets). */

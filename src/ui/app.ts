@@ -184,6 +184,8 @@ export class App {
   setup: SetupState | null = null;
   /** The running game (null before Begin Game). */
   game: { ctl: GameController; flow: GameFlow } | null = null;
+  /** A game is up, before its first turn plays (main.ts fits the screen to the window). */
+  onGameStart: () => void = () => {};
   /** The game's seed (?seed=N in development builds, else the clock at Begin Game). */
   seed: number | null = null;
   /** Called whenever the port needs redrawing (main.ts schedules a frame). */
@@ -471,6 +473,7 @@ export class App {
     const flow = new GameFlow(this.a, this.wm, ctl);
     flow.screen = () => this.viewport;
     this.game = { ctl, flow };
+    this.onGameStart();
     flow.onSaveAndEndTurn = () => this.command(CMD.saveAndEndTurn);
     if (lobby && relay) {
       // the turn relay (Phase B): the host's device applies every command (its own and the
@@ -540,6 +543,7 @@ export class App {
     const flow = new GameFlow(this.a, this.wm, ctl);
     flow.screen = () => this.viewport;
     this.game = { ctl, flow };
+    this.onGameStart();
     flow.onSaveAndEndTurn = () => this.command(CMD.saveAndEndTurn);
     this.onInvalidate();
     flow.onError = err => this.onError(err);

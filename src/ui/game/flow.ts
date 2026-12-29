@@ -1,3 +1,4 @@
+import type { HeroOffer } from '../../engine/state';
 // The game's turn flow in the app: plays the engine's events in order (the turn banner, the hero
 // offer, the turn-1 production windows, the computer sides' progress strips), dispatches the
 // menu commands and End Turn, and opens the screens the map interaction asks for. main.c
@@ -119,6 +120,11 @@ export class GameFlow {
     return this.ctl.cityOnScreen(cap.x, cap.y);
   }
 
+  /** The hero offer, over the side's starting city like the talking head and the banner. */
+  private heroWindow(offer: HeroOffer): HeroWindow {
+    return new HeroWindow(this.a, this.ctl, offer, { at: this.cityPoint(offer.player), screen: this.screen() });
+  }
+
   /** The talking head with one line (main.c HelmetVoice 32005): the eyes blink while the
    *  voice plays (the decoded buffer's seconds; the flow still awaits the play, so a slow
    *  decode extends the show like the original's channel-busy loop), 18 ticks (Wait(6))
@@ -227,7 +233,7 @@ export class GameFlow {
           // RINT11 with the offer; it stays until the next state (ShowHeroHire main.c:24944,
           // PPC FUN_10065d24 SelectMusic(4))
           selectMusic(MUSIC.hero);
-          const h = new HeroWindow(this.a, c, e.offer);
+          const h = this.heroWindow(e.offer);
           const ans = await this.modal(h, h.done);
           await this.playEvents(c.send({ type: 'answerHero', hire: ans.hire, name: ans.name, female: ans.female }));
           break;
@@ -1003,7 +1009,7 @@ export class GameFlow {
       c.phase = 'hero';
       c.onChange();
       selectMusic(MUSIC.hero);   // the offer's RINT11, as when it first showed
-      const h = new HeroWindow(this.a, c, offer);
+      const h = this.heroWindow(offer);
       const ans = await this.modal(h, h.done);
       await this.play(c.send({ type: 'answerHero', hire: ans.hire, name: ans.name, female: ans.female }));
       return;
