@@ -21,6 +21,7 @@ import { dice } from './rng';
 import { terrainAt } from './terrain';
 import { aiDist } from './move';
 import { ITEM_ST_CARRIED, ITEM_ST_NONE, addAlliesToStack } from './heroes';
+import { syncAIOrders } from './ai';
 import { isSpecialItem } from './init';
 import { addHistoryLine } from './history';
 
@@ -221,6 +222,7 @@ function rewardApply(s: GameState, w: World, me: number, kind: number, arg: numb
     case 3: {
       const t = questAllyType(s, w);
       if (arg > 0) addAlliesToStack(s, w, hr, t, arg);
+      syncAIOrders(s);           // a computer's reward can land mid-turn: each ally needs its order
       break;
     }
   }

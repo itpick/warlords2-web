@@ -17,6 +17,8 @@ import './save';
 import './search';
 import './orders';
 import './heroact';
+import './diplomacy';
+import './endgame';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -47,6 +49,8 @@ export type Command =
   | { type: 'takeItem'; army: number; item: number }             // Inspect Heroes: pick up (item index)
   | { type: 'dropItem'; army: number; item: number }
   | { type: 'plantFlag'; army: number }                            // Heroes > Plant Flag
+  | { type: 'propose'; side: number; state: number }   // Diplomatic Action (View 4302)
+  | { type: 'answerPeace'; accept: boolean }           // the computer sides' Offer of Peace
   | { type: 'save' };
 
 /** A notice line: a DAT index, and the name or number a `%s` in it takes. */
@@ -87,6 +91,9 @@ export type GameEvent =
   | { type: 'razed'; city: number }
   | { type: 'blessed'; site: number; count: number }              // FUN_10052900: View 1020, DAT 334 / 335 / 336 by the count
   | { type: 'searched'; site: number; hero: string; guardian: number; slain: boolean; found: Find }  // View 4100
+  | { type: 'diplomacy'; player: number; other: number; war: boolean }   // DAT 581 / 580, during a computer's turn
+  | { type: 'peaceOffer' }                                        // View 4500; waits for answerPeace
+  | { type: 'gameWon'; player: number }                           // View 4510
   | { type: 'saved' };
 
 export type Applied = { state: GameState; events: GameEvent[] };

@@ -91,6 +91,7 @@ export interface Player {
   notoriety: number;                 // gs+0x1122
   heroGender: number;                // gs+0x594 (0 male, 1 female), last hired hero
   nextRef: Point;                    // Next Group reference (FUN_100558f8: the capital at turn start)
+  off?: boolean;                     // gs+0xC0 = 6: not in this game
 }
 
 /** One front, the original's 0x5C bytes at block+0x24c (main.c AIFront). */
@@ -165,7 +166,12 @@ export type HeroOffer = { player: number; city: number; name: string; female: bo
 /** What the engine waits for besides the hero offer (answerTreaty / answerVictory). */
 export type Decision =
   | { kind: 'treaty'; armies: number[]; to: Point; owner: number }
-  | { kind: 'victory'; city: number; who: string; lines: [number, number]; enabled: boolean[]; def: number };
+  | { kind: 'victory'; city: number; who: string; lines: [number, number]; enabled: boolean[]; def: number }
+  | { kind: 'peace' };
+
+/** One line of the Production report: kind 0 a vectored unit arrived, 1 one was made and sent on,
+ *  2 one was made here. from / to are city indices; to -2 is the side's Standard. */
+export interface Produced { kind: 0 | 1 | 2; type: number; from: number; to: number }
 
 export interface GameItem { name: string; type: number; value: number; status: number; carrier: number; x: number; y: number }
 
@@ -237,5 +243,13 @@ export interface GameState extends RngState {
   quests?: QuestRec[];
   /** The game has stopped: 'noHuman' when the last human side fell (the original lets the
    *  computer sides play on: milestone 4). */
-  over: 'noHuman' | null;
+  over: 'noHuman' | 'won' | null;
+  /** The winning side (gs+0x15c set), once over is 'won'. */
+  winner?: number;
+  /** gs+0x160: the computer sides' Offer of Peace has been made. */
+  offerMade?: boolean;
+  /** The current human side's production report, made at its turn start (FUN_1004a854). */
+  produced?: Produced[];
+  /** History > Triumphs, 8 x 8 x 5 counters (engine triumphs.ts). */
+  triumphs?: number[];
 }

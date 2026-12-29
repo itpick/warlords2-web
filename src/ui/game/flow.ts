@@ -35,6 +35,8 @@ import { MAP_VIEW_H, MAP_VIEW_W } from './layout';
 import { SITE_SAGE } from '../../engine/init';
 import { SageWindow, SearchWindow, SiteWindow } from './sitewins';
 import { AskWindow } from './askwin';
+import { InfoMenus, isInfoCommand } from './infomenu';
+import { ConquestWindow, PeaceWindow } from './peacewin';
 import type { GameController, UiRequest } from './controller';
 import { CMD, commandEnabled, ownTurn } from './menus';
 import { orderCommand, showSignpost, type OrdersHost } from './ordersflow';
@@ -51,6 +53,7 @@ export class GameFlow {
   private running = 0;
   /** The modal window the flow waits on (the player's turn to act), or null. */
   private waiting: Win | null = null;
+  private readonly info = new InfoMenus();
   /** SysBeep count (sound is milestone 5; tests read it). */
   beeps = 0;
   /** Screens and notices of later milestones the flow was asked for (placeholders). */
@@ -248,6 +251,22 @@ export class GameFlow {
         case 'sideEliminated':
           await this.notice([formatElim(this.a.dat[e.line] ?? '', this.ctl.state.players[e.player]?.name ?? '')]);
           break;
+        case 'peaceOffer':
+          await this.peaceOffer();
+          break;
+        case 'gameWon':
+          await this.gameWon(e.player);
+          c.phase = 'over';
+          break;
+        case 'diplomacy':
+          // FUN_1003cac4(DAT 581 / 580, 20 ticks) in the computer turn's info strip
+          if (this.aiRun && c.ai) {
+            const msg = formatElim(this.a.dat[e.war ? 581 : 580] ?? '', c.state.players[e.other]?.name ?? '');
+            c.ai = { ...c.ai, msg };
+            c.onChange();
+            await this.tick(20);
+          }
+          break;
         case 'noHumanLeft':
           await this.notice([this.a.dat[215] ?? '', this.a.dat[216] ?? '']);
           if (this.ctl.state.over) this.ctl.phase = 'over';
@@ -431,7 +450,9 @@ export class GameFlow {
         this.ctl.send({ type: 'plantFlag', army: flagBearer(this.ctl.state, this.ctl.w, this.ctl.selectedArmies().slice(0, 1)) });
         this.ctl.onChange();
         return;
-      default: if (!orderCommand(this.orders(), cmd)) this.beep();
+      default:
+        if (isInfoCommand(cmd)) this.spawn(this.showInfo(cmd));
+        else if (!orderCommand(this.orders(), cmd)) this.beep();
     }
   }
 
@@ -443,6 +464,14 @@ export class GameFlow {
       notice: lines => this.notice(lines),
       flow: body => this.spawn(this.dialog(body)),
     };
+  }
+
+  /** A Reports or History window. */
+  private showInfo(cmd: number): Promise<void> {
+    return this.dialog(() => {
+      const { win, done } = this.info.window(this.ctl, cmd, this.wm);
+      return this.modal(win, done);
+    });
   }
 
   /** Runs a window the player opened, in the 'dialog' phase. */
@@ -495,6 +524,28 @@ export class GameFlow {
         return null;
       },
     };
+  }
+
+  /** View 4500: the answer goes to the engine; a refusal is answered at once, then its page. */
+  private async peaceOffer(): Promise<void> {
+    const c = this.ctl;
+    c.phase = 'dialog';
+    c.onChange();
+    const w = new PeaceWindow(this.a);
+    w.onChange = () => c.onChange();
+    await this.modal(w, w.closed);
+    await this.playEvents(c.send({ type: 'answerPeace', accept: w.accepted }));
+  }
+
+  private async gameWon(player: number): Promise<void> {
+    const c = this.ctl;
+    // FUN_1003d094: a computer left alone is named (DAT 221) before the victory screen
+    if (c.state.players[player]?.human !== true)
+      await this.notice([formatElim(this.a.dat[221] ?? '', c.state.players[player]?.name ?? '')]);
+    c.phase = 'dialog';
+    c.onChange();
+    const w = new ConquestWindow(this.a);
+    await this.modal(w, w.closed);
   }
 
   /** Heroes > Search… and the "?" slot (PPC FUN_1005447c) for the selected stack. At a temple a
@@ -846,6 +897,20 @@ export class GameFlow {
       const h = new HeroWindow(this.a, c, offer);
       const ans = await this.modal(h, h.done);
       await this.play(c.send({ type: 'answerHero', hire: ans.hire, name: ans.name, female: ans.female }));
+      return;
+    }
+    if (c.state.decision?.kind === 'peace') {
+      this.running++;
+      try {
+        await this.peaceOffer();
+      } finally {
+        this.running--;
+        if (this.running === 0) {
+          c.phase = c.state.over ? 'over' : 'play';
+          c.controlsLive = c.shortcutsLive = c.phase === 'play';
+          c.onChange();
+        }
+      }
       return;
     }
     if (c.state.decision?.kind === 'victory') {
