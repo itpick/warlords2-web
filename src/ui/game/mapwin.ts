@@ -289,16 +289,23 @@ export function drawMapTitle(p: Port, ctl: GameController): void {
   p.clip = null;
   const key = p.clut.color2Index([255, 0, 255]), size = 24, h = size + 10;
   p.textFont('Illuria'); p.textSize(size);
-  [ctl.mapName, ctl.saveName ?? 'untitled'].forEach((text, line) => {
+  // the area is the touch view's Escape button: a raised edge, and Esc under the names
+  const rows = [ctl.mapName, ctl.saveName ?? 'untitled', 'Esc'], n = rows.length;
+  const light = p.clut.color2Index([230, 230, 230]), dark = p.clut.color2Index([50, 50, 50]);
+  for (let k = 0; k < 4; k++) {
+    for (let x = to.left + k; x < to.right - k; x++) { p.setCPixel(x, to.top + k, light); p.setCPixel(x, to.bottom - 1 - k, dark); }
+    for (let y = to.top + k; y < to.bottom - k; y++) { p.setCPixel(to.left + k, y, light); p.setCPixel(to.right - 1 - k, y, dark); }
+  }
+  rows.forEach((text, line) => {
     const w = Math.min(p.width, p.stringWidth(text) + 4);
-    const scale = Math.min((W - 8) / w, H / 2 / h);
+    const scale = Math.min((W - 16) / w, (H - 8) / n / h);
     // the line at its own size on a key colour, taken off the port and put back
     const under = copyPixels(p, rect(0, 0, w, h));
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) p.setCPixel(x, y, key);
     drawEmbossedString(p, text, 2, size, CREAM);
     const art = copyPixels(p, rect(0, 0, w, h));
     for (let y = 0; y < h; y++) p.pixels.set(under.subarray(y * w, (y + 1) * w), y * p.width);
-    const left = to.left + Math.trunc((W - w * scale) / 2), top = to.top + Math.trunc((line * H) / 2 + (H / 2 - h * scale) / 2);
+    const left = to.left + Math.trunc((W - w * scale) / 2), top = to.top + 4 + Math.trunc((line * (H - 8)) / n + ((H - 8) / n - h * scale) / 2);
     for (let y = 0; y < Math.trunc(h * scale); y++) for (let x = 0; x < Math.trunc(w * scale); x++) {
       const ink = art[Math.trunc(y / scale) * w + Math.trunc(x / scale)]!;
       if (ink !== key) p.setCPixel(left + x, top + y, ink);

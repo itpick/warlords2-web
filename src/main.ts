@@ -134,7 +134,10 @@ function layoutChrome() {
     }
   }
 }
+/** The window's size the canvas was last fitted to. */
+let sizedFor = '';
 function rescale() {
+  sizedFor = `${window.innerWidth}x${window.innerHeight}`;
   const { w: dw, h: dh } = desktopSize();
   const v = { w: window.innerWidth, h: window.innerHeight };
   scale = pinnedScale > 0 ? Math.trunc(pinnedScale) : fitScale(v.w, v.h, dw, dh);
@@ -351,7 +354,14 @@ async function boot() {
   // The idle pass (MacApp DoSetCursor; PPC FUN_10083144): the map cursor follows a changed
   // selection, a finished move or a new turn with the pointer at rest, as the original's
   // cursor is recomputed on every idle, not only on mouse motion.
-  setInterval(() => app.idle(), 50);
+  // and a phone mid-rotation can report a half-turned screen with no later event, so the size
+  // and the places of the page's buttons are checked here too
+  setInterval(() => {
+    app.idle();
+    if (!touchDevice()) return;
+    if (sizedFor !== `${window.innerWidth}x${window.innerHeight}`) { rescale(); app.onInvalidate(); }
+    placeTouchBox(); placePointer();
+  }, 50);
 
   canvas.style.touchAction = 'none';   // pointer events, not browser panning/zooming, on the desktop
   // Audio needs a user gesture before browsers allow it: the first click or key unlocks

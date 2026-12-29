@@ -232,7 +232,7 @@ export class App {
     inspect: e => { this.inspect(e); },
     direct: (x, y) => {
       const r = this.game?.ctl.layout.places?.overview;
-      return !!r && !this.focusRect() && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+      return !this.focusRect() && (this.onEsc(x, y) || (!!r && x >= r.left && x < r.right && y >= r.top && y < r.bottom));
     },
     bounds: () => this.pointerArea ?? { x: 0, y: 0, ...this.viewport },
     zoomStep: (dir, focus) => {
@@ -571,7 +571,13 @@ export class App {
   private get barHidden(): boolean { return !!this.game?.ctl.layout.dock; }
 
   /** 'beep' for a press outside the modal window (SysBeep; sound is milestone 5). */
+  /** The press is on the touch view's title, which is its Escape key. */
+  private onEsc(x: number, y: number): boolean {
+    const t = this.game?.ctl.layout.title;
+    return !!t && x >= t.left && x < t.right && y >= t.top && y < t.bottom;
+  }
   mouseDown(e: MouseEv): 'beep' | void {
+    if (this.onEsc(e.x, e.y)) { this.key({ key: 'Escape', repeat: false, mods: NO_MODS }); this.onInvalidate(); return; }
     if (!this.barHidden && this.menus.mouseDown(e)) { this.menuPress = true; this.onInvalidate(); return; }
     return this.wm.mouseDown(e);
   }

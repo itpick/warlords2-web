@@ -62,6 +62,12 @@ export function siteMarkExplored(s: GameState, si: number): void {
   if (c.x >= 0 && c.y >= 0 && c.x < MAP_W && c.y < MAP_H) s.tileFlags[c.y * MAP_W + c.x] = s.tileFlags[c.y * MAP_W + c.x]! | 0x40;
 }
 
+/** Guardian g's strength: the scenario's big-endian word at SCN+0x1006+2g (main.c sGuardStr). */
+export function guardianStrength(w: World, g: number): number {
+  const scn = w.scenario.scn;
+  return g <= 9 ? (((scn[0x1006 + g * 2]! << 8) | scn[0x1007 + g * 2]!) << 16) >> 16 : 0;
+}
+
 /** main.c SiteGuardianFight (PPC FUN_1005310c): with n the units of any owner on the hero's tile,
  *  the hero is slain when (short)(3n + (heroStr + battle items - guardian) * 5 + 90) <
  *  Dice(1,100,0). Win: the guardian is gone. Loss: the hero's slot empties, its items drop. */
@@ -72,8 +78,7 @@ export function siteGuardianFight(s: GameState, w: World, rec: number, si: numbe
   const slot = a.types.indexOf(0x1c);
   const heroStr = slot >= 0 ? a.strength[slot]! : 0;
   const items = heroItemBonus(s, rec).battle;
-  const scn = w.scenario.scn;
-  const gStr = g <= 9 ? ((scn[0x1006 + g * 2]! | (scn[0x1007 + g * 2]! << 8)) << 16) >> 16 : 0;
+  const gStr = guardianStrength(w, g);
   let units = 0;
   for (const o of s.armies) if (o.x === a.x && o.y === a.y) units += o.types.filter(t => t !== EMPTY).length;
   const v = (((3 * units + (heroStr + items - gStr) * 5 + 90) << 16) >> 16);
