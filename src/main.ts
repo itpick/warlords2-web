@@ -275,7 +275,12 @@ function mountWideToggle(): void {
 function mountSpeedToggle(): void {
   const box = document.createElement('div');
   box.id = 'speed';
-  const modes: Speed[] = ['original', 'fast'];
+  const modes: Speed[] = ['original', 'quick', 'fast'];
+  const labels: Record<Speed, [string, string]> = {
+    original: ['Original speed', 'Original pacing, including the WAR hold'],
+    quick: ['Fast speed', 'Armies walk at the original pace; battles and the turns between sides are quicker'],
+    fast: ['Faster speed', 'Skip the waits and animations'],
+  };
   const buttons = new Map<Speed, HTMLButtonElement>();
   const paint = () => {
     const cur = speed();
@@ -284,8 +289,7 @@ function mountSpeedToggle(): void {
   for (const mode of modes) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = mode === 'original' ? 'Original speed' : 'Fast speed';
-    b.title = mode === 'original' ? 'Original pacing, including the WAR hold' : 'Fast speed: skip the waits and animations';
+    [b.textContent, b.title] = labels[mode];
     // mousedown preventDefault keeps focus on the game (Space/Enter must not activate the button)
     b.addEventListener('mousedown', e => e.preventDefault());
     b.addEventListener('click', () => { setSpeed(mode); paint(); });

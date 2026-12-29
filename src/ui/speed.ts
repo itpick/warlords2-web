@@ -2,16 +2,20 @@
 // original's pacing by default. Every timed pause in a screen goes through wait(), so the
 // mode is decided in one place.
 //
+// Three modes: 'original' (the original's pacing), 'quick' (shown as "Fast": armies walk at the
+// original's pace, but battles run 2.5x as fast and computer sides follow each other closely) and
+// 'fast' (shown as "Faster": no waits or animations; the value predates the label).
+//
 // The speed control (main.ts, both builds) stores the choice in localStorage, and a saved
 // choice wins. On a fresh load with nothing saved, ?speed=original / ?speed=fast pick one.
 
-export type Speed = 'fast' | 'original';
+export type Speed = 'fast' | 'quick' | 'original';
 
 /** localStorage key for the speed control. */
 export const SPEED_KEY = 'wl.speed';
 
 function savedChoice(saved: string | null): Speed | null {
-  return saved === 'fast' || saved === 'original' ? saved : null;
+  return saved === 'fast' || saved === 'quick' || saved === 'original' ? saved : null;
 }
 
 /** Decides the mode from the build kind, a saved choice, and the page's query string

@@ -204,7 +204,7 @@ export class HeroWindow implements Win {
   key(e: KeyEv): boolean {
     if (this.settled) return false;
     // keys are ignored for the first 30 ticks (fast mode has no guard; it is a pacing pause)
-    if (this.speed === 'original' && this.now() - this.opened < KEY_GUARD_MS) return true;
+    if (this.speed !== 'fast' && this.now() - this.opened < KEY_GUARD_MS) return true;
     // MacApp modal: command keys go to the (disabled) menus, never into the field; Cmd-. is the
     // cancel key ('dont', paid offers only)
     if (e.mods.command) {

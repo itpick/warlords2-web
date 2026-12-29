@@ -56,6 +56,9 @@ const TICK_MS = 1000 / 60;
 /** main.c AdvanceToNextPlayer: a computer side's strip stays up until 105 ticks after its start
  *  and 60 after its end (PPC FUN_1000d808). */
 const AI_HOLD_FROM_START = 105, AI_HOLD_FROM_END = 60;
+/** The 'quick' mode: how much faster battles run, and the ticks a computer side's strip is held
+ *  when its armies moved, and when nothing of it was shown. */
+const QUICK_BATTLE = 2.5, QUICK_HOLD_MOVED = 20, QUICK_HOLD_IDLE = 4;
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -316,7 +319,7 @@ export class GameFlow {
   }
 
   /** The computer turn being played: its side, when its strip went up. */
-  private aiRun: { player: number; start: number } | null = null;
+  private aiRun: { player: number; start: number; moved: boolean } | null = null;
 
   /** main.c AdvanceToNextPlayer, a computer side: selection cleared, the buttons grey, the side's
    *  strip at 5 (ExecuteAITurn follows: aiProgress, aiShow / aiStep, battles, then aiTurnEnd). */
@@ -330,7 +333,7 @@ export class GameFlow {
     c.selection = null; c.preview = null;
     c.controlsLive = false;
     c.shortcutsLive = false;
-    this.aiRun = { player, start: now() };
+    this.aiRun = { player, start: now(), moved: false };
     c.ai = { player, progress: 5 };
     this.onAiProgress(player, 5);
     c.onChange();
@@ -380,6 +383,7 @@ export class GameFlow {
   /** main.c AIAnimateStep: the shown stack one tile on, RevealTile, the map redrawn, 1 tick. */
   private async aiStep(e: Extract<GameEvent, { type: 'aiStep' }>): Promise<void> {
     const c = this.ctl;
+    if (this.aiRun) this.aiRun.moved = true;
     c.anim = { armies: e.armies, at: e.at };
     if (c.display?.selection) c.display = { ...c.display, selection: { ...c.display.selection } };
     c.reveal(e.at.x, e.at.y);
@@ -398,13 +402,14 @@ export class GameFlow {
     const shown = !c.state.options.hiddenMap || c.state.players[e.attSide]?.observe === true;
     const fast = this.speedMode() === 'fast';
     if (!(humanDef || (shown && !fast))) return;
+    if (this.aiRun) this.aiRun.moved = true;
     const run = this.aiRun;
     if (run && c.ai) {
       const name = e.defSide >= 0 && e.defSide < 8 ? c.state.players[e.defSide]?.name ?? '' : '';
       const msg = e.defSide >= 0 && e.defSide < 8 ? formatElim(this.a.dat[754] ?? '%s, you are being attacked!', name) : (this.a.dat[755] ?? '');
       c.ai = { ...c.ai, msg };
       c.onChange();
-      await this.tick(15);
+      await this.battleTicks(15);
     }
     c.phase = 'battle';
     c.onChange();
@@ -413,7 +418,7 @@ export class GameFlow {
     if (!fast) {
       let lastKill = -1;
       while (bw.phase().kind !== 'result') {
-        await this.pause(TICK_MS);
+        await this.battleTicks(1);
         bw.elapse(1);
         const ph = bw.phase();
         if (ph.kind === 'boom' && ph.kill !== lastKill) {
@@ -422,7 +427,7 @@ export class GameFlow {
         }
         c.onChange();
       }
-      await this.tick(50);
+      await this.battleTicks(50);
     }
     bw.close();
     this.wm.remove(bw);
@@ -442,11 +447,18 @@ export class GameFlow {
     if (c.display) c.display = { ...c.display, selection: null };
     c.onChange();
     const end = now();
-    await wait(Math.max(AI_HOLD_FROM_END * TICK_MS, start + AI_HOLD_FROM_START * TICK_MS - end));
+    if (this.speedMode() === 'quick')
+      await this.pause((this.aiRun?.moved ? QUICK_HOLD_MOVED : QUICK_HOLD_IDLE) * TICK_MS);
+    else await wait(Math.max(AI_HOLD_FROM_END * TICK_MS, start + AI_HOLD_FROM_START * TICK_MS - end));
     this.aiRun = null;
     c.ai = null;
     c.selection = null;   // FUN_1000d808: halo off
     c.onChange();
+  }
+
+  /** `n` ticks of a battle: the original's, 2.5x as fast in 'quick' mode (not used in fast). */
+  private battleTicks(n: number): Promise<void> {
+    return this.pause(n * TICK_MS / (this.speedMode() === 'quick' ? QUICK_BATTLE : 1));
   }
 
   /** `n` ticks at the original's pacing (none in fast mode). */
@@ -897,7 +909,7 @@ export class GameFlow {
       playSnd(soundForWarIntro(human)!);
       c.warAt = battle.at;
       c.onChange();
-      await this.pause(war.ticks * TICK_MS);
+      await this.battleTicks(war.ticks);
       c.warAt = null;
     }
     const bw = new BattleWindow(this.a, battle, { speed: this.speedMode() });
@@ -905,7 +917,7 @@ export class GameFlow {
       this.wm.add(bw);
       let lastKill = -1;
       while (bw.phase().kind !== 'result') {
-        await this.pause(TICK_MS);
+        await this.battleTicks(1);
         bw.elapse(1);
         // each kill fires its sound once, at its boom step (ShowBattle's kill loop:
         // PlaySound(attDied ? SND_ARMY : SND_ARMY2), main.c:18227)

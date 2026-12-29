@@ -540,7 +540,7 @@ export class CityWindow implements Win {
   /** main.c ShowCityWindow's key handling: Return / Enter = Done, Escape cancels. */
   key(e: KeyEv): boolean {
     if (this.settled) return false;
-    if (this.speed === 'original' && this.now() - this.opened < KEY_GUARD_MS) return true;
+    if (this.speed !== 'fast' && this.now() - this.opened < KEY_GUARD_MS) return true;
     if (e.mods.command) return false;
     if (e.key === 'Enter' || e.key === 'Return') { this.finish(true); return true; }
     if (e.key === 'Escape') { this.finish(false); return true; }
