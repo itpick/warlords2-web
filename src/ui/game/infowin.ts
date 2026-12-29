@@ -40,9 +40,20 @@ function drawViewTextCentred(p: Port, v: Rect, s: string): void {
   p.drawString(s);
 }
 
-/** The slot rect of the stack panel (window-local): ring/sprite at (L, T). */
-const slotL = (i: number) => 8 + 47 * (i % 4), slotT = (i: number) => (i < 4 ? 2 : 66);
-const checkL = (i: number) => 4 + 47 * (i % 4), checkT = (i: number) => (i < 4 ? 46 : 110);
+/** Where slot i of the stack panel sits (window-local): the ring and sprite, the move points,
+ *  the check/X (its art at check.x, its hit box `box` wide). `compact` is the touch view's
+ *  shorter panel: the same art with the margins closed up, the check beside the move points. */
+export function stackSpots(i: number, compact: boolean) {
+  const x = 8 + 47 * (i % 4);
+  if (compact) {
+    const y = i < 4 ? 0 : 49;
+    return { ring: { x, y }, digits: { x, y: y + 34 }, check: { x: x + 18, y: y + 31 }, box: 22 };
+  }
+  const y = i < 4 ? 2 : 66;
+  return { ring: { x, y }, digits: { x: x + 8, y: y + 31 }, check: { x: x - 4, y: i < 4 ? 46 : 110 }, box: 33 };
+}
+/** The panel is the shortened one (the touch view). */
+const compactPanel = (ctl: GameController): boolean => !!ctl.layout.places;
 
 /** main.c DrawStackPanel (PPC FUN_100810e8 / FUN_1000873c), content at (L0, T0): eight rings
  *  ABITS (((player + group) & 7) + 1) * 32 (empty 512) with the sprite (faded when not
@@ -56,16 +67,16 @@ function drawStackPanel(p: Port, ctl: GameController, L0: number, T0: number): v
   const slots = (ctl.display?.info ? ctl.display.selection : ctl.selection)?.slots;
   if (!slots) return;
   const player = s.current;
-  const C = stackChecks(slots);
+  const C = stackChecks(slots), compact = compactPanel(ctl);
   let groupMove = 999, allSel = true;
   for (let i = 0; i < MAX_STACK; i++) {
-    const L = L0 + slotL(i), T = T0 + slotT(i);
+    const at = stackSpots(i, compact), L = L0 + at.ring.x, T = T0 + at.ring.y;
     const sl = slots[i], a = sl ? s.armies[sl.army] : undefined;
     if (!sl || !a) { blitAbits(p, 512, 0, 31, 30, L, T); continue; }
     blitAbits(p, (((player + sl.group) & 7) + 1) * 32, 0, 31, 30, L, T);
     drawArmySprite(p, ctl.a, a.owner, a.sprite, L, T, !sl.selected);
-    drawAbitsNumber(p, a.mp, L + 8, T + 31);
-    if (C[i] !== 'hidden') blitAbits(p, 456, C[i] === 'check' ? 16 : 0, 20, 16, L0 + checkL(i) + 8, T0 + checkT(i));
+    drawAbitsNumber(p, a.mp, L0 + at.digits.x, T0 + at.digits.y);
+    if (C[i] !== 'hidden') blitAbits(p, 456, C[i] === 'check' ? 16 : 0, 20, 16, L0 + at.check.x + (compact ? 0 : 8), T0 + at.check.y);
     if (sl.selected) groupMove = Math.min(groupMove, a.mp);
     else allSel = false;
   }
@@ -93,11 +104,11 @@ function drawStackPanel(p: Port, ctl: GameController, L0: number, T0: number): v
  *  a shown check/X box (33x16), the Grp button (186..217, 77..95); null elsewhere. */
 export function stackPanelHit(ctl: GameController, x: number, y: number): { kind: 'ring' | 'check'; slot: number } | { kind: 'grp' } | null {
   const slots = ctl.selection?.slots ?? [];
-  const C = stackChecks(slots);
+  const C = stackChecks(slots), compact = compactPanel(ctl);
   for (let i = 0; i < slots.length; i++) {
-    const L = slotL(i), T = slotT(i), cl = checkL(i), ct = checkT(i);
-    if (x >= L && x < L + 32 && y >= T && y < T + 42) return { kind: 'ring', slot: i };
-    if (C[i] !== 'hidden' && x >= cl && x < cl + 33 && y >= ct && y < ct + 16) return { kind: 'check', slot: i };
+    const at = stackSpots(i, compact), L = at.ring.x, T = at.ring.y, c = at.check;
+    if (C[i] !== 'hidden' && x >= c.x && x < c.x + at.box && y >= c.y && y < c.y + 16) return { kind: 'check', slot: i };
+    if (x >= L && x < L + 32 && y >= T && y < T + (compact ? 47 : 42)) return { kind: 'ring', slot: i };
   }
   if (x >= 186 && x < 218 && y >= 77 && y < 96) return { kind: 'grp' };
   return null;
@@ -151,6 +162,7 @@ export function stackPanelClick(ctl: GameController, x: number, y: number): bool
 /** The idle treasury (main.c HandleUpdate, info area): ABITS castle / chest / coins / hand and
  *  the current side's cities (sType < 2), gold, income and upkeep in embossed cream Illuria 17. */
 function drawTreasury(p: Port, ctl: GameController, L: number, T: number): void {
+  if (compactPanel(ctl)) T -= 4;   // the lower row clear of the shortened panel's edge
   const s = ctl.infoState(), cur = s.current;
   const cities = s.cities.filter(c => c.sType < 2 && c.owner === cur).length;
   const vals = [cities, s.players[cur]!.gold, playerIncome(s, cur), playerUpkeep(s, cur)];
@@ -222,7 +234,7 @@ function drawAiStrip(p: Port, ctl: GameController, r: Rect): void {
     const o = (y * b.width + stripSrc(x)) * 4, cr = b.rgba[o]!, cg = b.rgba[o + 1]!, cb = b.rgba[o + 2]!;
     if (cr === key[0] && cg === key[1] && cb === key[2]) continue;
     const c: RGB = x < w ? [cr, cg, cb] : [half(cr, 0xdddd), half(cg, 0xdddd), half(cb, 0xffff)];
-    p.setCPixel(r.left + 21 + x, r.top + 90 + y, p.clut.color2Index(c));
+    p.setCPixel(r.left + 21 + x, r.top + (compactPanel(ctl) ? 60 : 90) + y, p.clut.color2Index(c));
   }
 }
 

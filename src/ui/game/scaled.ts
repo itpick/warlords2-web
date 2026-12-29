@@ -5,6 +5,7 @@ import type { Rect } from '../../gfx/bitmap';
 import type { Win } from '../wm';
 import type { MouseEv } from '../events';
 import type { GameController } from './controller';
+import { INFO_SHOWN } from './layout';
 
 /** The port's pixels in `r` (screen coordinates), row by row. */
 export function copyPixels(p: Port, r: Rect): Uint8Array {
@@ -25,14 +26,20 @@ export class ScaledPanel implements Win {
   /** Where the panel is shown enlarged; undefined outside the touch view. */
   private place(): Rect | undefined { return this.ctl.layout.places?.[this.panel]; }
   frame(): Rect { return this.place() ?? this.inner.frame(); }
+  /** The 1x rect that is enlarged: the info panel's lower quarter is left off (its contents
+   *  are laid out to fit what is left). */
+  private source(): Rect {
+    const from = this.ctl.layout[this.panel];
+    return this.panel === 'info' ? { ...from, bottom: from.top + Math.round((from.bottom - from.top) * INFO_SHOWN) } : from;
+  }
   draw(p: Port, active: boolean): void {
     const to = this.place();
     if (!to) { this.inner.draw(p, active); return; }
-    const from = this.ctl.layout[this.panel], w = from.right - from.left, h = from.bottom - from.top;
-    const under = copyPixels(p, from);
+    const whole = this.ctl.layout[this.panel], from = this.source(), w = from.right - from.left, h = from.bottom - from.top;
+    const under = copyPixels(p, whole);
     this.inner.draw(p, active);
     const art = copyPixels(p, from);
-    for (let y = 0; y < h; y++) p.pixels.set(under.subarray(y * w, (y + 1) * w), (from.top + y) * p.width + from.left);
+    for (let y = 0; y < whole.bottom - whole.top; y++) p.pixels.set(under.subarray(y * w, (y + 1) * w), (whole.top + y) * p.width + whole.left);
     const W = to.right - to.left, H = to.bottom - to.top;
     for (let y = 0; y < H && to.top + y < p.height; y++) {
       const row = Math.trunc((y * h) / H) * w;
@@ -43,7 +50,7 @@ export class ScaledPanel implements Win {
   private back(e: MouseEv): MouseEv {
     const to = this.place();
     if (!to) return e;
-    const from = this.ctl.layout[this.panel];
+    const from = this.source();
     const map = (v: number, a: number, aLen: number, b: number, bLen: number) => b + Math.floor(((v - a) * bLen) / aLen);
     return {
       ...e,

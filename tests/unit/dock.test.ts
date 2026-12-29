@@ -1,6 +1,6 @@
 // The pointer over the floating panels, and the touch view's docked right-hand column.
 import { describe, expect, test } from 'vitest';
-import { gameLayout } from '../../src/ui/game/layout';
+import { CLASSIC_LAYOUT, gameLayout } from '../../src/ui/game/layout';
 import { App } from '../../src/ui/app';
 import { testAssets } from '../util/harness';
 import { ev, kev } from '../util/events';
@@ -32,9 +32,10 @@ describe('the docked column (touch view)', () => {
     expect(gameLayout({ width: 1662, height: 768 }, 1).dock).toBeUndefined();
   });
 
-  test('the control and info panels are twice their size and everything fits the screen', () => {
+  test('the control panel is twice its size, the info panel three quarters of that, and everything fits the screen', () => {
     const L = gameLayout({ width: 1662, height: 768 }, 1, true), P = L.places!;
-    for (const k of ['control', 'info'] as const) expect(P[k].bottom - P[k].top).toBe(2 * (L[k].bottom - L[k].top));
+    expect(P.control.bottom - P.control.top).toBe(2 * (L.control.bottom - L.control.top));
+    expect(P.info.bottom - P.info.top).toBe(Math.round(1.5 * (L.info.bottom - L.info.top)));
     expect([P.control.top - P.overview.bottom, P.info.top - P.control.bottom]).toEqual([5, 5]);
     expect(P.info.bottom).toBeLessThanOrEqual(768);
     expect(L.buttons!.left).toBeGreaterThan(P.overview.right);
@@ -57,6 +58,17 @@ describe('the docked column (touch view)', () => {
     expect(L.buttons!.right).toBe(W);
     expect(L.title!.top).toBe(0);
     expect(L.buttons!.top).toBe(L.title!.bottom);
+  });
+
+  test('the info panel is a quarter shorter, and the minimap takes the room', () => {
+    for (const [W, H] of [[1024, 2216], [1600, 740]] as const) {
+      const L = gameLayout({ width: W, height: H }, 1, true), P = L.places!;
+      const shape = (r: { left: number; right: number; top: number; bottom: number }) => (r.bottom - r.top) / (r.right - r.left);
+      expect(shape(P.info)).toBeCloseTo(0.75 * shape(L.info), 1);
+      expect(P.info.bottom).toBeLessThanOrEqual(H);
+    }
+    const up = gameLayout({ width: 1024, height: 2216 }, 1, true).places!.overview;
+    expect(up.right - up.left).toBeGreaterThanOrEqual(Math.round(1.75 * (CLASSIC_LAYOUT.overview.right - CLASSIC_LAYOUT.overview.left)));
   });
 
   test('the map has no title bar or scroll bars: it fills the screen from the top, edge to edge', () => {

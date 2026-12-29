@@ -76,6 +76,10 @@ const CONTENT_BOTTOM_INSET = CLASSIC.height - MAP_CONTENT.bottom;
 const FLOATER_RIGHT_INSET = CLASSIC.width - OVERVIEW.right;
 const MAP_OVER_FLOATERS = MAP_CONTENT.right - OVERVIEW.left;
 
+/** The touch view shows the info panel in this much of its height (infowin.ts closes up its
+ *  margins to fit). */
+export const INFO_SHOWN = 3 / 4;
+
 /** The wide-mode geometry of a viewport and zoom: the formulas of the constants evaluated on
  *  the real size. gameLayout(CLASSIC, 1) equals the constants exactly (checked in widemode). */
 export function gameLayout(vp: Viewport, zoom: ZoomLevel = 1, docked = false): Layout {
@@ -95,7 +99,7 @@ export function gameLayout(vp: Viewport, zoom: ZoomLevel = 1, docked = false): L
   // height is left, the page's buttons beside it
   const PW = OVERVIEW.right - OVERVIEW.left, GAP = 5;
   const colLeft = vp.width - 2 * PW;
-  const ch2 = 2 * (CONTROL.bottom - CONTROL.top), ih2 = 2 * (INFO.bottom - INFO.top);
+  const ch2 = 2 * (CONTROL.bottom - CONTROL.top), ih2 = Math.round(2 * INFO_SHOWN * (INFO.bottom - INFO.top));
   const mini = Math.min(4 / 3, (vp.height - ch2 - ih2 - 2 * GAP) / (OVERVIEW.bottom - OVERVIEW.top));
   const miniW = Math.round(PW * mini), miniH = Math.round((OVERVIEW.bottom - OVERVIEW.top) * mini);
   const places = {
@@ -107,9 +111,9 @@ export function gameLayout(vp: Viewport, zoom: ZoomLevel = 1, docked = false): L
   // control and info panels side by side across the bottom, the map between
   const upright = docked && vp.height > vp.width;
   const half = Math.trunc((vp.width - GAP) / 2), k = half / PW;
-  const ctlH = Math.round((CONTROL.bottom - CONTROL.top) * k), infoH = Math.round((INFO.bottom - INFO.top) * k);
+  const ctlH = Math.round((CONTROL.bottom - CONTROL.top) * k), infoH = Math.round((INFO.bottom - INFO.top) * INFO_SHOWN * k);
   const rowTop = vp.height - Math.max(ctlH, infoH);
-  const upW = Math.round(1.5 * PW), upH = Math.round(1.5 * (OVERVIEW.bottom - OVERVIEW.top));
+  const upW = Math.round(1.75 * PW), upH = Math.round(1.75 * (OVERVIEW.bottom - OVERVIEW.top));
   const upPlaces = {
     overview: rect(0, 0, upW, upH),
     control: rect(0, vp.height - ctlH, half, vp.height),
