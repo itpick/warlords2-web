@@ -68,7 +68,14 @@ export type HelmetState = {
   after: number;
   /** The voice's length in ticks (the flow sizes it from the audio buffer). */
   voiceTicks: number;
+  /** The screen point the head is centred on; the original's fixed spot without one. */
+  at?: { x: number; y: number };
 };
+
+/** The left (or top) edge of a span centred on `c` and kept inside `0..limit`; a span larger
+ *  than the screen is centred on the screen. */
+export const onScreen = (c: number, size: number, limit: number): number =>
+  size >= limit ? Math.trunc((limit - size) / 2) : Math.max(0, Math.min(limit - size, Math.round(c - size / 2)));
 
 export type HelmetDeps = {
   /** PICT 1050 / 1051 (the app's assets). */
@@ -126,7 +133,9 @@ export function drawHelmet(p: Port, st: HelmetState, deps: HelmetDeps, nowTick: 
   if (!st.showing) return;
   const head = deps.head();
   const key = keyOf(head);
-  const x0 = HELM_X, y0 = HELM_Y;
+  // over the starting city when the flow says where (kept on the screen), else the original's spot
+  const at = st.at;
+  const x0 = at ? onScreen(at.x, HELM_W, p.width) : HELM_X, y0 = at ? onScreen(at.y, HELM_H, p.height) : HELM_Y;
   for (let y = 0; y < HELM_H; y++) {
     for (let x = 0; x < HELM_W; x++) {
       if (!rgnInside(x, y)) continue;
@@ -165,8 +174,8 @@ declare module '../wm' {
 /** HelmetVoice's draw (main.c:32035-32046): the head goes up at (357,124) with the blink
  *  counter the call rolled. `voiceTicks` sizes the show window (the flow passes the audio
  *  buffer's length); the flow's await still measures the real voice. */
-export function showHelmet(wm: { helmet: HelmetState | null }, cycle: number, voiceTicks: number): void {
-  wm.helmet = { showing: true, tick: 0, cycle, after: -1, voiceTicks };
+export function showHelmet(wm: { helmet: HelmetState | null }, cycle: number, voiceTicks: number, at?: { x: number; y: number }): void {
+  wm.helmet = { showing: true, tick: 0, cycle, after: -1, voiceTicks, ...(at ? { at } : {}) };
 }
 
 /** HelmetVoice's PaintBehind (main.c:32071): the head goes; the desktop repaints under it

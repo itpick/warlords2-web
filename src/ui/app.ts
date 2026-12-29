@@ -450,6 +450,7 @@ export class App {
     ctl.onCursor = id => this.setCursor(id);
     openGameWindows(this.wm, ctl);
     const flow = new GameFlow(this.a, this.wm, ctl);
+    flow.screen = () => this.viewport;
     this.game = { ctl, flow };
     if (lobby && relay) {
       // the turn relay (Phase B): the host's device applies every command (its own and the
@@ -517,6 +518,7 @@ export class App {
     ctl.onCursor = id => this.setCursor(id);
     openGameWindows(this.wm, ctl);
     const flow = new GameFlow(this.a, this.wm, ctl);
+    flow.screen = () => this.viewport;
     this.game = { ctl, flow };
     this.onInvalidate();
     flow.onError = err => this.onError(err);

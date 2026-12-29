@@ -4,6 +4,7 @@
 // AdvanceToNextPlayer (the AI branch and the human turn start) and BeginNewGame's turn 1 (the
 // banner, ShowHeroHire(start, true), ShowCityBuildSelection for each own city); the controls come
 // alive when the main loop runs again (sControlsLive).
+import { capitalXY } from '../../engine/armies';
 import type { Assets } from '../../data/assets';
 import type { GameEvent } from '../../engine/commands';
 import type { GameState, Point } from '../../engine/state';
@@ -37,6 +38,7 @@ import { SageWindow, SearchWindow, SiteWindow } from './sitewins';
 import { AskWindow } from './askwin';
 import { InfoMenus, isInfoCommand } from './infomenu';
 import { ConquestWindow, PeaceWindow } from './peacewin';
+import { CLASSIC_LAYOUT } from './layout';
 import type { GameController, UiRequest } from './controller';
 import { CMD, commandEnabled, ownTurn } from './menus';
 import { orderCommand, showSignpost, type OrdersHost } from './ordersflow';
@@ -96,6 +98,17 @@ export class GameFlow {
     return this.pinnedSpeed ?? currentSpeed();
   }
 
+  /** The screen's size (the app's viewport; the original's 1024x768 without one). */
+  screen: () => { width: number; height: number } = () => ({ width: 1024, height: 768 });
+
+  /** Where the side's starting city is on the screen; none in the Classic 1024x768 layout, where
+   *  the head and the banner keep the original's own spots. */
+  private cityPoint(player: number): { x: number; y: number } | undefined {
+    if (this.ctl.layout === CLASSIC_LAYOUT) return undefined;
+    const cap = capitalXY(this.ctl.state, player);
+    return this.ctl.cityOnScreen(cap.x, cap.y);
+  }
+
   /** The talking head with one line (main.c HelmetVoice 32005): the eyes blink while the
    *  voice plays (the decoded buffer's seconds; the flow still awaits the play, so a slow
    *  decode extends the show like the original's channel-busy loop), 18 ticks (Wait(6))
@@ -104,10 +117,10 @@ export class GameFlow {
    *  or a failed decode is a silent helmet, like the original's failed GetResource.
    *  Resolves when the head is gone. `cycle` is the blink counter the call rolls
    *  (Dice(1,30,10), main.c:32045). */
-  async helmet(snd: VoiceName, cycle = 0): Promise<void> {
+  async helmet(snd: VoiceName, cycle = 0, at?: { x: number; y: number }): Promise<void> {
     if (!voiceAudible()) return;          // HelmetVoice returns at sSoundMaster == 0 (32018)
     this.helmetCycles.push(cycle);
-    showHelmet(this.wm, cycle, voiceSecondsToTicks(voiceSeconds(snd)));
+    showHelmet(this.wm, cycle, voiceSecondsToTicks(voiceSeconds(snd)), at);
     const secs = await playVoice(snd).then(() => voiceSeconds(snd));
     const shown = this.wm.helmet;
     if (!shown) return;                   // cancelled by a later line (one at a time)
@@ -134,7 +147,12 @@ export class GameFlow {
       // (main.c BeginNewGame 39171: HelmetVoice(SND_VBEGIN) after ShowGameSetup, before the
       // first banner). Only when this flow is the game's first (turn 1 with no prior banner).
       if (events[0]?.type === 'turnBegins' && (events[0] as { turn?: number }).turn === 1 && this.ctl.state.turn === 1) {
-        await this.helmet('1008-vbegin', this.helmetCycle());
+        // the map on the starting city first, the head over it
+        const side = (events[0] as { player: number }).player;
+        this.ctl.beginHumanTurn(side);
+        this.ctl.controlsLive = false;
+        this.ctl.onChange();
+        await this.helmet('1008-vbegin', this.helmetCycle(), this.cityPoint(side));
       }
       await this.playEvents(events);
     } finally {
@@ -189,7 +207,7 @@ export class GameFlow {
           selectMusic(MUSIC.turn);
           // the turn banner's bong, as the splash appears (ShowTurnSplash, main.c:32190)
           playSnd(soundForTurnBegin());
-          const b = new BannerWindow(this.a, c.state.players[e.player]?.name ?? '', e.turn);
+          const b = new BannerWindow(this.a, c.state.players[e.player]?.name ?? '', e.turn, this.cityPoint(e.player), this.screen());
           await this.modal(b, b.done);
           break;
         }

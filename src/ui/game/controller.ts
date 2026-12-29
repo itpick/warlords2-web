@@ -131,6 +131,15 @@ export class GameController {
     this.view = this.clampView(px, py);
   }
 
+  /** Where the city at capital tile (tx, ty) - its 2x2's top left - is on the screen. */
+  cityOnScreen(tx: number, ty: number): Point {
+    const sc = this.tile(), L = this.layout;
+    return {
+      x: L.mapContent.left + Math.round((tx + 1) * TILE * sc) - this.view.x,
+      y: L.mapContent.top + Math.round((ty + 1) * TILE * sc) - this.view.y,
+    };
+  }
+
   /** The zoom's tile scale: 1, 3/4 or 1/2 (40 / 30 / 20 px tiles on screen). */
   tile(): number { return tileScale(this.zoom); }
 

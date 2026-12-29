@@ -7,6 +7,7 @@ import { drawSunkenTextColor } from '../../gfx/controls';
 import type { Assets } from '../../data/assets';
 import type { KeyEv, MouseEv } from '../events';
 import type { Win } from '../wm';
+import { onScreen } from './helmet';
 
 /** main.c ShowTurnSplash: 339x331 at (341,158) on 1024x768 (centred, a third of the way down). */
 export const BANNER_CONTENT = rect(341, 158, 680, 489);
@@ -22,14 +23,24 @@ export class BannerWindow implements Win {
   private settle!: () => void;
   readonly done: Promise<void> = new Promise(res => { this.settle = res; });
 
-  constructor(private readonly a: Assets, private readonly side: string, private readonly turn: number) {}
+  private readonly content: Rect;
 
-  frame(): Rect { return altDBoxFrame(BANNER_CONTENT); }
+  /** With `at` the banner is centred on that screen point (the side's starting city) and kept on a
+   *  `screen` of that size; without, the original's spot. */
+  constructor(private readonly a: Assets, private readonly side: string, private readonly turn: number,
+    at?: { x: number; y: number }, screen?: { width: number; height: number }) {
+    if (!at || !screen) { this.content = BANNER_CONTENT; return; }
+    const m = BANNER_CONTENT.left - altDBoxFrame(BANNER_CONTENT).left;       // the frame's width
+    const left = onScreen(at.x, W + 2 * m, screen.width) + m, top = onScreen(at.y, H + 2 * m, screen.height) + m;
+    this.content = rect(left, top, left + W, top + H);
+  }
+
+  frame(): Rect { return altDBoxFrame(this.content); }
 
   // main.c ShowTurnSplash
   draw(p: Port, _active = true): void {
-    drawAltDBox(p, BANNER_CONTENT);
-    p.origin = { x: BANNER_CONTENT.left, y: BANNER_CONTENT.top };
+    drawAltDBox(p, this.content);
+    p.origin = { x: this.content.left, y: this.content.top };
     p.clip = rect(0, 0, W, H);
     p.rgbBackColor(0xffff, 0xffff, 0xffff);
     p.rgbForeColor(0xffff, 0xffff, 0xffff); p.paintRect(rect(0, 0, W, H));   // EraseRect(&pr)
