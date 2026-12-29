@@ -981,9 +981,8 @@ export function aiDisbandUnit(s: GameState, w: World, rec: number, slot: number)
   if ((a.types[slot] ?? 0xff) === 0xff) return;
   if (a.types[slot] === HERO) {
     const water = a.x >= 0 && a.x < MAP_W && a.y >= 0 && a.y < MAP_H && terrainAt(s, w, a.x, a.y) === 2;
-    for (const id of a.items) {
-      const it = id > 0 ? s.items[id - 1] : undefined;
-      if (!it) continue;
+    for (const it of s.items) {
+      if (it.status !== ITEM_ST_CARRIED || it.carrier !== rec) continue;
       it.carrier = -1;
       if (water) { it.status = ITEM_ST_NONE; it.x = -1; it.y = -1; }
       else { it.status = ITEM_ST_GROUND; it.x = a.x; it.y = a.y; }

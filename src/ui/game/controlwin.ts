@@ -4,6 +4,7 @@
 // PlotCIconState, DrawT3DScrollPad / DrawT3DScrollCell, DrawT3DDiamond and ButtonAreaHit.
 // Clicks are Task 14's: it acts on BUTTON_COMMANDS[buttonAt(x, y)].
 import type { Port } from '../../gfx/port';
+import { flagBearer, heroRecords } from '../../engine/heroact';
 import { rect, type Rect } from '../../gfx/bitmap';
 import { drawFloatWindow, floatFrame } from '../../gfx/chrome';
 import { drawT3DBevel, drawT3DDisabledFace } from '../../gfx/controls';import { searchEnabled } from '../../engine/search';
@@ -87,7 +88,9 @@ export function buttonEnabled(ctl: GameController, i: number): boolean {
   if (!ctl.shortcutsLive) return false;
   const command = SHORTCUT_COMMANDS[SHORTCUT_SLOTS[i - Btn.Slot0]!] ?? 0;
   if (command === CMD_SEARCH) return hasSel && searchEnabled(s, ctl.w, ctl.selectedArmies());
-  if ([0x0584, 0x057c, 0x057f, 0x0580, 0x0641, 0x06ab].includes(command)) return hasSel;
+  if (command === 0x0640 || command === 0x0642) return heroRecords(s, s.current).length > 0;
+  if (command === 0x0641) return hasSel && flagBearer(s, ctl.w, ctl.selectedArmies().slice(0, 1)) >= 0;
+  if ([0x0584, 0x057c, 0x057f, 0x0580, 0x06ab].includes(command)) return hasSel;
   return true;
 }
 

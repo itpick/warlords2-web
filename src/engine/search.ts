@@ -10,8 +10,10 @@ import type { Army, GameState } from './state';
 import { EMPTY, recalcArmyStrength } from './armies';
 import { terrainAt } from './terrain';
 import { handle } from './registry';
-import { SITE_SAGE, SITE_TEMPLE } from './init';
-import { revealRect, searchSiteReward, siteGuardianFight, siteMarkExplored, type SiteFind } from './aiRoam';
+import { SITE_ALLIES, SITE_GOLD, SITE_ITEM, SITE_SAGE, SITE_TEMPLE } from './init';
+import { aiTileSearched, revealRect, searchSiteReward, siteGuardianFight, siteMarkExplored, type SiteFind } from './aiRoam';
+import { fogRevealUnit } from './fog';
+import { aiDist } from './move';
 import { addHistoryLine } from './history';
 import { dice } from './rng';
 import { ITEM_ST_CARRIED, ITEM_ST_GROUND } from './heroes';
@@ -97,7 +99,32 @@ export function templeBless(s: GameState, armies: readonly number[], si: number)
   return blessed;
 }
 
-export type Find = SiteFind | { kind: 'sageMoney'; gold: number } | { kind: 'sageMap' };
+export type Find = SiteFind | { kind: 'sageMoney'; gold: number } | { kind: 'sageMap' } | { kind: 'sageItem'; site: number };
+
+/** One line of the sage's "Items" list: the site it would show, and what is said of it. `item` is
+ *  the item's index, or null for the one treasure and the one allies entry. */
+export type SageFind = { site: number; kind: 'gold' | 'allies' | 'item'; item: number | null };
+
+/** PPC FUN_10052ca8 / FUN_10054d88: what a sage at (x, y) can tell the current side of: the
+ *  hidden sites within 35 it has not found and no one has searched. In the site table's order,
+ *  every item, and one entry each for treasure and allies, which shows the nearest of them. */
+export function sageFinds(s: GameState, x: number, y: number): SageFind[] {
+  const out: SageFind[] = [];
+  const near = new Map<'gold' | 'allies', { entry: SageFind; d: number }>();
+  for (let si = s.cityCount; si < s.cities.length; si++) {
+    const c = s.cities[si]!;
+    if (!c.site.hard || ((c.site.known ?? 0) & (1 << s.current)) || aiTileSearched(s, c.x, c.y)) continue;
+    const d = aiDist(c.x, c.y, x, y);
+    if (d >= 35) continue;
+    if (c.site.kind === SITE_ITEM) { out.push({ site: si, kind: 'item', item: c.site.item ?? 0 }); continue; }
+    const kind = c.site.kind === SITE_GOLD ? 'gold' : c.site.kind === SITE_ALLIES ? 'allies' : null;
+    if (!kind) continue;
+    const had = near.get(kind);
+    if (!had) { const entry: SageFind = { site: si, kind, item: null }; near.set(kind, { entry, d }); out.push(entry); }
+    else if (d < had.d) { had.entry.site = si; had.d = d; }
+  }
+  return out;
+}
 
 /** The site (ruin, sage, temple) under the stack's lead, or -1. */
 export function siteUnder(s: GameState, w: World, armies: readonly number[]): number {
@@ -130,6 +157,14 @@ handle('search', (s, c, w, ev) => {
       const gold = dice(s, 3, 500, 500);                                 // PPC FUN_10054824
       s.players[owner]!.gold = Math.min(30000, s.players[owner]!.gold + gold);
       done(false, { kind: 'sageMoney', gold });
+    } else if (c.sage!.choice === 'items') {
+      const at = c.sage!.site;
+      if (sageFinds(s, a.x, a.y).some(f => f.site === at)) {
+        const t = s.cities[at]!;
+        t.site.known = (t.site.known ?? 0) | (1 << owner);              // PPC FUN_10054d88
+        fogRevealUnit(s, w, owner, t.x, t.y, false);
+        done(false, { kind: 'sageItem', site: at });
+      }
     } else {
       revealRect(s, w, owner, c.sage!.at.x, c.sage!.at.y);
       done(false, { kind: 'sageMap' });

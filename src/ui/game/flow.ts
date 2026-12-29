@@ -27,7 +27,11 @@ import { VictoryWindow } from './victorywin';
 import { TempleWindow } from './templewin';
 import { StackWindow } from './stackwin';
 import { formatLine } from './dialogs';
-import { siteUnder, stackHasHero, templeUnder } from '../../engine/search';
+import { sageFinds, siteUnder, stackHasHero, templeUnder, type SageFind } from '../../engine/search';
+import { flagBearer } from '../../engine/heroact';
+import { HeroInspectWindow, HeroLevelsWindow, PromotionWindow, SageItemsWindow } from './herowins';
+import type { SageItems } from './sitewins';
+import { MAP_VIEW_H, MAP_VIEW_W } from './layout';
 import { SITE_SAGE } from '../../engine/init';
 import { SageWindow, SearchWindow, SiteWindow } from './sitewins';
 import { AskWindow } from './askwin';
@@ -194,6 +198,15 @@ export class GameFlow {
           const h = new HeroWindow(this.a, c, e.offer);
           const ans = await this.modal(h, h.done);
           await this.playEvents(c.send({ type: 'answerHero', hire: ans.hire, name: ans.name, female: ans.female }));
+          break;
+        }
+        case 'heroPromoted': {
+          c.phase = 'dialog';
+          c.onChange();
+          selectMusic(MUSIC.promote);
+          const pw = new PromotionWindow(this.a, e);
+          await this.modal(pw, pw.closed);
+          selectMusic(MUSIC.turn);
           break;
         }
         case 'heroHired':
@@ -410,8 +423,66 @@ export class GameFlow {
         this.ctl.command(cmd);
         return;
       case CMD.search: this.spawn(this.search()); return;
+      case CMD.inspectHeroes: this.spawn(this.dialog(() => this.inspectHeroes())); return;
+      case CMD.heroLevels: this.spawn(this.dialog(() => { const w = new HeroLevelsWindow(this.a, this.ctl); return this.modal(w, w.done); })); return;
+      case CMD.plantFlag:
+        this.ctl.send({ type: 'plantFlag', army: flagBearer(this.ctl.state, this.ctl.w, this.ctl.selectedArmies().slice(0, 1)) });
+        this.ctl.onChange();
+        return;
       default: this.beep();
     }
+  }
+
+  /** Runs a window the player opened, in the 'dialog' phase. */
+  private async dialog(run: () => Promise<unknown>): Promise<void> {
+    const c = this.ctl;
+    this.running++;
+    try {
+      c.phase = 'dialog';
+      c.onChange();
+      await run();
+    } finally {
+      this.running--;
+      if (this.running === 0) {
+        c.phase = c.state.over ? 'over' : 'play';
+        c.onChange();
+      }
+    }
+  }
+
+  /** Heroes > Inspect Heroes: the hero nearest the selected stack, or the view's middle, first. */
+  private inspectHeroes(): Promise<void> {
+    const c = this.ctl, lead = c.selection ? c.state.armies[c.selection.lead] : undefined;
+    const middle = (v: number, size: number) => Math.trunc((v / c.tile() + size / 2) / 40);
+    const focus = lead ? { x: lead.x, y: lead.y } : { x: middle(c.view.x, MAP_VIEW_W), y: middle(c.view.y, MAP_VIEW_H) };
+    const w = new HeroInspectWindow(this.a, c, focus, (army, item, take) => {
+      c.send({ type: take ? 'takeItem' : 'dropItem', army, item });
+      c.rebuildSelection();                                      // a flying or movement item changes the stack
+    });
+    return this.modal(w, w.done);
+  }
+
+  /** The sage's "Items" (View 4130) and the three lines it answers with (DAT 353-356, 360). */
+  private sageItems(armies: number[]): SageItems {
+    const c = this.ctl, a = c.state.armies[armies[0]!];
+    const finds: SageFind[] = a ? sageFinds(c.state, a.x, a.y) : [];
+    return {
+      any: finds.length > 0,
+      choose: async () => {
+        const w = new SageItemsWindow(this.a, c, finds);
+        const site = await this.wm.run(w, w.done);
+        if (site === null) return null;
+        const dat = (i: number) => this.a.dat[i] ?? '';
+        for (const e of c.send({ type: 'search', armies, sage: { choice: 'items', site } })) {
+          if (e.type !== 'searched' || e.found?.kind !== 'sageItem') continue;
+          const shown = e.found.site, f = finds.find(x => x.site === shown)!, city = c.state.cities[f.site]!;
+          const what = f.kind === 'gold' ? dat(355) : f.kind === 'allies' ? dat(356)
+            : formatLine(dat(353), c.state.items[f.item!]?.name ?? '');
+          return { at: { x: city.x, y: city.y }, lines: [what, dat(354), formatLine(dat(360), city.name)] };
+        }
+        return null;
+      },
+    };
   }
 
   /** Heroes > Search… and the "?" slot (PPC FUN_1005447c) for the selected stack. At a temple a
@@ -459,7 +530,7 @@ export class GameFlow {
             if (e.type === 'searched' && e.found?.kind === 'sageMoney') return e.found.gold;
           return 0;
         };
-        const sw = new SageWindow(this.a, c, money, at => { c.send({ type: 'search', armies, sage: { choice: 'maps', at } }); });
+        const sw = new SageWindow(this.a, c, money, at => { c.send({ type: 'search', armies, sage: { choice: 'maps', at } }); }, this.sageItems(armies));
         await this.modal(sw, sw.done);
         return;
       }

@@ -148,7 +148,7 @@ export function drawOverview(p: Port, ctl: GameController, left: number, top: nu
  *  (445..457, 180..194) = PICT 30010 (96..108, 0..14); the rect is 15 high (the sheet's row 15
  *  holds the next sprite's black edge, which the shot does not show) and at most 16 wide (x 112
  *  starts the next sprite). Entries other than 1 are not measured yet. */
-export const OV_MARKERS: Record<number, Rect> = { 1: rect(96, 0, 112, 15) };
+export const OV_MARKERS: Record<number, Rect> = { 0: rect(96, 15, 112, 30), 1: rect(96, 0, 112, 15) };
 
 /** PPC FUN_10061980(x, y, sprite): a marker for tile (x, y) blitted onto the overview at
  *  (((2x - 6 + 4) >> 3) << 3, 2y - 6), each clamped at 0 (overview at (left, top)). The original

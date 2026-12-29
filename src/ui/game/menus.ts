@@ -12,6 +12,7 @@
 import { HELP_MENU_ID } from '../menubar';
 import { hasDestination, pathStepsRemain } from '../../engine/stack';
 import { searchEnabled } from '../../engine/search';
+import { flagBearer, heroRecords } from '../../engine/heroact';
 import type { GameController } from './controller';
 
 export const CMD = {
@@ -20,6 +21,7 @@ export const CMD = {
   open: 20, save: 30, saveAs: 32, revert: 34,
   exportSaveFile: 3611, importSaveFile: 3612,
   moveGroup: 1402, moveAll: 1403, cancelPath: 1404, nextGroup: 1405, leaveGroup: 1406, deselect: 1408,
+  inspectHeroes: 1600, plantFlag: 1601, heroLevels: 1602,
   search: 1603, endTurn: 1900, saveAndEndTurn: 1907,
 } as const;
 
@@ -76,6 +78,9 @@ export function commandEnabled(ctl: GameController, cmd: number): boolean {
     case CMD.cancelPath: return !!lead && hasDestination(lead);
     case CMD.undo: return ctl.canUndo();
     case CMD.deselect: return ctl.selection !== null;
+    // PPC FUN_1003f6e8: Inspect Heroes and Hero Levels with any hero; Plant Flag engine flagBearer
+    case CMD.inspectHeroes: case CMD.heroLevels: return heroRecords(ctl.state, ctl.state.current).length > 0;
+    case CMD.plantFlag: return flagBearer(ctl.state, ctl.w, ctl.selectedArmies().slice(0, 1)) >= 0;
     case CMD.search: return searchEnabled(ctl.state, ctl.w, ctl.selectedArmies());
     default: return false;
   }

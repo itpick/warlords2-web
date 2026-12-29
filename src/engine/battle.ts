@@ -225,9 +225,8 @@ export function battleRounds(s: GameState, w: World, b: Battle): boolean {
 function heroFell(s: GameState, w: World, rec: number, x: number, y: number): void {
   const a = s.armies[rec]!;
   const water = x >= 0 && x < MAP_W && y >= 0 && y < MAP_H && terrainAt(s, w, x, y) === 2;
-  for (const id of a.items) {
-    const it = id > 0 ? s.items[id - 1] : undefined;
-    if (!it) continue;
+  for (const it of s.items) {
+    if (it.status !== ITEM_ST_CARRIED || it.carrier !== rec) continue;
     it.carrier = -1;
     if (water) { it.status = ITEM_ST_NONE; it.x = -1; it.y = -1; }
     else { it.status = ITEM_ST_GROUND; it.x = x; it.y = y; }

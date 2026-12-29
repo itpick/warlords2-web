@@ -33,6 +33,7 @@ export interface Army {
   originOwner: number;               // +0x2F
   moved: number;                     // +0x30
   heroLevel: number;                 // +0x31
+  female?: boolean;                  // a hero's gender (gs+0x594 by hero slot); absent in older saves
   orders: number;                    // +0x32 (1 = has a stored destination)
   dest: Point;                       // +0x34/+0x36, -1/-1 = none
   medals: number[];                  // +0x38/+0x39 nibbles per slot (main.c GetMedals), 0..4

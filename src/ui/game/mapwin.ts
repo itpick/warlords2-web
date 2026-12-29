@@ -14,6 +14,8 @@ import { HERO } from '../../data/units';
 import { EMPTY } from '../../engine/armies';
 import { ARMY_EMBARKED_BIT, unitNaval } from '../../engine/move';
 import { fogBit } from '../../engine/fog';
+import { PLANTED } from '../../engine/heroact';
+import { ITEM_ST_GROUND } from '../../engine/heroes';
 import type { Army, City, GameState } from '../../engine/state';
 import type { Win } from '../wm';
 import type { KeyEv, MouseEv } from '../events';
@@ -52,6 +54,9 @@ export function siteTile(s: Pick<GameState, 'options'>, c: Pick<City, 'sType' | 
  *  or on the hot-seat host where s.current already picks the fog) is the multiplayer claimed
  *  side whose fog bits mask the map (the spec's Phase C): an unexplored tile draws plain land
  *  and nothing on it (main.c DrawMapInWindow's FogGetBit checks, PPC FUN_10039230). */
+/** The Standard banner's cell in a side's army sheet. */
+const STANDARD_SPRITE = 29;
+
 export function drawMapView(p: Port, ctl: GameController): void {
   const s = ctl.drawState(), w = ctl.w, sc = ctl.tile(), L = ctl.layout, v = ctl.view;
   const viewW = L.mapViewW, viewH = L.mapViewH, tsc = TILE * sc;
@@ -128,6 +133,16 @@ export function drawMapView(p: Port, ctl: GameController): void {
         p.copyBits(p.pictures(30023), rect(sx, sy, sx + 80, sy + 80), rect(d.x, d.y, d.x + cs, d.y + cs), 'copy', c2i);
       }
     }
+
+  // --- items on the ground (PPC FUN_100047d0 / FUN_10005f90): a sack, PICT 30010 (64,0); a
+  // planted Standard is its side's army sprite 29 instead. Under the armies.
+  s.items.forEach((it, i) => {
+    if (it.status !== ITEM_ST_GROUND || !known(it.x, it.y)) return;
+    const d = at(it.x, it.y);
+    if (!visible(d.x, d.y)) return;
+    if (i < 8 && s.roadFlags[it.y * MAP_W + it.x]! & PLANTED) drawArmySprite(p, ctl.a, i, STANDARD_SPRITE, d.x, d.y, false, sc);
+    else drawKeyed(p, 30010, rect(64, 0, 96, 29), rect(d.x, d.y, d.x + Math.round(32 * sc), d.y + Math.round(29 * sc)));
+  });
 
   // --- army sprites (main.c:8908): one per tile; the selection on its own tile, else a hero,
   // else the lowest record

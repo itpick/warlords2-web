@@ -6,6 +6,7 @@ import type { GameState } from './state';
 import { MAX_ARMIES } from './state';
 import { EMPTY, NEUTRAL, cityAt, clearBlessed, newArmy, recalcArmyStrength, removeArmy } from './armies';
 import { fogUpdatePlayer } from './fog';
+import { heroLevelUps, heroMoveBonus } from './heroact';
 import { ITEM_ST_CARRIED, ITEM_ST_GROUND, aiTurnOneHero } from './heroes';
 import { TERRAIN_COST, unitFlies } from './move';
 import { citySlotStat, slotUpkeep } from './production';
@@ -184,7 +185,8 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     if (cityAt(s, a.x, a.y) >= 0) a.status &= ~EMBARKED;
   }
 
-  // TODO(M3): 0d hero level-ups, the computer's before income (main.c HeroLevelUps, PPC FUN_10033b4c)
+  // --- 0d. Hero level-ups, the computer's before income (a human's: turn.ts beginHumanTurn)
+  if (!human) heroLevelUps(s, p, w);
 
   // --- 1. Income (PPC FUN_10064e84): gold = clamp(gold + income - upkeep, 0, 30000)
   {
@@ -333,7 +335,8 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     a.moved = 0;                                            // +0x30
     if (a.dest.x === a.x && a.dest.y === a.y) { a.dest = { x: -1, y: -1 }; a.orders = 0; }
   }
-  // TODO(M3): 3b hero movement-item bonus (main.c §3b, type-6 items)
+  // --- 3b. Movement items (FUN_10064f24's second pass): the same records as the reset
+  heroMoveBonus(s, p, limit);
 
   // --- 3c. Fortify (PPC FUN_100557b8): an own unit with cur >= base moves on terrain 7, 4, 5,
   // 1, 8 or 9 or on a road sets its tile's tower bit (map byte+1 0x20)
@@ -365,7 +368,6 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
   pl.nextRef = { x: pl.capital.x, y: pl.capital.y };
   // the side's quest at its turn start (PPC FUN_100651cc: FUN_1004e384(-1) after FUN_100558f8)
   if (questActive(s, p)) questCheck(s, w, p, -1, 0, []);
-  // TODO(M3): the human's hero level-ups come here (main.c, after the reset; PPC_0002.c:21649)
 
   // --- 4. Fog
   fogUpdatePlayer(s, p);
