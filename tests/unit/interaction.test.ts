@@ -497,7 +497,7 @@ describe('scroll bars, overview, control and info windows', () => {
     expect(top?.name).toBe('stack');
     // toggle the second slot in, then OK commits through the engine
     const win = top as unknown as { slots: { selected: boolean }[]; mouseDown: (e: { x: number; y: number }) => void; key: (e: { key: string }) => boolean; content: { left: number; top: number } };
-    const sx = win.content.left + 11 + 40, sy = win.content.top + 60 + 1 * 30 + 15;
+    const sx = win.content.left + 36, sy = win.content.top + 93;   // View 3620 'che1'
     win.mouseDown({ x: sx, y: sy });              // slot 1: into the group
     expect(win.slots.map(sl => sl.selected)).toEqual([true, true]);
     win.key({ key: 'Return' });                   // OK: StackCommitGroups

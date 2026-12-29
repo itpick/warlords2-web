@@ -28,6 +28,9 @@ import { drawOverview } from './overview';
 import { drawMarble } from './dialogs';
 import { drawProdView, drawSelectedRing } from './prodview';
 import { drawT3DIconButton } from './controlwin';
+import { drawSitePane } from './sitewins';
+import { nearestOwnCity, TAB_RUINS } from './viewrules';
+import { isRazed } from '../../engine/terrain';
 import type { GameController } from './controller';
 
 const W = 520, H = 352;   // CITY_WIN_W / CITY_WIN_H
@@ -98,7 +101,8 @@ export class CityWindow implements Win {
     this.tabArg = opts.startTab ?? PROD_TAB;
     this.city = city;
     // main.c ShowCityWindow: a foreign city opens on Info (its tabs 1-3 jump to an own city)
-    this.tab = ctl.state.cities[city]!.owner === ctl.state.current ? this.tabArg : INFO_TAB;
+    // View > Ruins: `city` is a ruin or temple, the pane is View 3305's and the tabs are dead
+    this.tab = this.tabArg === TAB_RUINS || ctl.state.cities[city]!.owner === ctl.state.current ? this.tabArg : INFO_TAB;
     this.reload();
   }
 
@@ -119,10 +123,7 @@ export class CityWindow implements Win {
   private finish(commit: boolean): void {
     if (this.settled) return;
     this.settled = true;
-    const c = this.ctl.state.cities[this.city]!;
-    if (!commit || c.owner !== this.ctl.state.current || this.selected === c.production) { this.settle(null); return; }
-    this.ctl.send({ type: 'setProduction', city: this.city, unitType: this.selected });
-    this.settle({ unitType: this.selected });
+    this.settle(commit && this.commit() ? { unitType: this.selected } : null);
   }
 
   /** main.c ShowCityWindow's tab click (PPC FUN_1002bf64): tab 0 shows the viewed city; tabs 1-3
@@ -166,6 +167,13 @@ export class CityWindow implements Win {
     p.copyBits(pic, rect(plate * 40, 0, plate * 40 + 40, 40), rect(x, y, x + 40, y + 40), 'copy');
   }
 
+  /** DAT 604 razed, 605 neutral, 606 a side's. */
+  private ownerLine(s: GameState, c: City): string {
+    if (isRazed(s, this.ctl.w, c)) return this.a.dat[604] ?? 'Owner: Razed City';
+    if (c.owner >= 0 && c.owner < 8) return (this.a.dat[606] ?? 'Owner: %s').replace('%s', s.players[c.owner]?.name ?? '');
+    return this.a.dat[605] ?? 'Owner: Neutral City';
+  }
+
   /** main.c FormatHeroLine("%d" form): %d = the number. */
   private fmt(fmt: string, n: number): string {
     return fmt.replace(/%d/g, String(n));
@@ -181,9 +189,7 @@ export class CityWindow implements Win {
     this.drawSidePlate(p, side, PL + 208, PT + 42);
     drawSunkenText(p, rect(PL + 52, PT + 47, PL + 52 + 156, PT + 47 + 19), this.fmt(this.a.dat[602] ?? 'Income: %d gold', c.income), 'Illuria', 17, -2);
     drawSunkenText(p, rect(PL + 52, PT + 67, PL + 52 + 156, PT + 67 + 19), this.fmt(this.a.dat[603] ?? 'Defence: %d', c.defence), 'Illuria', 17, -2);
-    const ownerLine = c.owner >= 0 && c.owner < 8
-      ? (this.a.dat[606] ?? 'Owner: %s').replace('%s', s.players[c.owner]?.name ?? '')
-      : (this.a.dat[605] ?? 'Owner: Neutral City');
+    const ownerLine = this.ownerLine(s, c);
     drawSunkenText(p, rect(PL + 52, PT + 91, PL + 52 + 203, PT + 91 + 19), ownerLine, 'Illuria', 17, -2);
     const lbl = [this.str(3300, 3, 'Re\rname'), this.str(3300, 4, 'Raze'), this.str(3300, 5, 'Build\rProd')];
     const cap = [this.str(3300, 7, ''), this.str(3300, 8, ''), this.str(3300, 11, '')];
@@ -208,9 +214,7 @@ export class CityWindow implements Win {
     if (cap.x === c.x && cap.y === c.y) this.drawCapitalBanner(p, c.owner, PL + 107, PT + 110);
     drawSunkenText(p, rect(PL + 52, PT + 46, PL + 52 + 150, PT + 46 + 19), this.fmt(this.a.dat[602] ?? 'Income: %d gold', c.income), 'Illuria', 17, -2);
     drawSunkenText(p, rect(PL + 52, PT + 66, PL + 52 + 150, PT + 66 + 19), this.fmt(this.a.dat[603] ?? 'Defence: %d', c.defence), 'Illuria', 17, -2);
-    const ownerLine = c.owner >= 0 && c.owner < 8
-      ? (this.a.dat[606] ?? 'Owner: %s').replace('%s', s.players[c.owner]?.name ?? '')
-      : (this.a.dat[605] ?? 'Owner: Neutral City');
+    const ownerLine = this.ownerLine(s, c);
     drawSunkenText(p, rect(PL + 52, PT + 90, PL + 52 + 203, PT + 90 + 19), ownerLine, 'Illuria', 17, -2);
     for (let i = 0; i < 4; i++) {
       const t = mine || s.options.viewProduction ? c.slots[i]! : -1;
@@ -300,30 +304,31 @@ export class CityWindow implements Win {
 
     // the overview (base map, the side's cities marked) in its T3DFrameAdorner
     drawT3DFrame(p, insetRect(OVER, -1, -1));
-    drawOverview(p, this.ctl, OVER.left, OVER.top, 'cityPane');
+    drawOverview(p, this.ctl, OVER.left, OVER.top, this.tab === TAB_RUINS ? 'dialog' : 'cityPane');
     // the viewed city's shield shows the anvil (PICT 30010 (64,94) 10x10) while a type is chosen
     // in the window: cityprod_t1_full.png, o_cityprod.png and wg_r1_city2.png show it before
     // Done; every shot with nothing chosen shows the plain shield (96,94). Unverified: whether
     // the original marks the side's other producing cities the same way.
-    if (this.selected >= 0) {
+    if (this.selected >= 0 && this.tab !== TAB_RUINS) {
       const dx = OVER.left + c.x * 2 - 2, dy = OVER.top + c.y * 2 - 1;
       drawKeyed(p, 30010, rect(64, 94, 74, 104), rect(dx, dy, dx + 10, dy + 10));
     }
     p.clip = all;
 
-    // the city's name (the SCN record +4)
-    drawSunkenText(p, TITLE, c.name, 'Illuria', 36, 1);
+    // the city's name (the SCN record +4); the ruin pane writes its own
+    if (this.tab !== TAB_RUINS) drawSunkenText(p, TITLE, c.name, 'Illuria', 36, 1);
 
     // the tabs (the current one pressed: art lifted from the original) and Done
     for (let i = 0; i < 4; i++) {
       if (i === this.tab) drawPaletteArt(p, kTabPressedArt[i]!, TABS[i]!.left, TABS[i]!.top);
-      else drawT3DIconButton(p, TABS[i]!, 3300 + i, true);
+      else drawT3DIconButton(p, TABS[i]!, 3300 + i, this.tab !== TAB_RUINS);
     }
     drawDefaultRing(p, DONE_OUTER);
     drawT3DButton(p, DONE_BTN, this.str(1000, 5, 'Done'));
 
     // the pane (View 3301 Info / 3302 Build / 3303 Production / 3304 Vectoring)
-    if (this.tab === INFO_TAB) this.drawInfo(p, s, c);
+    if (this.tab === TAB_RUINS) drawSitePane(p, this.a, this.ctl, this.city);
+    else if (this.tab === INFO_TAB) this.drawInfo(p, s, c);
     else if (this.tab === BUILD_TAB) this.drawBuild(p, s, c);
     else if (this.tab === VECTOR_TAB) this.drawVectoring(p, s, c, player);
     else {
@@ -370,6 +375,23 @@ export class CityWindow implements Win {
   /** The window asks through a modal (main.c AskText / AskYesNo inside ShowCityWindow's loop):
    *  the flow installs this to pose an AskWindow and resolve with its answer. */
   ask: ((lines: string[], name?: string) => Promise<{ yes: boolean; text?: string }>) | null = null;
+  private showNearest(x: number, y: number): void {
+    const best = nearestOwnCity(this.ctl, { x: Math.trunc((x - OVER.left) / 2), y: Math.trunc((y - OVER.top) / 2) });
+    if (best < 0 || best === this.city) return;
+    this.commit();                     // the original writes the choice as it is made
+    this.city = best;
+    this.reload();
+    this.ctl.onChange();
+  }
+
+  /** Sends the window's choice when it differs from the shown own city's production. */
+  private commit(): boolean {
+    const s = this.ctl.state, c = s.cities[this.city]!;
+    if (c.sType >= 2 || c.owner !== s.current || this.selected === c.production) return false;
+    this.ctl.send({ type: 'setProduction', city: this.city, unitType: this.selected });
+    return true;
+  }
+
   /** main.c's vecState: 0 idle, 1 picking a vector target on the overview, 2 picking a new
    *  destination for armies in transit (the prompts swap, the overview click acts). */
   vecState = 0;
@@ -419,7 +441,7 @@ export class CityWindow implements Win {
     if (inside(DONE_BTN, x, y)) { this.pressed = { kind: 'done', i: 0 }; return; }
     if (this.selected >= 0 && inside(STOP, x, y)) { this.pressed = { kind: 'stop', i: 0 }; return; }
     const ti = TABS.findIndex(r => inside(r, x, y));
-    if (ti >= 0) { if (ti !== this.tab) this.pressed = { kind: 'tab', i: ti }; return; }
+    if (ti >= 0) { if (this.tab !== TAB_RUINS && ti !== this.tab) this.pressed = { kind: 'tab', i: ti }; return; }
     const mine = this.ctl.state.cities[this.city]!.owner === this.ctl.state.current;
     // the Build pane's three buttons (main.c: bldR[0] Rename, bldR[1] Raze, bldR[2] Build Prod;
     // only for the player's own city)
@@ -435,6 +457,12 @@ export class CityWindow implements Win {
       if (this.vecState !== 0 && inside(OVER, x, y)) { this.pressed = { kind: 'over', i: 0 }; return; }
       // See all: jump the view to the vectored-to city (main.c: a city window open on it)
       if (inside(VSEE, x, y)) { this.pressed = { kind: 'vsee', i: 0 }; return; }
+    }
+    // a click on the map of the Production or Vectoring pane moves the pane to the own city
+    // nearest the click (PPC FUN_10048138 / FUN_100489cc)
+    if ((this.tab === PROD_TAB || (this.tab === VECTOR_TAB && this.vecState === 0)) && inside(OVER, x, y)) {
+      this.showNearest(x, y);
+      return;
     }
     // a slot (TProdView) takes the press
     const si = ARM.findIndex((r, i) => i < this.types.length && inside(r, x, y));

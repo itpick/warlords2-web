@@ -44,6 +44,12 @@ import { CLASSIC_LAYOUT } from './layout';
 import type { GameController, UiRequest } from './controller';
 import { CMD, commandEnabled, ownTurn } from './menus';
 import { orderCommand, showSignpost, type OrdersHost } from './ordersflow';
+import { BonusWindow } from './bonuswin';
+import { ItemsWindow } from './itemswin';
+import { SettingsWindow } from './settingswin';
+import { ShortcutsWindow } from './shortcutswin';
+import { cleanUpWindows, PANEL_COMMANDS, togglePanel } from './panels';
+import { nearestCity, nearestOwnCity, nearestSite, TAB_RUINS, viewCentre } from './viewrules';
 
 const TICK_MS = 1000 / 60;
 /** main.c AdvanceToNextPlayer: a computer side's strip stays up until 105 ticks after its start
@@ -66,6 +72,8 @@ export class GameFlow {
   onError: (err: unknown) => void = err => { console.error(err); };
   /** Test hook: each computer side's strip progress as it is set. */
   onAiProgress: (player: number, progress: number) => void = () => {};
+  /** Save and End Turn (set by the app). */
+  onSaveAndEndTurn: () => void = () => {};
   /** The AI-trace recorder: set by the harness (tests/e2e), fed every side's dump record. */
   /** Called once a turn has ended and the next is ready (the app autosaves). */
   onTurnEnded: () => void = () => {};
@@ -180,8 +188,8 @@ export class GameFlow {
   }
 
   /** The city window with its dialogs: Rename / Raze ask, Build Prod opens the army shop. */
-  private cityWindow(city: number): CityWindow {
-    const w = new CityWindow(this.a, this.ctl, city);
+  private cityWindow(city: number, startTab?: number): CityWindow {
+    const w = new CityWindow(this.a, this.ctl, city, startTab === undefined ? {} : { startTab });
     w.ask = (lines, name) => { const d = new AskWindow(lines, name); return this.wm.run(d, d.closed); };
     w.openShop = ci => { const d = new BuyWindow(this.a, this.ctl, ci); return this.wm.run(d, d.done); };
     return w;
@@ -381,7 +389,7 @@ export class GameFlow {
   private async aiBattle(e: Extract<GameEvent, { type: 'battle' }>): Promise<void> {
     const c = this.ctl;
     const humanDef = e.defSide >= 0 && e.defSide < 8 && c.state.players[e.defSide]?.human === true;
-    const shown = !c.state.options.hiddenMap;
+    const shown = !c.state.options.hiddenMap || c.state.players[e.attSide]?.observe === true;
     const fast = this.speedMode() === 'fast';
     if (!(humanDef || (shown && !fast))) return;
     const run = this.aiRun;
@@ -468,6 +476,8 @@ export class GameFlow {
         this.ctl.command(cmd);
         return;
       case CMD.search: this.spawn(this.search()); return;
+      // a shortcut button's Save and End Turn: saving is the app's
+      case CMD.saveAndEndTurn: this.onSaveAndEndTurn(); return;
       case CMD.inspectHeroes: this.spawn(this.dialog(() => this.inspectHeroes())); return;
       case CMD.heroLevels: this.spawn(this.dialog(() => { const w = new HeroLevelsWindow(this.a, this.ctl); return this.modal(w, w.done); })); return;
       case CMD.plantFlag:
@@ -476,7 +486,7 @@ export class GameFlow {
         return;
       default:
         if (isInfoCommand(cmd)) this.spawn(this.showInfo(cmd));
-        else if (!orderCommand(this.orders(), cmd)) this.beep();
+        else if (!orderCommand(this.orders(), cmd) && !this.windowCommand(cmd)) this.beep();
     }
   }
 
@@ -782,7 +792,7 @@ export class GameFlow {
   /** ShowStackDialog (main.c:23917): the modal group dialog over the selected stack. */
   private async stackDialog(): Promise<void> {
     const c = this.ctl;
-    if (!c.selection || c.selection.slots.length <= 1) return;   // "Only one army here"
+    if (!c.selection) return;
     c.phase = 'dialog';
     c.onChange();
     this.running++;
@@ -796,6 +806,50 @@ export class GameFlow {
         c.onChange();
       }
     }
+  }
+
+  private show(w: Win & { done: Promise<unknown> }): void {
+    this.spawn(this.dialog(() => this.modal(w, w.done)));
+  }
+
+  /** View > Cities, Build, Production, Vectoring, Ruins: the city window on the city (or ruin)
+   *  nearest the middle of the map view. */
+  private viewCity(tab: number): void {
+    const c = this.ctl, at = viewCentre(c);
+    const city = tab === TAB_RUINS ? nearestSite(c, at) : tab === 0 ? nearestCity(c, at) : nearestOwnCity(c, at);
+    if (city < 0) { this.beep(); return; }
+    const w = this.cityWindow(city, tab);
+    this.show(w);
+  }
+
+  /** Game > Game Settings: OK changes the sides; a side switched to computer play on its own
+   *  turn plays at once. */
+  private async gameSettings(): Promise<void> {
+    const c = this.ctl;
+    let events: GameEvent[] = [];
+    await this.dialog(async () => {
+      const w = new SettingsWindow(this.a, c);
+      const players = await this.modal(w, w.done);
+      if (players) events = c.send({ type: 'gameSettings', players });
+    });
+    if (events.length) await this.play(events);
+  }
+
+  /** The View and Game menus' windows; false for any other command. */
+  private windowCommand(cmd: number): boolean {
+    const c = this.ctl;
+    if (cmd === CMD.cleanUp) { cleanUpWindows(c); return true; }
+    if (cmd in PANEL_COMMANDS) { togglePanel(c, PANEL_COMMANDS[cmd]!); return true; }
+    if (!((cmd >= CMD.armyBonuses && cmd <= CMD.stack) || cmd === CMD.gameSettings || cmd === CMD.shortcuts)) return false;
+    switch (cmd) {
+      case CMD.armyBonuses: this.show(new BonusWindow(this.a, c)); break;
+      case CMD.items: this.show(new ItemsWindow(this.a, c)); break;
+      case CMD.stack: this.spawn(this.stackDialog()); break;
+      case CMD.gameSettings: this.spawn(this.gameSettings()); break;
+      case CMD.shortcuts: this.show(new ShortcutsWindow(this.a, c)); break;
+      default: this.viewCity(cmd - CMD.cities);
+    }
+    return true;
   }
 
   private placeholder(what: string): void {

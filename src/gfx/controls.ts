@@ -136,10 +136,14 @@ export function drawT3DClusterColor(p: Port, v: Rect, title: string, col: C16) {
   const fi = p.fontInfo();
   const tw = p.stringWidth(title);
   const tx = f.left + 16;
+  // no title: the frame is closed
+  const a0 = title ? tx - 4 : tx, b0 = title ? tx + tw + 13 : tx;
+  const a1 = title ? tx - 3 : tx, b1 = title ? tx + tw + 12 : tx;
+  const a2 = title ? tx - 2 : tx, b2 = title ? tx + tw + 13 : tx;
   fg(p, col);
   p.penSize(2, 2);
-  line(p, f.left, f.top, tx - 4, f.top);                  // top, left of title
-  line(p, tx + tw + 13, f.top, f.right - 2, f.top);       // resumes 13px past the title
+  line(p, f.left, f.top, a0, f.top);                  // top, left of title
+  line(p, b0, f.top, f.right - 2, f.top);       // resumes 13px past the title
   line(p, f.left, f.top, f.left, f.bottom - 2);           // left
   line(p, f.left, f.bottom - 2, f.right - 2, f.bottom - 2);   // bottom
   line(p, f.right - 2, f.top, f.right - 2, f.bottom - 2);     // right
@@ -147,14 +151,14 @@ export function drawT3DClusterColor(p: Port, v: Rect, title: string, col: C16) {
   // the frame is embossed like the title (measured on Views 3024/3020): 0x5555 outside top/left
   // and inside bottom/right, 0xBBBB inside top/left and outside bottom/right, broken under the title too
   fg(p, grey(0x5555));
-  line(p, f.left - 1, f.top - 1, tx - 3, f.top - 1);
-  line(p, tx + tw + 12, f.top - 1, f.right - 1, f.top - 1);
+  line(p, f.left - 1, f.top - 1, a1, f.top - 1);
+  line(p, b1, f.top - 1, f.right - 1, f.top - 1);
   line(p, f.left - 1, f.top - 1, f.left - 1, f.bottom - 1);
   line(p, f.left + 2, f.bottom - 3, f.right - 3, f.bottom - 3);
   line(p, f.right - 3, f.top + 2, f.right - 3, f.bottom - 3);
   fg(p, grey(0xbbbb));
-  line(p, f.left + 2, f.top + 2, tx - 2, f.top + 2);
-  line(p, tx + tw + 13, f.top + 2, f.right - 4, f.top + 2);
+  line(p, f.left + 2, f.top + 2, a2, f.top + 2);
+  line(p, b2, f.top + 2, f.right - 4, f.top + 2);
   line(p, f.left + 2, f.top + 2, f.left + 2, f.bottom - 4);
   line(p, f.left, f.bottom, f.right, f.bottom);
   line(p, f.right, f.top, f.right, f.bottom);

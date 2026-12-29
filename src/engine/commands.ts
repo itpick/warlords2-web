@@ -20,6 +20,7 @@ import './heroact';
 import './quests';
 import './diplomacy';
 import './endgame';
+import './gamesettings';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -54,6 +55,7 @@ export type Command =
   | { type: 'checkItemQuest' }                                     // Inspect Heroes closed / an item taken
   | { type: 'propose'; side: number; state: number }   // Diplomatic Action (View 4302)
   | { type: 'answerPeace'; accept: boolean }           // the computer sides' Offer of Peace
+  | { type: 'gameSettings'; players: { human: boolean; enhanced: boolean; observe: boolean }[] }   // Game Settings' OK
   | { type: 'save' };
 
 /** A notice line: a DAT index, and the name or number a `%s` in it takes. */

@@ -8,9 +8,10 @@ import {
 } from '../gfx/controls';
 import { PopupMenu } from './popup';
 import { EditOptionsScreen } from './editoptions';
-import { drawMore, rollerRect, MORE_W, MORE_H, MORE_POP, MORE_EDIT, MORE_GREAT, MORE_FEWER, MORE_GO } from './setupmore';
+import { drawMore, rollerRect, MORE_W, MORE_H, MORE_POP, MORE_EDIT, MORE_GREAT, MORE_FEWER, MORE_GO, MORE_RANDOM, characterRect } from './setupmore';
+import { SideSetupWindow } from './sidesetup';
 import type { Assets } from '../data/assets';
-import { applySetup, canBegin, setupRating, type ComputerLevel, type SetupState } from '../engine/setup';
+import { applySetup, canBegin, isComputer, setupRating, type ComputerLevel, type SetupState } from '../engine/setup';
 import { drawAltDBox, altDBoxFrame } from '../gfx/chrome';
 import { MBAR_HEIGHT } from './menubar';
 import { Done, type ScreenResult } from './screen';
@@ -160,6 +161,23 @@ export class SetupScreen implements Win {
     });
   }
 
+  /** 'chaN': unchecking drops the character; checking opens View 3022 (PPC FUN_1005b62c). */
+  private character(side: number): void {
+    const s = this.state.sides[side];
+    if (!s || !isComputer(s.level)) return;
+    if (s.character) { this.state = applySetup(this.state, { type: 'setupCharacter', side, character: 0 }); return; }
+    const dlg = new SideSetupWindow(this.a, side, s.level, s.name);
+    void this.openDialog(dlg, dlg.done).then(r => {
+      if (r) this.state = applySetup(this.state, { type: 'setupCharacter', side, ...r });
+    });
+  }
+
+  /** 'sele' (PPC FUN_1005b938): a die for a card 1..8 per computer side. */
+  private randomCharacters(): void {
+    const characters = this.state.sides.map(() => 1 + Math.floor(Math.random() * 8));
+    this.state = applySetup(this.state, { type: 'setupRandomCharacters', characters });
+  }
+
   private begin(): void {
     if (this.more && !canBegin(this.state)) return;
     this.finish.resolve({ kind: 'setup', state: this.state });
@@ -180,7 +198,9 @@ export class SetupScreen implements Win {
     if (this.more) {
       for (let i = 0; i < this.sideCount(); i++) {
         if (inR(rollerRect(i))) this.state = applySetup(this.state, { type: 'setupRoller', side: i });
+        else if (inR(characterRect(i))) this.character(i);
       }
+      if (inR(MORE_RANDOM)) this.randomCharacters();
       if (inR(MORE_GREAT)) this.state = applySetup(this.state, { type: 'setupGreatestAll' });
       else if (inR(MORE_EDIT)) this.editOptions();
       else if (inR(MORE_GO)) this.begin();

@@ -98,7 +98,7 @@ export function newGame(w: World, setup: SetupState, seed: number, opts: NewGame
     const alive = sd.used && lv !== 'off' && sd.capY > 0 && sd.capY < MAP_H;     // gs+0x138
     const cap = { x: sd.capX, y: sd.capY };                                     // pstat[3], pstat[5]
     const pl: Player = {
-      name: sd.name, alive,
+      name: setup.sides[p]?.name ?? sd.name, alive,
       human: alive && lv === 'human',                                           // gs+0xD0 == 0
       level: alive ? levelWord(lv) : 0,                                         // gs+0xC0
       gold: alive ? sd.gold : 0,                                                // gs+0x186 (SCN+0x185 LE)
@@ -566,7 +566,7 @@ function spawnCityUnits(s: GameState, w: World, ci: number, owner: number, type:
   a.owner = owner; a.originOwner = owner;                        // +0x15, +0x2F
   a.sprite = w.units[type]?.id ?? type;                          // +0x14
   let str = citySlotStat(s, w, ci, type, 0);
-  if (techFlag(w, s.current)) { str += 2; if (str > 9) str = 9; }
+  if (techFlag(w, s.current, s)) { str += 2; if (str > 9) str = 9; }
   const mv = citySlotStat(s, w, ci, type, 3);
   for (let k = 0; k < count; k++) {
     a.types[k] = type;

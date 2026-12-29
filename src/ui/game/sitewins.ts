@@ -15,7 +15,7 @@ import type { GameController } from './controller';
 import { drawMarble, formatLine, placeDialog, type MarbleEdge } from './dialogs';
 import { drawOverview, OV_H, OV_W } from './overview';
 
-const inside = (r: Rect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+export const inside = (r: Rect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 export const edges = (w: number, h: number, right: number): MarbleEdge[] =>
   [[1004, 0, 0, w, 7], [1005, 0, 7, 7, h], [1006, 0, h - 7, w, h], [right, w - 7, 0, w, h]];
 const OVER = rect(20, 20, 20 + OV_W, 20 + OV_H);
@@ -202,40 +202,50 @@ export class SageWindow extends Buttons<void> {
 const INFO_DONE = rect(441, 296, 501, 317);
 const PL = 245, PT = 20;   // the city window's pane origin
 
+/** The pane's text lines: type, explored, then the description. */
+export function siteLines(a: Assets, ctl: GameController, si: number): string[] {
+  const s = ctl.state, c = s.cities[si]!;
+  const explored = ((c.site.visited ?? 0) & (1 << s.current)) !== 0;
+  const desc = a.siteDescs(s.scenario)[String(si - s.cityCount)] ?? '';
+  return [`Type: ${c.sType === 2 ? 'Temple' : 'Ruin'}`, `Explored: ${explored ? 'Yes' : 'No'}`, ...desc.split('|').slice(0, 3)];
+}
+
+/** The ruin pane of the city window's frame (View 3305): the name, the picture and the lines.
+ *  Also the City window's fifth tab (View > Ruins). */
+export function drawSitePane(p: Port, a: Assets, ctl: GameController, si: number): void {
+  const c = ctl.state.cities[si]!;
+  const text = (x: number, y: number, w: number, str: string, size = 17, just = -2) =>
+    drawSunkenText(p, rect(x, y, x + w, y + (size > 17 ? 39 : 19)), str, 'Illuria', size, just);
+  const dx = OVER.left + c.x * 2 - 2, dy = OVER.top + c.y * 2 - 1;
+  drawKeyed(p, 30010, rect(96, 94, 106, 104), rect(dx, dy, dx + 10, dy + 10));
+  p.clip = rect(0, 0, 520, 352);
+  text(245, 20, 268, c.name, 36, 1);
+  const art = p.pictures(c.sType === 2 ? 4101 : 4100);
+  const at = rect(PL + 24, PT + 45, PL + 24 + 96, PT + 45 + 63);
+  drawT3DFrame(p, insetRect(at, -1, -1));
+  p.copyBits(art, rect(0, 0, art.width, art.height), at, 'copy', col => p.clut.color2Index(col));
+  const [type, explored, ...desc] = siteLines(a, ctl, si);
+  text(PL + 128, PT + 52, 127, type!);
+  text(PL + 128, PT + 76, 127, explored!);
+  desc.forEach((d, i) => text(PL + 6, PT + 199 + 20 * i, 249, d));
+}
+
 /** A ruin's or temple's details: its name, what it is, whether it has been explored, and the
  *  scenario's description. */
 export class SiteWindow extends Buttons<void> {
   readonly name = 'site';
   constructor(a: Assets, private readonly ctl: GameController, private readonly si: number) { super(a, 520, 352); }
 
-  /** The pane's text lines: type, explored, then the description. */
-  lines(): string[] {
-    const s = this.ctl.state, c = s.cities[this.si]!;
-    const explored = ((c.site.visited ?? 0) & (1 << s.current)) !== 0;
-    const desc = this.a.siteDescs(s.scenario)[String(this.si - s.cityCount)] ?? '';
-    return [`Type: ${c.sType === 2 ? 'Temple' : 'Ruin'}`, `Explored: ${explored ? 'Yes' : 'No'}`, ...desc.split('|').slice(0, 3)];
-  }
+  lines(): string[] { return siteLines(this.a, this.ctl, this.si); }
 
   protected buttons(): Record<string, Rect> { return { done: INFO_DONE }; }
   protected press(): void { this.finish(); }
   protected paint(p: Port): void {
-    const c = this.ctl.state.cities[this.si]!;
     drawMarble(p, this.w, this.h, edges(this.w, this.h, 1008));
     p.clip = rect(0, 0, this.w, this.h);
     drawT3DFrame(p, insetRect(OVER, -1, -1));
     drawOverview(p, this.ctl, OVER.left, OVER.top, 'dialog');
-    const dx = OVER.left + c.x * 2 - 2, dy = OVER.top + c.y * 2 - 1;
-    drawKeyed(p, 30010, rect(96, 94, 106, 104), rect(dx, dy, dx + 10, dy + 10));
-    p.clip = rect(0, 0, this.w, this.h);
-    this.text(p, 245, 20, 268, c.name, 36, 1);
-    const art = p.pictures(c.sType === 2 ? 4101 : 4100);
-    const at = rect(PL + 24, PT + 45, PL + 24 + 96, PT + 45 + 63);
-    drawT3DFrame(p, insetRect(at, -1, -1));
-    p.copyBits(art, rect(0, 0, art.width, art.height), at, 'copy', col => p.clut.color2Index(col));
-    const [type, explored, ...desc] = this.lines();
-    this.text(p, PL + 128, PT + 52, 127, type!);
-    this.text(p, PL + 128, PT + 76, 127, explored!);
-    desc.forEach((s, i) => this.text(p, PL + 6, PT + 199 + 20 * i, 249, s));
+    drawSitePane(p, this.a, this.ctl, this.si);
     drawDefaultRing(p, insetRect(INFO_DONE, -4, -4));
     drawT3DButton(p, INFO_DONE, this.str(1000, 5, 'Done'));
   }

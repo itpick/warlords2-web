@@ -20,6 +20,7 @@ import type { ScenarioInfo } from '../data/assets';
 import { RandomWorldScreen } from './randomworld';
 import { newGame } from '../engine/init';
 import { GameController, openGameWindows } from './game/controller';
+import { PANEL_COMMANDS, panelHidden } from './game/panels';
 import { gameLayout } from './game/layout';
 import { GameFlow } from './game/flow';
 import { commandEnabled as gameCommandEnabled, menuTitles , CMD } from './game/menus';
@@ -82,6 +83,22 @@ function withMusicItem(menus: MenuDef[]): MenuDef[] {
     };
     items.splice(at < 0 ? items.length : at + 1, 0, item, autosave);
     return { ...m, items };
+  });
+}
+
+/** The Game menu's three window items read Show or Hide (STR# 2010, PPC FUN_1007e314). */
+function withWindowItems(menus: MenuDef[], str: readonly string[], game: () => GameController | undefined): MenuDef[] {
+  return menus.map(m => m.id !== GAME_MENU ? m : {
+    ...m,
+    items: m.items.map(it => {
+      const command = it.command ?? 0, panel = PANEL_COMMANDS[command];
+      if (!panel) return it;
+      const at = 2 * (command - CMD.overviewWindow);
+      return {
+        key: it.key, enabled: it.enabled, command: it.command, mark: it.mark, style: it.style,
+        get text() { const c = game(); return (c && panelHidden(c, panel) ? str[at] : str[at + 1]) ?? it.text; },
+      };
+    }),
   });
 }
 
@@ -268,7 +285,7 @@ export class App {
 
   constructor(private readonly a: Assets, private readonly opts: AppOptions = {}) {
     this.port = makeGamePort(a, SCREEN_W, SCREEN_H);
-    this.menuBar = new MenuBar(withClearCacheItem(withMusicItem(a.menus)));
+    this.menuBar = new MenuBar(withWindowItems(withClearCacheItem(withMusicItem(a.menus)), a.strings['2010'] ?? [], () => this.game?.ctl));
     for (const id of MENU_IDS_DISABLED_MODAL) this.menuBar.setEnabled(id, false);
     this.wm.onInvalidate = () => this.onInvalidate();
     this.wm.onPlainPointer = () => this.game?.ctl.setCursor(-1);
@@ -297,6 +314,8 @@ export class App {
     if (cmd === CMD.newGame) return true;
     if (cmd === CMD_MUSIC || cmd === CMD_AUTOSAVE || cmd === CMD_SOUND_VOLUMES) return true;   // whenever the Game menu is enabled
     if (cmd === CMD_CLEAR_CACHE) return !!this.menuBar.isEnabled(FILE_MENU);
+    // a network game's seats are the lobby's: no Game Settings there
+    if (cmd === CMD.gameSettings && this.netSession) return false;
     return this.game ? gameCommandEnabled(this.game.ctl, cmd) : false;
   }
   /** A chosen menu command (mouse or Command key): file commands go to Files, the rest to the flow. */
@@ -452,6 +471,7 @@ export class App {
     const flow = new GameFlow(this.a, this.wm, ctl);
     flow.screen = () => this.viewport;
     this.game = { ctl, flow };
+    flow.onSaveAndEndTurn = () => this.command(CMD.saveAndEndTurn);
     if (lobby && relay) {
       // the turn relay (Phase B): the host's device applies every command (its own and the
       // remotes'); a client's device sends its claimed side's commands and renders the
@@ -520,6 +540,7 @@ export class App {
     const flow = new GameFlow(this.a, this.wm, ctl);
     flow.screen = () => this.viewport;
     this.game = { ctl, flow };
+    flow.onSaveAndEndTurn = () => this.command(CMD.saveAndEndTurn);
     this.onInvalidate();
     flow.onError = err => this.onError(err);
     flow.onTurnEnded = () => this.autosave();

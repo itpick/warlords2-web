@@ -446,7 +446,7 @@ export function aiChooseProduction(s: GameState, w: World, p: number, ci: number
   const c = s.cities[ci];
   if (!c) return -1;
   const mi = mode & 7;
-  const tech = techFlag(w, p);
+  const tech = techFlag(w, p, s);
   let best = -1;
   let bestScore = 0;
   for (let k = 3; k >= 0; k--) {
