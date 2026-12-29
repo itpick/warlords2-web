@@ -17,6 +17,7 @@ import './save';
 import './search';
 import './orders';
 import './heroact';
+import './quests';
 
 export type Command =
   | { type: 'answerHero'; hire: boolean; name: string; female: boolean }
@@ -47,6 +48,8 @@ export type Command =
   | { type: 'takeItem'; army: number; item: number }             // Inspect Heroes: pick up (item index)
   | { type: 'dropItem'; army: number; item: number }
   | { type: 'plantFlag'; army: number }                            // Heroes > Plant Flag
+  | { type: 'takeQuest'; armies: number[] }                        // View 4110's Quest: the stack's hero
+  | { type: 'checkItemQuest' }                                     // Inspect Heroes closed / an item taken
   | { type: 'save' };
 
 /** A notice line: a DAT index, and the name or number a `%s` in it takes. */
@@ -87,6 +90,8 @@ export type GameEvent =
   | { type: 'razed'; city: number }
   | { type: 'blessed'; site: number; count: number }              // FUN_10052900: View 1020, DAT 334 / 335 / 336 by the count
   | { type: 'searched'; site: number; hero: string; guardian: number; slain: boolean; found: Find }  // View 4100
+  | { type: 'questFailed'; player: number; lines: [number, number] }   // View 1020: the two "Alas!" DAT lines
+  | { type: 'questCompleted'; player: number; kind: number; arg: number; ally: number; hero: string; at: Point }  // View 4200; kind 0 item, 1 site, 2 gold, 3 allies
   | { type: 'saved' };
 
 export type Applied = { state: GameState; events: GameEvent[] };

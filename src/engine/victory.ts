@@ -1,12 +1,13 @@
 // Victory (FUN_1004653c Occupy, FUN_10046d7c Pillage, FUN_1004702c Sack, FUN_10047190 Raze).
-// The windows are later; this applies the choice the battle stored. Quests stay no-ops, so
-// Occupy never rolls and the default button stays Occupy.
+// This applies the choice the battle stored, then the side's quest (FUN_1004e384: 4 an
+// occupation, 1 the gold of a pillage or sack, 2 a raze).
 import type { World } from '../data/world';
 import { MAP_W } from '../data/scenario';
 import { S } from '../data/units';
 import type { GameState } from './state';
 import { handle } from './registry';
 import { dice } from './rng';
+import { questActive, questCheck } from './quests';
 
 /** Walks `slots` and stops at the first -1, as main.c CitySlots does. */
 export function filledSlots(s: GameState, ci: number): number[] {
@@ -69,7 +70,11 @@ handle('answerVictory', (s, c, w, ev) => {
   if (choice < 0 || choice > 3 || !d.enabled[choice]) throw new Error('answerVictory: that choice is disabled');
   const ci = d.city;
   const city = s.cities[ci]!;
+  const quest = (code: number, gold: number) => {
+    if (questActive(s, s.current)) questCheck(s, w, s.current, code, gold, ev, d.questIn === true);
+  };
   if (choice === 0) {
+    quest(4, 0);                                            // before the city window
     ev.push({ type: 'occupy', city: ci });
   } else if (choice === 1) {
     const n = filledSlots(s, ci);
@@ -81,6 +86,7 @@ handle('answerVictory', (s, c, w, ev) => {
     const kept = filledSlots(s, ci).length;
     ev.push({ type: 'pillageReport', sack: false, city: ci, gold, types: last >= 0 ? [last] : [], kept });
     s.players[s.current]!.notoriety += dice(s, 1, 5, 0);
+    quest(1, gold);
   } else if (choice === 2) {
     const n = filledSlots(s, ci);
     const lost = n.slice(1);
@@ -91,11 +97,13 @@ handle('answerVictory', (s, c, w, ev) => {
     const kept = filledSlots(s, ci).length;
     ev.push({ type: 'pillageReport', sack: true, city: ci, gold, types: lost, kept });
     s.players[s.current]!.notoriety += dice(s, 1, 10, 0) + 5;
+    quest(1, gold);
   } else {
     const capturer = city.owner >= 0 && city.owner < 8 ? city.owner : s.current;
     razeCity(s, ci, capturer);
     ev.push({ type: 'razed', city: ci });
     s.players[s.current]!.notoriety += dice(s, 1, 15, 0) + 10;
+    quest(2, 0);
   }
   s.decision = null;
 });

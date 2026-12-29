@@ -366,8 +366,9 @@ export function processStartOfTurn(s: GameState, w: World, p: number): void {
     if (o) o.flags &= ~0x240;
   }
   pl.nextRef = { x: pl.capital.x, y: pl.capital.y };
-  // the side's quest at its turn start (PPC FUN_100651cc: FUN_1004e384(-1) after FUN_100558f8)
-  if (questActive(s, p)) questCheck(s, w, p, -1, 0, []);
+  // a computer side's quest at its turn start (PPC FUN_100651cc: FUN_1004e384(-1) after
+  // FUN_100558f8); a human's is checked once its banner has closed (beginHumanTurn)
+  if (!pl.human && questActive(s, p)) questCheck(s, w, p, -1, 0, []);
 
   // --- 4. Fog
   fogUpdatePlayer(s, p);

@@ -3,9 +3,8 @@
 // name (DAT group 0x14 idx 0, "%s"), lin2 (48,268) "Thou canst be blessed or receive quests.",
 // lin3 (115,288) 166x19 "What dost thou wish?"; Bless (51,289) 64x21 (STR# 4110 #1, key b,
 // Return) and Quest (281,289) 64x21 (STR# 1000 #6, key q). Bless resolves 'bless' (FUN_1004bcd0:
-// FUN_10052900); Quest would give the hero a quest and show it (FUN_1004bc90: FUN_1004b11c(0),
-// then command 0x5e3). The human's quest and its Quest report are not built, so Quest is drawn
-// and kept disabled (the original enables it with Quests on, no quest held and a hero).
+// FUN_10052900); Quest resolves 'quest' (FUN_1004bc90: FUN_1004b11c(0), then command 0x5e3,
+// the quest's View 4200). Quest is enabled with Quests on, no quest held and a hero.
 import type { Port } from '../../gfx/port';
 import { rect, type Rect } from '../../gfx/bitmap';
 import { drawSoftShadow, softShadowFrame } from '../../gfx/chrome';
@@ -30,10 +29,8 @@ export class TempleWindow implements Win {
   private settle!: (a: TempleAnswer) => void;
   private settled = false;
   private pressed: TempleAnswer | null = null;
-  /** The Quest button's state (see the head: always off until the human's quest is built). */
-  readonly questOn = false;
 
-  constructor(private readonly a: Assets, private readonly templeName: string) {
+  constructor(private readonly a: Assets, private readonly templeName: string, readonly questOn: boolean) {
     this.done = new Promise(res => { this.settle = res; });
     const at = placeDialog(W, H);
     this.content = rect(at.x, at.y, at.x + W, at.y + H);
