@@ -13,6 +13,7 @@ import { capitalXY } from '../../engine/armies';
 import { previewPath } from '../../engine/move';
 import { wait } from '../speed';
 import type { WindowManager } from '../wm';
+import type { ZoomLevel } from './wide';
 import { CLASSIC_LAYOUT, tileScale, type Layout } from './layout';
 import { MapWindow } from './mapwin';
 import { OverviewWindow } from './overview';
@@ -46,7 +47,7 @@ export class GameController {
    *  sViewPixX; the zoom scales the tiles, so the origin scrolls in view px). */
   view: Point = { x: 0, y: 0 };
   /** The map zoom (1 = the original's 40 px tiles, 2 = 30, 3 = 20); 1 unless wide mode sets it. */
-  zoom: 1 | 2 | 3 = 1;
+  zoom: ZoomLevel = 1;
   /** The layout the windows draw (the classic constants unless wide mode installs one). */
   layout: Layout = CLASSIC_LAYOUT;
   selection: Selection | null = null;
@@ -131,13 +132,16 @@ export class GameController {
   /** The zoom's tile scale: 1, 3/4 or 1/2 (40 / 30 / 20 px tiles on screen). */
   tile(): number { return tileScale(this.zoom); }
 
+  /** The closest level: 1 (the original size), or -1 on the touch view (main.ts via App). */
+  minZoom: ZoomLevel = 1;
+
   /** Sets the zoom level, keeping the map point at the view's centre centred. */
-  setZoom(z: 1 | 2 | 3): void {
+  setZoom(z: ZoomLevel): void {
     this.zoomAt(z, { x: Math.trunc(this.layout.mapViewW / 2), y: Math.trunc(this.layout.mapViewH / 2) });
   }
 
   /** Zooms to level `z` (1..3), keeping the map point under the view-local `focus` under it. */
-  zoomAt(z: 1 | 2 | 3, focus: Point): void {
+  zoomAt(z: ZoomLevel, focus: Point): void {
     const old = this.tile(), sc = tileScale(z);
     this.zoom = z;
     // the map pixel under the focus (v/old + f/old tiles) keeps its screen spot: the view origin
@@ -146,10 +150,10 @@ export class GameController {
     this.view = this.clampView((this.view.x + focus.x) * k - focus.x, (this.view.y + focus.y) * k - focus.y);
   }
 
-  /** Zooms one step in / out around the view-local `focus` (or the view centre). True when the
+  /** Zooms one step in (1) / out (-1) around the view-local `focus` (or the view centre). True when the
    *  level changed (already at the end: nothing moves). */
   zoomStep(dir: 1 | -1, focus?: Point | null): boolean {
-    const z = Math.max(1, Math.min(3, this.zoom + dir)) as 1 | 2 | 3;
+    const z = Math.max(this.minZoom, Math.min(3, this.zoom - dir)) as ZoomLevel;
     if (z === this.zoom) return false;
     this.zoomAt(z, focus ?? { x: Math.trunc(this.layout.mapViewW / 2), y: Math.trunc(this.layout.mapViewH / 2) });
     return true;

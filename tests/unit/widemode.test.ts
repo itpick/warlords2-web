@@ -104,18 +104,29 @@ describe('the zoom: the tile<->screen mapping both ways', () => {
     g.ctl.setView(1200, 400);
     const focus = { x: 200, y: 300 };
     const before = g.ctl.tileAt(MAP_CONTENT.left + focus.x, MAP_CONTENT.top + focus.y);
-    expect(g.ctl.zoomStep(1, focus)).toBe(true);
+    expect(g.ctl.zoomStep(-1, focus)).toBe(true);
     expect(g.ctl.zoom).toBe(2);
     expect(g.ctl.tileAt(MAP_CONTENT.left + focus.x, MAP_CONTENT.top + focus.y)).toEqual(before);
-    expect(g.ctl.zoomStep(1, focus)).toBe(true);
+    expect(g.ctl.zoomStep(-1, focus)).toBe(true);
     expect(g.ctl.zoom).toBe(3);
     expect(g.ctl.tileAt(MAP_CONTENT.left + focus.x, MAP_CONTENT.top + focus.y)).toEqual(before);
-    expect(g.ctl.zoomStep(1, focus)).toBe(false);   // the end: no further step
+    expect(g.ctl.zoomStep(-1, focus)).toBe(false);   // the end: no further step
     expect(g.ctl.zoom).toBe(3);
-    expect(g.ctl.zoomStep(-1, focus)).toBe(true);
-    expect(g.ctl.zoomStep(-1, focus)).toBe(true);
+    expect(g.ctl.zoomStep(1, focus)).toBe(true);
+    expect(g.ctl.zoomStep(1, focus)).toBe(true);
     expect(g.ctl.zoom).toBe(1);
-    expect(g.ctl.zoomStep(-1, focus)).toBe(false);
+    expect(g.ctl.zoomStep(1, focus)).toBe(false);
+  });
+
+  test('the touch view magnifies past the original size', () => {
+    const { w, s } = heroAt(88, 16, 10);
+    const g = gameScreen(w, s, 'map_t1_full.png');
+    g.ctl.minZoom = -1;
+    expect(g.ctl.zoomStep(1)).toBe(true);
+    expect(g.ctl.tile()).toBe(1.5);
+    expect(g.ctl.zoomStep(1)).toBe(true);
+    expect(g.ctl.tile()).toBe(2);
+    expect(g.ctl.zoomStep(1)).toBe(false);
   });
 
   test('zoomStep around the centre keeps the centre tile centred (a middle-of-map tile)', () => {
@@ -164,26 +175,18 @@ describe('the pinch (ui/touch.ts, two pointers)', () => {
     const a = new TouchAdapter(h);
     a.down(ev(400, 300, 0), 1);
     a.down(ev(500, 300, 10), 2);            // 100 px apart
+    // the second finger stays at x 500; a step is 5/4 (or 4/5) of the distance at the last one
     a.move(ev(380, 300, 20), 1);            // 120 px: ratio 1.2, no step yet
     expect(zoom()).toBe(1);
-    a.move(ev(340, 300, 30), 1);            // 160 px: ratio 4/3 -> a step in
+    a.move(ev(375, 300, 30), 1);            // 125: 5/4 -> a step
     expect(zoom()).toBe(2);
-    a.move(ev(300, 300, 40), 1);            // 200 px: ratio 1.25, no step
-    expect(zoom()).toBe(2);
-    a.move(ev(230, 300, 50), 1);            // 270 px: ratio 1.35 -> another step in
+    a.move(ev(340, 300, 40), 1);            // 160: 1.28 -> another
     expect(zoom()).toBe(3);
-    a.move(ev(260, 300, 60), 1);            // 240: ratio 0.92
-    a.move(ev(300, 300, 70), 1);            // 200: ratio 5/6
-    a.move(ev(320, 300, 80), 1);            // 180: ratio 0.9
-    a.move(ev(340, 300, 90), 1);            // 160: ratio 8/9
-    a.move(ev(360, 300, 100), 1);           // 140: ratio 7/8
-    a.move(ev(380, 300, 110), 1);           // 120: ratio 6/7
-    a.move(ev(390, 300, 120), 1);           // 110: ratio 11/12
-    a.move(ev(399, 300, 130), 1);           // 101: ratio ~0.92
-    a.move(ev(400, 300, 140), 1);           // 100: ratio ~0.99
-    a.move(ev(430, 300, 150), 1);           // 70: ratio 0.7 -> a step out
+    a.move(ev(370, 300, 50), 1);            // 130: 0.81, not yet
+    expect(zoom()).toBe(3);
+    a.move(ev(372, 300, 60), 1);            // 128: 4/5 -> a step back
     expect(zoom()).toBe(2);
-    a.move(ev(460, 300, 160), 1);           // 40: ratio 4/7 -> out again
+    a.move(ev(400, 300, 70), 1);            // 100: 0.78 -> back again
     expect(zoom()).toBe(1);
     expect(calls.filter(c => c.startsWith('zoom')).length).toBe(4);
     // the pinch's focus was the midpoint at each step, its y the fingers' shared 300

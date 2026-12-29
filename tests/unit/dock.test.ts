@@ -31,4 +31,12 @@ describe('the docked column (touch view)', () => {
     expect(L.dock).toEqual({ left: L.overview.left - 1, top: 20, right: 1662, bottom: 768 });
     expect(gameLayout({ width: 1662, height: 768 }, 1).dock).toBeUndefined();
   });
+
+  test('the map has no title bar or scroll bars: it starts under the menu bar, edge to edge', () => {
+    const L = gameLayout({ width: 1662, height: 768 }, 1, true), c = L.mapContent;
+    expect([c.left, c.top]).toEqual([0, 20]);
+    expect(L.mapViewW).toBe(c.right - c.left);
+    expect(L.mapViewH).toBe(c.bottom - c.top);
+    for (const r of [L.vbar, L.hbar, L.grow]) expect((r.right - r.left) * (r.bottom - r.top)).toBe(0);
+  });
 });

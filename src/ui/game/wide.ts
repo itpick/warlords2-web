@@ -10,8 +10,9 @@
 export type WideChoice = 'on' | 'off';
 /** localStorage key of the wide toggle. */
 export const WIDE_KEY = 'wl.wide';
-/** The map zoom levels: 1 = the original's 40 px tiles, 2 = 30, 3 = 20 (the scales 1, 0.75, 0.5). */
-export type ZoomLevel = 1 | 2 | 3;
+/** The map zoom levels: 1 = the original's 40 px tiles, 2 = 30, 3 = 20 (the scales 1, 0.75, 0.5);
+ *  0 = 60 and -1 = 80 magnify, for the touch view's small screens only. */
+export type ZoomLevel = -1 | 0 | 1 | 2 | 3;
 /** localStorage key of the map zoom. */
 export const ZOOM_KEY = 'wl.zoom';
 /** The tile scale of each zoom level, level - 1 indexed: 40 px / 30 px / 20 px tiles. */
@@ -70,7 +71,7 @@ export function setWide(on: boolean): void {
 }
 
 function zoomLevel(v: string | null): ZoomLevel | null {
-  return v === '1' || v === '2' || v === '3' ? Number(v) as ZoomLevel : null;
+  return v !== null && ['-1', '0', '1', '2', '3'].includes(v) ? Number(v) as ZoomLevel : null;
 }
 
 /** Decides the map zoom from a saved choice and the page's query string (?zoom=1..3): a saved

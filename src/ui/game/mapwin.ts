@@ -285,9 +285,11 @@ export class MapWindow implements Win {
   frame(): Rect { return docFrame(this.ctl.layout.mapContent); }
   draw(p: Port, active: boolean): void {
     const L = this.ctl.layout, v = this.ctl.view;
-    drawDocWindow(p, L.mapContent, this.ctl.saveName ?? 'untitled', active);
+    const bare = !!L.dock;   // the touch view: the name is in the menu bar (app.render)
+    if (!bare) drawDocWindow(p, L.mapContent, this.ctl.saveName ?? 'untitled', active);
     drawMapView(p, this.ctl);
     drawTurnStrip(p, this.ctl);
+    if (bare) return;
     // scroll units are view pixels at the current zoom (TScroller): the view origin against the
     // scaled map less the view
     const span = (n: number) => Math.trunc(n * this.ctl.tile());

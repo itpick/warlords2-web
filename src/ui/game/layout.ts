@@ -34,7 +34,7 @@ export const CLASSIC: Viewport = { width: 1024, height: 768 };
 
 /** The zoom's tile scale: level 1 = 40 px tiles (the original), 2 = 30, 3 = 20. */
 export function tileScale(zoom: ZoomLevel): number {
-  return ZOOM_SCALES[zoom - 1]!;
+  return zoom < 1 ? 1 + (1 - zoom) / 2 : ZOOM_SCALES[zoom - 1]!;
 }
 
 export interface Layout {
@@ -82,16 +82,19 @@ export function gameLayout(vp: Viewport, zoom: ZoomLevel = 1, docked = false): L
   // the map content fills the space between the menu bar, the left edge and the floaters
   // docked, the map stops short of the column instead of sliding under it
   const mapRight = overview.left + (docked ? -4 : MAP_OVER_FLOATERS);
-  const mapContent = rect(CONTENT_LEFT, CONTENT_TOP, mapRight, vp.height - CONTENT_BOTTOM_INSET);
+  // docked, no title bar or scroll bars either: from the menu bar to the screen's edges, the
+  // turn strip alone along the bottom
+  const mapContent = docked ? rect(0, 20, mapRight, vp.height) : rect(CONTENT_LEFT, CONTENT_TOP, mapRight, vp.height - CONTENT_BOTTOM_INSET);
   const cw = mapContent.right - mapContent.left, ch = mapContent.bottom - mapContent.top;
   // at least one tile of view either way, so a tiny window still scrolls
   const min = tileScale(zoom) * 40;
-  const vbar = rect(mapContent.left + cw - SCROLLBAR, mapContent.top - 1, mapContent.left + cw + 1, mapContent.top + ch - SCROLLBAR + 1);
-  const hbar = rect(mapContent.left + TURN_VIEW_W, mapContent.top + ch - SCROLLBAR, mapContent.left + cw - SCROLLBAR + 1, mapContent.top + ch + 1);
-  const grow = rect(mapContent.right - SCROLLBAR, mapContent.bottom - SCROLLBAR, mapContent.right, mapContent.bottom);
+  const none = rect(0, 0, 0, 0);
+  const vbar = docked ? none : rect(mapContent.left + cw - SCROLLBAR, mapContent.top - 1, mapContent.left + cw + 1, mapContent.top + ch - SCROLLBAR + 1);
+  const hbar = docked ? none : rect(mapContent.left + TURN_VIEW_W, mapContent.top + ch - SCROLLBAR, mapContent.left + cw - SCROLLBAR + 1, mapContent.top + ch + 1);
+  const grow = docked ? none : rect(mapContent.right - SCROLLBAR, mapContent.bottom - SCROLLBAR, mapContent.right, mapContent.bottom);
   return {
     mapContent,
-    mapViewW: Math.max(min, cw - SCROLLBAR), mapViewH: Math.max(min, ch - SCROLLBAR), turnViewW: TURN_VIEW_W,
+    mapViewW: Math.max(min, docked ? cw : cw - SCROLLBAR), mapViewH: Math.max(min, docked ? ch : ch - SCROLLBAR), turnViewW: TURN_VIEW_W,
     overview, control, info, vbar, hbar, grow,
     ...(docked ? { dock: rect(overview.left - 1, 20, vp.width, vp.height) } : {}),
   };

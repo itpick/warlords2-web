@@ -142,10 +142,8 @@ export class TouchAdapter {
     this.host.invalidate();
   }
 
-  /** The pinch's move: a distance ratio of 4/3 (spread) or 3/4 (close) against the previous
-   *  move zooms in / out around the pinch's centre (the midpoint in view px; the host keeps
-   *  that map point put). The reference distance re-arms on every move, so a slow close
-   *  accumulates instead of sticking above the threshold. */
+  /** The pinch's move: a distance ratio of 5/4 (spread) or 4/5 (close) against the last step
+   *  zooms in / out around the pinch's centre (the host keeps that map point put). */
   private pinchMove(id: number, x: number, y: number): void {
     const p = this.pinch!;
     if (id === p.a) { p.ax = x; p.ay = y; } else if (id === p.b) { p.bx = x; p.by = y; } else return;
@@ -157,9 +155,12 @@ export class TouchAdapter {
       this.host.invalidate();
     }
     const ratio = dist / p.last;
-    if (ratio >= 4 / 3) this.host.zoomStep(1, { x: Math.trunc((p.ax + p.bx) / 2), y: Math.trunc((p.ay + p.by) / 2) });
-    else if (ratio <= 3 / 4) this.host.zoomStep(-1, { x: Math.trunc((p.ax + p.bx) / 2), y: Math.trunc((p.ay + p.by) / 2) });
+    const dir = ratio >= 5 / 4 ? 1 : ratio <= 4 / 5 ? -1 : 0;
+    if (!dir) return;
+    const cx = (p.ax + p.bx) / 2, cy = (p.ay + p.by) / 2;
+    this.host.zoomStep(dir, { x: Math.trunc(cx), y: Math.trunc(cy) });
     p.last = dist;
+    this.twoPan = { cx, cy, view: { ...this.host.viewOf() } };
   }
 
   /** A touch pointerup (or pointercancel with `cancelled`). A quick, small release taps; the

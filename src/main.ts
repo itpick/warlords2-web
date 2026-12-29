@@ -78,6 +78,25 @@ function placePointer(): void {
 }
 const wrap = document.getElementById('wrap') as HTMLElement | null;
 
+/** In a game the touch buttons live in the docked column under the panels, where they cover
+ *  nothing; on the other screens (and over a zoomed-in dialog) they keep their corner. */
+function placeTouchBox(): void {
+  const box = document.getElementById('touch');
+  if (!box) return;
+  const L = appRef?.game?.ctl.layout;
+  const docked = !!L?.dock && !appRef!.focusRect();
+  box.classList.toggle('docked', docked);
+  if (!docked) { box.removeAttribute('style'); return; }
+  const d = L!.dock!, r = canvas.getBoundingClientRect(), top = L!.info.bottom + 4;
+  const gx = (d.left + d.right) / 2, gy = (top + d.bottom) / 2;
+  const x = rotated ? r.right - gy * scale : r.left + gx * scale;
+  const y = rotated ? r.top + gx * scale : r.top + gy * scale;
+  Object.assign(box.style, {
+    left: `${x}px`, top: `${y}px`, width: `${(d.right - d.left) * scale}px`, height: `${(d.bottom - top) * scale}px`,
+    transform: `translate(-50%,-50%)${rotated ? ' rotate(90deg)' : ''}`,
+  });
+}
+
 /** The game desktop's size: the viewport in wide mode, 1024x768 classic (the CSS px the
  *  canvas covers at scale 1; ?wide= / wl.wide decide, a pinned scale forces classic). */
 function desktopSize(): { w: number; h: number } {
@@ -139,6 +158,7 @@ function rescale() {
   applyFocus();
   layoutChrome();
   placePointer();
+  placeTouchBox();
 }
 function toggleFullScreen() {
   if (document.fullscreenElement) void document.exitFullscreen();
@@ -164,7 +184,7 @@ function mountTouchToggle(): void {
   pad.type = turn.type = 'button';
   turn.textContent = 'Rotate';
   const paint = () => {
-    pad.textContent = trackpadOn() ? 'Trackpad' : 'Direct touch';
+    pad.textContent = trackpadOn() ? 'Trackpad' : 'Touch';
     turn.setAttribute('aria-pressed', turnWanted ? 'true' : 'false');
   };
   pad.addEventListener('click', () => {
@@ -184,7 +204,22 @@ function mountTouchToggle(): void {
     layoutChrome(); applyFocus(); placePointer();
   });
   document.body.classList.add('touch');
+  // a pinch is the game's, never Safari's page zoom (iOS ignores user-scalable=no)
+  document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
   box.append(pad, turn, more);
+  // full screen, unless opened from the home screen (already without the browser's bars)
+  if (!window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) {
+    const full = document.createElement('button');
+    full.type = 'button';
+    full.textContent = 'Full';
+    full.title = full.ariaLabel = 'Full screen';
+    full.addEventListener('click', () => {
+      // Safari on iPhone has no page full screen
+      if ('requestFullscreen' in document.documentElement) toggleFullScreen();
+      else window.alert('For full screen on iPhone: tap Share, then "Add to Home Screen", and open Warlords II from its icon.');
+    });
+    box.insertBefore(full, more);
+  }
   document.body.append(box, fingerPointer);
 }
 
@@ -274,7 +309,7 @@ async function boot() {
   app.setViewport(size.w, size.h);
   widePaint();
   const lut = displayLut();
-  const frame = () => { app.render(); present(app.port, ctx, lut); applyFocus(); placePointer(); };
+  const frame = () => { app.render(); present(app.port, ctx, lut); applyFocus(); placePointer(); placeTouchBox(); };
   let pending = false;
   app.onInvalidate = () => {
     if (pending) return;
@@ -535,7 +570,7 @@ async function boot() {
         return L ? { ...L } : null;
       },
       zoom() { return app.zoom; },
-      setZoom(z: 1 | 2 | 3) { app.setZoom(z); setZoomLevel(z); frame(); },
+      setZoom(z: ZoomLevel) { app.setZoom(z); setZoomLevel(z); frame(); },
       tileDistance(tx: number, ty: number) {
         const ctl = app.game?.ctl;
         if (!ctl) return null;
@@ -547,6 +582,21 @@ async function boot() {
   console.info(`Warlords II: speed ${speed()}`);
   app.run().catch(showError);
   frame();
+  // ?start=<scenario> goes straight to the first turn (development builds only): for trying a
+  // game on a simulator or a phone, where nothing can script the taps
+  const startName = import.meta.env.DEV ? params.get('start') : null;
+  if (startName) void startGameAt(app, startName);
+}
+/** Picks the scenario and answers the setup, banner, hero and production windows with Return. */
+async function startGameAt(app: App, name: string): Promise<void> {
+  const pause = () => new Promise(res => setTimeout(res, 700));
+  await pause();
+  app.selectScenario(name);
+  for (let i = 0; i < 30 && app.game?.ctl.phase !== 'play'; i++) {
+    app.key({ key: 'Enter', repeat: false, mods: { shift: false, option: false, command: false } });
+    app.onInvalidate();
+    await pause();
+  }
 }
 function showError(err: unknown): void {
   console.error(err);

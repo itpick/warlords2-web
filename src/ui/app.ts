@@ -11,6 +11,7 @@ import { rect } from '../gfx/bitmap';
 import type { Assets, MenuDef, MenuItemDef } from '../data/assets';
 import { newSetup, type SetupState } from '../engine/setup';
 import type { Rect } from '../gfx/bitmap';
+import type { ZoomLevel } from './game/wide';
 import { apply, type Command, type GameEvent } from '../engine/commands';
 import { MapInput } from './game/mapinput';
 import { loadWorld } from '../data/world';
@@ -182,7 +183,7 @@ export class App {
    *  resizes it) and the map zoom (1 = the original's 40 px tiles). main.ts sets them from the
    *  persisted choices and the window; the running controller follows (the layout, the zoom). */
   viewport: { width: number; height: number } = { width: SCREEN_W, height: SCREEN_H };
-  zoom: 1 | 2 | 3 = 1;
+  zoom: ZoomLevel = 1;
   /** Resizes the game desktop (wide mode): a fresh Port, the running controller relaid out with
    *  the zoom kept. No-op when the size is unchanged. */
   setViewport(width: number, height: number): void {
@@ -196,7 +197,7 @@ export class App {
   }
 
   /** Sets the map zoom (the +/− control, a wheel or a pinch): the running controller follows. */
-  setZoom(z: 1 | 2 | 3): void {
+  setZoom(z: ZoomLevel): void {
     if (z === this.zoom) return;
     this.zoom = z;
     const ctl = this.game?.ctl;
@@ -229,7 +230,9 @@ export class App {
     zoomStep: (dir, focus) => {
       const ctl = this.game?.ctl;
       if (!ctl) return this.zoom;
-      ctl.zoomStep(dir, focus);
+      // the pinch's centre is in game px; the controller takes it in the map view's
+      const L = ctl.layout, f = { x: focus.x - L.mapContent.left, y: focus.y - L.mapContent.top };
+      ctl.zoomStep(dir, f.x >= 0 && f.x < L.mapViewW && f.y >= 0 && f.y < L.mapViewH ? f : null);
       this.zoom = ctl.zoom;
       return this.zoom;
     },
@@ -390,7 +393,8 @@ export class App {
     const start = newGame(world, st, seed);
     const ctl = new GameController(this.a, world, start.state);
     ctl.layout = gameLayout(this.viewport, this.zoom, this.docked);
-    ctl.zoom = this.zoom;
+    ctl.minZoom = this.docked ? -1 : 1;
+    ctl.zoom = Math.max(ctl.minZoom, this.zoom) as ZoomLevel;
     ctl.onChange = () => this.onInvalidate();
     ctl.onCursor = id => this.setCursor(id);
     openGameWindows(this.wm, ctl);
@@ -455,7 +459,8 @@ export class App {
     const start = newGame(world, st, seed);
     const ctl = new GameController(this.a, world, start.state);
     ctl.layout = gameLayout(this.viewport, this.zoom, this.docked);
-    ctl.zoom = this.zoom;
+    ctl.minZoom = this.docked ? -1 : 1;
+    ctl.zoom = Math.max(ctl.minZoom, this.zoom) as ZoomLevel;
     ctl.onChange = () => this.onInvalidate();
     ctl.onCursor = id => this.setCursor(id);
     openGameWindows(this.wm, ctl);
@@ -536,6 +541,12 @@ export class App {
     p.origin = { x: 0, y: 0 }; p.clip = screen;
     if (!this.menuBarLaidOut) { this.menuBar.layout(p); this.menuBarLaidOut = true; }
     this.menuBar.draw(p);
+    // the touch view's map has no title bar: the game's name follows the menus
+    if (this.game?.ctl.layout.dock) {
+      p.textFont('Charcoal'); p.textSize(12); p.textFace(0); p.rgbForeColor(0, 0, 0);
+      p.moveTo(this.menuBar.endX() + 30, 14);
+      p.drawString(this.game.ctl.saveName ?? 'untitled');
+    }
     p.origin = { x: 0, y: 0 }; p.clip = null;
     this.menus.draw(p);
     this.drawnName = this.screenName;

@@ -1,5 +1,9 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Warlords II</title>
+<!-- "Add to Home Screen" opens without the browser's bars (the only full screen an iPhone has) -->
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="/assets/app.webmanifest"><link rel="apple-touch-icon" href="/assets/app-icon.png">
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;}
   #wrap{position:fixed;inset:0;overflow:hidden;display:flex;}
@@ -27,8 +31,13 @@
   #touch button{font:13px sans-serif;color:#eee;background:#222;border:1px solid #666;border-radius:4px;
     padding:6px 10px;opacity:.75;}
   #touch button[aria-pressed="true"]{opacity:1;border-color:#fff;}
+  body.touch{touch-action:none;}
+  #touch.docked{right:auto;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,1fr);gap:2px;
+    padding:2px;box-sizing:border-box;max-height:none;}
+  #touch.docked button{font:10px sans-serif;padding:0;min-width:0;min-height:0;overflow:hidden;opacity:.9;}
   #pointer{position:fixed;left:0;top:0;z-index:3;width:24px;height:24px;image-rendering:pixelated;pointer-events:none;}
   body.touch:not(.more) #wide, body.touch:not(.more) #speed, body.touch:not(.more) #fullscreen{display:none;}
+  body.touch #fullscreen{display:none;}
 </style></head>
 <body><div id="wrap"><canvas id="screen" width="1024" height="768"></canvas></div>
 <button id="fullscreen" title="Full screen (F)">Full screen</button>

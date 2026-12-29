@@ -113,6 +113,13 @@ export class MenuBar {
     return null;
   }
 
+  /** Where the titles end (the touch view writes the game's name after them). Needs layout(). */
+  endX(): number {
+    this.needLayout('endX');
+    const t = this.titles[this.titles.length - 1]!;
+    return t.x + t.width;
+  }
+
   /** Title positions from Charcoal 12 StringWidth; draw() calls it when needed. */
   layout(p: Port): void {
     p.textFont('Charcoal'); p.textSize(12); p.textFace(0);
