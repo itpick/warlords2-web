@@ -16,6 +16,7 @@ import { heroOfferCheck } from './heroes';
 import { fogUpdatePlayer } from './fog';
 import { aiTurn, notorietyOnStanceDrop } from './ai';
 import { aiTraceRecord } from './aiTrace';
+import { convergeDiplomacy } from './diplomacy';
 import { questActive, questCheck } from './quests';
 import { offerPeace, roundEndVictory } from './endgame';
 
@@ -62,18 +63,22 @@ export function processNeutralCities(s: GameState, w: World): void {
   }
 }
 
+/** FUN_1002bdc4: the side owns a city that still stands (a razed one has no owner). */
+export function holdsCity(s: GameState, p: number): boolean {
+  const cc = Math.min(s.cityCount, 139);
+  for (let ci = 0; ci < cc; ci++) if (s.cities[ci]!.sType < 2 && s.cities[ci]!.owner === p) return true;
+  return false;
+}
+
 /** main.c EliminateDeadPlayers (PPC FUN_1003cb84), once per round: a living side with no city
  *  loses its records, its gold, its treaties (Hostile both ways) and its life; gs+0xD0 stays
  *  (the human flag is not cleared). Emits sideEliminated with a DAT line (206..210,
  *  FUN_1005f678(0xc, -1)); history and the last-side endings (DAT 221, gs+0x15c) are milestone 5. */
 export function eliminateDeadPlayers(s: GameState, w: World, ev: GameEvent[]): void {
-  const cc = Math.min(s.cityCount, 139);
   for (let p = 0; p < 8; p++) {
     const pl = s.players[p]!;
     if (!pl.alive) continue;
-    let has = false;
-    for (let ci = 0; ci < cc && !has; ci++) if (s.cities[ci]!.sType < 2 && s.cities[ci]!.owner === p) has = true;
-    if (has) continue;
+    if (holdsCity(s, p)) continue;
     for (let ri = Math.min(s.armies.length, MAX_ARMIES) - 1; ri >= 0; ri--)
       if (s.armies[ri]!.owner === p) removeArmy(s, w, ri);
     pl.gold = 0;                                           // gs+0x186+p*0x14
@@ -182,6 +187,9 @@ export function advanceToNextPlayer(s: GameState, w: World, ev: GameEvent[]): bo
     s.orderIndex++;                                        // gs+0x174
     const pl = s.players[next]!;
     if (!pl.alive) continue;
+    // FUN_100651cc: a side that holds no city gets no turn; it is struck out at the round's end
+    // (eliminateDeadPlayers). Its treaties still take effect first (FUN_10027150).
+    if (!holdsCity(s, next)) { convergeDiplomacy(s, next, ev); continue; }
     processStartOfTurn(s, w, next, ev);
     if (pl.human) return true;
     aiTurn(s, w, next, ev);
