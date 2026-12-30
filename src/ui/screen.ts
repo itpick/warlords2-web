@@ -7,6 +7,7 @@ import type { SetupState } from '../engine/setup';
 export type ScreenResult =
   | { kind: 'scenario'; index: number }
   | { kind: 'random' }
+  | { kind: 'load'; text: string; name: string | null }
   | { kind: 'setup'; state: SetupState }
   | { kind: 'lobbyStart'; view: import('../net/multi').LobbyView }
   | { kind: 'cancel' };

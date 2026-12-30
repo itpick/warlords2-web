@@ -18,6 +18,11 @@ import { loadWorld } from '../data/world';
 import { randomFile, randomInfo } from '../data/randomMap';
 import type { ScenarioInfo } from '../data/assets';
 import { RandomWorldScreen } from './randomworld';
+import { decodeSave } from '../engine/save';
+import { NoticeWindow } from './game/notice';
+import { mapTitle, savedScenario } from './files';
+import type { World } from '../data/world';
+import type { GameState } from '../engine/state';
 import { newGame } from '../engine/init';
 import { GameController, openGameWindows } from './game/controller';
 import { PANEL_COMMANDS, panelHidden } from './game/panels';
@@ -316,6 +321,8 @@ export class App {
     if (cmd === CMD.newGame) return true;
     if (cmd === CMD_MUSIC || cmd === CMD_AUTOSAVE || cmd === CMD_SOUND_VOLUMES) return true;   // whenever the Game menu is enabled
     if (cmd === CMD_CLEAR_CACHE) return !!this.menuBar.isEnabled(FILE_MENU);
+    // on the scenario list, a saved game can be opened before any game is running
+    if (!this.game && (cmd === CMD.open || cmd === CMD_IMPORT_SAVE_FILE)) return this.atPicker();
     // a network game's seats are the lobby's: no Game Settings there
     if (cmd === CMD.gameSettings && this.netSession) return false;
     return this.game ? gameCommandEnabled(this.game.ctl, cmd) : false;
@@ -327,7 +334,11 @@ export class App {
     if (cmd === CMD_AUTOSAVE) { setAutosave(!autosaveOn()); this.onInvalidate(); return; }
     if (cmd === CMD_SOUND_VOLUMES) { this.showSoundVolumes(); return; }
     if (cmd === CMD.newGame) { void this.newGame().catch(err => this.onError(err)); return; }
-    if (!this.game) return;
+    if (!this.game) {
+      if (cmd === CMD_IMPORT_SAVE_FILE && this.atPicker()) this.onImportSaveFile();
+      else if (cmd === CMD.open && this.atPicker()) void this.openFromPicker().catch(err => this.onError(err));
+      return;
+    }
     if (cmd === CMD_EXPORT_SAVE_FILE) {
       // the current game as a device file: the share sheet where files are sharable, else the
       // download (ui/savefile.ts); the store's slots are untouched
@@ -346,6 +357,46 @@ export class App {
     }
     this.game.flow.command(cmd);
   }
+  /** The scenario list, while it is up. */
+  private picker: PickerScreen | null = null;
+  private atPicker(): boolean { return !!this.picker && this.wm.topModal() === this.picker; }
+
+  private async openFromPicker(): Promise<void> {
+    const name = await this.files.choose();
+    if (name === null) return;
+    const text = await this.store.read(name);
+    if (text !== undefined) await this.openSaveText(text, name);
+  }
+
+  /** A save document from a slot or a device file: loaded into the running game, or, from the
+   *  scenario list, it starts one. A file that is no save of ours says so and changes nothing. */
+  async openSaveText(text: string, name: string | null): Promise<void> {
+    try {
+      decodeSave(text, loadWorld(this.a, this.saveMap(text).file));
+    } catch (err) {
+      console.warn('open failed', err);
+      if (this.game) loadWorld(this.a, this.game.ctl.w.scenario.file);   // the check picked its art sets
+      const n = new NoticeWindow(['That file cannot be opened.', 'It is not a saved game.']);
+      await this.wm.run(n, n.closed);
+      return;
+    }
+    if (this.game) await this.files.applyLoaded(text, name);
+    else this.picker?.load(text, name);
+  }
+
+  private saveMap(text: string): { file: string; name: string } {
+    const file = savedScenario(text);
+    return { file, name: mapTitle(this.a, file) };
+  }
+
+  /** The game a save was made in: its map and windows, then the save applied as File > Open does. */
+  private startLoaded(text: string, name: string | null): void {
+    const map = this.saveMap(text), world = loadWorld(this.a, map.file);
+    this.openGame(world, decodeSave(text, world), map.name);
+    selectMusic(MUSIC.turn);
+    this.game!.flow.spawn(this.files.applyLoaded(text, name));
+  }
+
   /** Back to the scenario picker: the page starts over (its stored saves and settings stay). */
   restart: () => void = () => location.reload();
   /** Keeps the running game in the Autosave slot before the page reloads. True when there is
@@ -532,11 +583,16 @@ export class App {
     this.seed = seed;
     this.saveName = null;
     const start = newGame(world, st, seed);
-    const ctl = new GameController(this.a, world, start.state);
+    const flow = this.openGame(world, start.state, info.name);
+    flow.spawn(flow.play(start.events));
+  }
+
+  private openGame(world: World, state: GameState, mapName: string): GameFlow {
+    const ctl = new GameController(this.a, world, state);
     ctl.layout = gameLayout(this.viewport, this.zoom, this.docked);
     ctl.minZoom = this.docked ? -1 : 1;
     ctl.zoom = Math.max(ctl.minZoom, this.zoom) as ZoomLevel;
-    ctl.mapName = info.name;
+    ctl.mapName = mapName;
     ctl.onChange = () => this.onInvalidate();
     ctl.onCursor = id => this.setCursor(id);
     openGameWindows(this.wm, ctl);
@@ -548,7 +604,7 @@ export class App {
     this.onInvalidate();
     flow.onError = err => this.onError(err);
     flow.onTurnEnded = () => this.autosave();
-    flow.spawn(flow.play(start.events));
+    return flow;
   }
 
   /** The boot flow; resolves when the game (or the random-map placeholder) is up. ?net=1
@@ -564,7 +620,10 @@ export class App {
     if (net === '1') { await this.runLobby(devParams().get('room')); return; }
     for (;;) {
       const picker = new PickerScreen(this.a);
+      this.picker = picker;
       const r = await this.wm.run(picker, picker.done);
+      this.picker = null;
+      if (r.kind === 'load') { this.startLoaded(r.text, r.name); return; }
       // Escape at the picker quits the original (its screens hide first, then the helmet says
       // vquit on the emptied screen, main.c:40290-40301); a page cannot quit, so the picker
       // stays — but the helmet says goodbye as the original would at Quit. With no game up

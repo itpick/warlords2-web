@@ -10,7 +10,7 @@ import type { GameController } from './game/controller';
 import type { GameFlow } from './game/flow';
 import type { WindowManager } from './wm';
 import type { SaveStore } from './saves';
-import { isRandomFile } from '../data/randomMap';
+import { isRandomFile, randomInfo } from '../data/randomMap';
 import { loadWorld } from '../data/world';
 
 export type PickOpen = (names: string[]) => Promise<string | null>;
@@ -26,6 +26,20 @@ export type FilesDeps = {
   /** Override Open's picker (unit tests). Default: the Load Game window. */
   pickOpen?: PickOpen;
 };
+
+/** The scenario file a save document was made on. */
+export function savedScenario(text: string): string {
+  return (JSON.parse(text) as { state?: { scenario?: string } }).state?.scenario ?? '';
+}
+
+/** The map's name, with its art sets selected; throws for a map this game does not have. */
+export function mapTitle(a: Assets, file: string): string {
+  if (isRandomFile(file)) return randomInfo(a, file).name;
+  const info = a.scenarios.find(s => s.file === file);
+  if (!info) throw new Error('save: unknown map');
+  a.useSets(null);
+  return info.name;
+}
 
 export class Files {
   constructor(private readonly d: FilesDeps) {}
@@ -93,9 +107,14 @@ export class Files {
     return this.d.wm.run(lw, lw.closed);
   }
 
-  async open(): Promise<void> {
+  /** The Load Game window over the stored saves; null when cancelled. */
+  async choose(): Promise<string | null> {
     const saves = await this.d.store.entries();
-    const chosen = await this.pickOpen(saves.map(e => e.name), saves.map(e => e.savedAt));
+    return this.pickOpen(saves.map(e => e.name), saves.map(e => e.savedAt));
+  }
+
+  async open(): Promise<void> {
+    const chosen = await this.choose();
     if (chosen === null) return;
     await this.loadName(chosen);
   }
@@ -110,11 +129,12 @@ export class Files {
   async applyLoaded(text: string, name: string | null): Promise<void> {
     const ctl = this.d.getCtl(), flow = this.d.getFlow();
     if (!ctl || !flow) return;
-    // a save of another generated map brings its map with it: rebuilt from the name's seed
-    const file = (JSON.parse(text) as { state?: { scenario?: string } }).state?.scenario ?? '';
-    if (isRandomFile(file) && file !== ctl.w.scenario.file) {
+    // a save of another map brings its map with it (a generated one is rebuilt from its name)
+    const file = savedScenario(text);
+    if (file !== ctl.w.scenario.file) {
+      const name = mapTitle(this.d.a, file);          // picks the art sets before the world loads
       Object.assign(ctl.w, loadWorld(this.d.a, file));
-      ctl.mapName = 'A Random World';
+      ctl.mapName = name;
     }
     const state = decodeSave(text, ctl.w);
     ctl.state = state;

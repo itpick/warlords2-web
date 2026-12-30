@@ -37,6 +37,9 @@ export class PickerScreen implements Win {
   scrollOffset = 0;
   private readonly finish = new Done();
   readonly done: Promise<ScreenResult> = this.finish.promise;
+  /** File > Open or Import Save File while the scenario list is up: the picker gives way to the
+   *  saved game. */
+  load(text: string, name: string | null): void { this.finish.resolve({ kind: 'load', text, name }); }
   /** Content origin on screen: main.c:6247-6251 (271,213) on 1024x768. */
   readonly origin: { x: number; y: number };
   private readonly visibleItems = Math.trunc((LIST.bottom - LIST.top) / LINE_HEIGHT);   // main.c:6280

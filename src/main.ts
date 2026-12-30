@@ -502,14 +502,15 @@ async function boot() {
   // Hidden .w2save file input (import); not a menu item.
   const fileIn = document.createElement('input');
   fileIn.type = 'file';
-  fileIn.accept = '.w2save,application/json,text/plain';
+  // iOS greys out files of an extension it does not know, so a phone is offered every file
+  if (!touchDevice()) fileIn.accept = '.w2save,application/json,text/plain';
   fileIn.style.display = 'none';
   document.body.appendChild(fileIn);
   fileIn.addEventListener('change', () => {
     const f = fileIn.files?.[0];
     fileIn.value = '';
     if (!f) return;
-    void f.text().then(text => app.files.importText(text).then(() => frame()).catch(showError));
+    void f.text().then(text => app.openSaveText(text, null)).then(() => frame()).catch(showError);
   });
   // File > Import Save File opens the same picker (the export/import of the save as a device
   // file, ui/savefile.ts; the picker itself is not a menu item)
